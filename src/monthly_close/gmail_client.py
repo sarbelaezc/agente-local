@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
-from monthly_close.graph_client import GraphClient, GraphError, retry_after
+from monthly_close.graph_client import GraphClient, GraphError, has_dot_segments, retry_after
 
 GMAIL_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
 # Read-only: this scope cannot send, label, archive or delete messages.
@@ -30,7 +30,7 @@ def validate_gmail_url(url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "gmail.googleapis.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/gmail/v1/users/me/")
+        or not parsed.path.startswith("/gmail/v1/users/me/") or has_dot_segments(parsed.path)
     ):
         raise GmailError("Solo se permite la API de Gmail por HTTPS; no se envia el token a otros destinos.")
     return url

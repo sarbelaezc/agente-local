@@ -405,6 +405,7 @@ def test_gmail_source_with_another_sender_or_invalid_encoding_stops():
     "http://gmail.googleapis.com/gmail/v1/users/me/messages",
     "https://gmail.googleapis.com.evil.example/gmail/v1/users/me/messages",
     "https://gmail.googleapis.com/gmail/v1/users/otra@example.test/messages",
+    "https://gmail.googleapis.com/gmail/v1/users/me/../otra@example.test/messages",
     "https://graph.microsoft.com/v1.0/me/messages",
 ])
 def test_gmail_token_is_never_sent_outside_the_gmail_api(url):

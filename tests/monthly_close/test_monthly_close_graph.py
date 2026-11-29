@@ -370,6 +370,8 @@ class Http:
     "https://graph.microsoft.com:8443/v1.0/me/messages",
     "https://user:pass@graph.microsoft.com/v1.0/me/messages",
     "https://graph.microsoft.com/beta/me/messages",
+    "https://graph.microsoft.com/v1.0/../beta/me/messages",
+    "https://graph.microsoft.com/v1.0/me/%2e%2e/%2E%2E/beta/me",
 ])
 def test_token_is_never_sent_outside_graph_v1(url):
     http = Http(Response(payload={"value": []}))

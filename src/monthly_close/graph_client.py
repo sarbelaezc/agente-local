@@ -5,7 +5,7 @@ import re
 import time
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -41,10 +41,15 @@ def validate_graph_url(url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/v1.0/")
+        or not parsed.path.startswith("/v1.0/") or has_dot_segments(parsed.path)
     ):
         raise GraphError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     return url
+
+
+def has_dot_segments(path: str) -> bool:
+    """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
+    return any(part in {".", ".."} for part in unquote(path).split("/"))
 
 
 def retry_after(response) -> float:

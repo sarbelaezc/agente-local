@@ -116,6 +116,9 @@ def mailbox(graph):
     ("GET", "http://graph.microsoft.com/v1.0/me/messages"),
     ("GET", f"{ROOT.replace('v1.0', 'beta')}/me/messages"),
     ("GET", f"{ROOT}/users/otra/messages"),
+    ("GET", f"{ROOT}/me/../users/otra/messages"),
+    ("GET", f"{ROOT}/me/%2E%2E/users/otra/messages"),
+    ("POST", f"{ROOT}/me/messages/../move"),
 ])
 def test_only_reads_and_the_move_action_are_allowed(method, url):
     with pytest.raises(gm.MailboxError):

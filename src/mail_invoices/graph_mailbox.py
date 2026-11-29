@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as day_time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
@@ -70,7 +70,7 @@ def validate_request(method: str, url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/v1.0/me/")
+        or not parsed.path.startswith("/v1.0/me/") or _dot_segments(parsed.path)
     ):
         raise MailboxError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     if method == "GET":
@@ -78,6 +78,11 @@ def validate_request(method: str, url: str) -> str:
     if method == "POST" and MOVE_PATH.fullmatch(parsed.path) and not parsed.query:
         return url
     raise MailboxError("Operacion de Graph no permitida: el agente solo lee y mueve correos.")
+
+
+def _dot_segments(path: str) -> bool:
+    """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
+    return any(part in {".", ".."} for part in unquote(path).split("/"))
 
 
 def _error_fields(response) -> tuple[str, str]:
