@@ -162,7 +162,10 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= self.max_body:
             raise ValueError("Tamaño de solicitud inválido.")
-        raw = json.loads(self.rfile.read(length))
+        try:
+            raw = json.loads(self.rfile.read(length))
+        except RecursionError as error:
+            raise ValueError("Solicitud JSON demasiado anidada.") from error
         if not isinstance(raw, dict):
             raise ValueError("Solicitud JSON inválida.")
         return raw

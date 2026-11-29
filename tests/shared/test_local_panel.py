@@ -44,8 +44,8 @@ def echo():
             except ValueError as error:
                 self.json_response(400, {"error": str(error)})
 
-    def start(csrf: str = "token-de-prueba"):
-        handler = type("Panel", (Handler,), {"csrf": csrf})
+    def start(csrf: str = "token-de-prueba", max_body: int = 100):
+        handler = type("Panel", (Handler,), {"csrf": csrf, "max_body": max_body})
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
@@ -72,6 +72,12 @@ def test_routes_ignore_the_query_and_bodies_respect_the_panel_limit(echo):
     too_big = post(url, json.dumps({"a": "x" * 200}))
     assert too_big.status_code == 400 and too_big.json()["error"] == "Tamaño de solicitud inválido."
     assert post(url, "[1]").json()["error"] == "Solicitud JSON inválida."
+
+
+def test_a_deeply_nested_body_is_refused_with_an_answer(echo):
+    url = echo(max_body=200_000)
+    answer = post(url, "[" * 100_000 + "]" * 100_000)
+    assert answer.status_code == 400 and answer.json()["error"] == "Solicitud JSON demasiado anidada."
 
 
 def test_a_panel_without_its_token_refuses_every_post(echo):
