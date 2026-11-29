@@ -677,3 +677,187 @@ def test_review_texts_and_controls_are_readable_in_both_themes(tmp_path, book, n
         assert_readable(page.locator(".button:visible"), theme, at_least=3, min_height=38)
     finally:
         panel._closed.set()
+
+
+# ---------------------------------------------------------------- batch view and approval refusals
+
+def test_extraction_notices_are_shown_in_spanish():
+    assert br.readable("Invoice number differs between subject and attachment: FE-9").startswith(
+        "El número del asunto no coincide con el del documento (FE-9)",
+    )
+    assert br.readable("No supported attachments downloaded") == "El correo no trae adjuntos PDF, XML o ZIP."
+    assert br.readable("factura.zip: larger than 10 MB") == "factura.zip: supera 10\u00a0MB"
+
+
+def _archive(path, *members):
+    from zipfile import ZipFile, ZipInfo
+
+    with ZipFile(path, "w") as archive:
+        for name, data, flags in members:
+            info = ZipInfo(name)
+            info.flag_bits |= flags
+            archive.writestr(info, data)
+
+
+def test_pdf_previews_refuse_everything_that_is_not_one_safe_pdf(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    _archive(run / "ok.zip", ("Facturas/FE.pdf", b"%PDF uno", 0))
+    _archive(run / "solo.zip", ("raro-nombre.pdf", b"%PDF solo", 0))
+    _archive(run / "inseguro.zip", ("../FE.pdf", b"%PDF", 0))
+    _archive(run / "cifrado.zip", ("FE.pdf", b"%PDF", 0))
+    data = bytearray((run / "cifrado.zip").read_bytes())
+    for signature, offset in ((b"PK", 6), (b"PK", 8)):  # mark it as encrypted
+        data[data.index(signature) + offset] |= 1
+    (run / "cifrado.zip").write_bytes(bytes(data))
+    (run / "roto.zip").write_bytes(b"no es zip")
+    assert br.prepare_pdf_preview(run, "ok.zip:Facturas/FE.pdf").read_bytes() == b"%PDF uno"
+    assert br.prepare_pdf_preview(run, "solo.zip:FE.xml").read_bytes() == b"%PDF solo"  # the only document
+    for source in (
+        "inseguro.zip:FE.xml", "cifrado.zip:FE.pdf", "roto.zip:FE.pdf", "falta.zip:FE.pdf", "../afuera.zip:FE.pdf",
+        "ok.zip:../FE.pdf", "ok.zip:Otra/FE.pdf",
+    ):
+        assert br.prepare_pdf_preview(run, source) is None, source
+    (run / "a.pdf").write_bytes(b"%PDF a")
+    (run / "b.pdf").write_bytes(b"%PDF b")
+    (run / "FE.xml").write_bytes(b"<xml/>")
+    assert br.prepare_pdf_preview(run, "FE.xml") is None  # two PDFs, none with its name
+    assert br.prepare_pdf_preview(run, "nota.txt") is None
+    assert br.prepare_pdf_preview(run, "falta.xml") is None
+
+
+def test_an_approved_message_shows_what_was_approved(tmp_path, book):
+    approved = ReviewedInvoice("Mi empresa", "Proveedor SAS", date(2026, 11, 1), Decimal("5000"), "FE-1", "COP")
+    shown = message(numbers=("FE-1",), invoices=[approved], state="approved")
+    view, _ = br.batch_view([shown], FOLDERS, settings(tmp_path, book), None, book)
+    [invoice] = view["messages"][0]["invoices"]
+    assert invoice["company_hint"] == "approved"
+    assert invoice["values"]["company"] == "Mi empresa" and invoice["values"]["amount"] == "5000"
+
+
+def test_an_unreadable_workbook_leaves_company_suggestions_out(tmp_path, book):
+    book.path.write_bytes(b"no es un libro")
+    view, _ = br.batch_view([message()], FOLDERS, settings(tmp_path, book), None, book)
+    assert view["suggestion_error"]
+
+
+def test_progress_keeps_a_message_that_is_no_longer_in_the_batch(tmp_path, book):
+    view, _ = br.batch_view([message("m1")], FOLDERS, settings(tmp_path, book), None, book)
+    assert br.refresh_view(view, [])["messages"] == view["messages"]
+
+
+@pytest.mark.parametrize("raw", [
+    [],
+    {"approver": 5, "messages": []},
+    {"approver": "Santi", "messages": {}},
+    {"approver": "Santi", "messages": [], "legacy": []},
+    {"approver": "Santi", "messages": ["m1"]},
+    {"approver": "Santi", "messages": [{"id": "m1", "folder": "Salud", "invoices": ["FE-1", "FE-2"]}]},
+])
+def test_a_malformed_approval_saves_nothing(book, journal, raw):
+    with pytest.raises(ValueError, match="nvalid"):
+        br.approve_batch([message()], FOLDERS, journal, book, raw)
+    assert journal.load() == []
+
+
+def test_a_malformed_classification_review_saves_nothing(tmp_path):
+    import sqlite3
+
+    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
+    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "P", "body": "", "invoices": []}
+    report = {"folders": FOLDERS, "messages": [{"classification_context": context}]}
+    for raw, error in (
+        ([], "Decisiones invalidas"), ({"confirmed": {}}, "Decisiones invalidas"),
+        ({"confirmed": [{"id": 0}]}, "Decisiones invalidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones invalidas"),
+        ({"confirmed": [{"id": "7"}]}, "Correo desconocido"),
+    ):
+        with pytest.raises(ValueError, match=error):
+            br.save_classification(report, store, raw)
+
+    class Broken:
+        def save(self, *args):
+            raise sqlite3.OperationalError("database is locked")
+    with pytest.raises(ValueError, match="No se guardaron"):
+        br.save_classification(report, Broken(), {"approver": "Santi", "confirmed": [{"id": "0", "folder": 3}]})
+    assert "confirmed_folder" not in report["messages"][0]
+
+
+# ---------------------------------------------------------------- panel time limits and refusals
+
+class Ticking(Clock):
+    """A clock that moves forward on every reading, so a waiting loop reaches its limit."""
+
+    def __init__(self, step: float) -> None:
+        super().__init__()
+        self.step = step
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+def test_a_panel_nobody_opens_ends_without_approving():
+    panel = started(clock=Ticking(700))
+    try:
+        assert panel.wait_for_decision(poll=0.01) is False
+        assert panel.result["message"].startswith("El panel no se abrió a tiempo")
+    finally:
+        panel.stop()
+
+
+class CheckedIn(Ticking):
+    """A ticking clock whose page checks in at every reading."""
+
+    panel: ReviewPanel | None = None
+
+    def __call__(self) -> float:
+        now = super().__call__()
+        if self.panel is not None:
+            self.panel._last_seen = now
+        return now
+
+
+def test_a_review_that_runs_too_long_ends_without_approving():
+    clock = CheckedIn(3600)
+    panel = clock.panel = started(clock=clock)
+    try:
+        assert panel.wait_for_decision(poll=0.01) is False
+        assert panel.result["message"].startswith("La revisión superó el tiempo máximo")
+    finally:
+        panel.stop()
+
+
+def test_a_finished_panel_stops_when_the_page_no_longer_checks_in():
+    clock = Clock()
+    panel = started(clock=clock)
+    HTTP.get(panel.url + "api/view")
+    clock.now += 91
+    panel.finish({"summary": "listo"}, poll=0.01)
+    with pytest.raises(httpx.HTTPError):
+        HTTP.get(panel.url + "api/view", timeout=1)
+
+
+def test_a_refused_close_action_keeps_the_review_open():
+    def refuse(raw):
+        raise ValueError("Carpetas invalidas")
+    panel = started(actions={"/api/close": refuse})
+    try:
+        answer = post(panel, "/api/close", {"folders": []})
+        assert answer.status_code == 400 and answer.json()["error"] == "Carpetas invalidas"
+        assert panel.phase == "review" and not panel._closed.is_set()
+    finally:
+        panel.stop()
+
+
+def test_a_pdf_that_disappeared_and_an_unreadable_body_are_answered(tmp_path):
+    pdf = tmp_path / "factura.pdf"
+    panel = started(pdfs={"abc": pdf}, actions={"/api/approve": lambda raw: {}})
+    try:
+        missing = HTTP.get(panel.url + "api/pdf/abc")
+        assert missing.status_code == 404 and missing.json()["error"] == "El PDF ya no está disponible."
+        broken = HTTP.post(panel.url + "api/approve", content=b"{x", headers={
+            "Origin": panel.url.rstrip("/"), "X-CSRF-Token": panel._csrf, "Content-Type": "application/json",
+        })
+        assert broken.status_code == 400
+    finally:
+        panel.stop()

@@ -127,3 +127,28 @@ def test_a_confirmed_folder_that_no_longer_exists_is_never_suggested():
         FOLDERS, (), None, None, [confirmed("Tienda Uno", "Carpeta borrada")],
     )
     assert result.folder is None
+
+
+def test_at_most_six_confirmed_examples_reach_the_model():
+    from mail_invoices import folders
+
+    message = IncomingMessage("a@energia.example", "Factura energia enero", "Energia SAS", "Consumo de energia")
+    examples = [
+        ConfirmedExample(IncomingMessage("a@energia.example", f"Factura energia {n}", "Energia SAS", "energia"), "Personal")
+        for n in range(8)
+    ]
+    assert len(folders._confirmed_examples(message, set(FOLDERS), examples)) == 6
+
+
+def test_history_needs_two_messages_and_one_folder():
+    one = [FiledMessage("a@b.example", "Factura", "Personal")]
+    result = suggest_folder(IncomingMessage("a@b.example", "Factura"), FOLDERS, one)
+    assert result.folder is None
+    split = one + [FiledMessage("a@b.example", "Factura", "Facturas/Internet")]
+    assert suggest_folder(IncomingMessage("a@b.example", "Factura"), FOLDERS, split).folder is None
+
+
+def test_no_folders_or_too_many_invoices_need_a_person():
+    assert suggest_folder(IncomingMessage("a@b.example", "Factura"), []).reason == "No hay carpetas disponibles"
+    many = IncomingMessage("a@b.example", "Factura", invoices=tuple({"supplier": "X"} for _ in range(11)))
+    assert suggest_folder(many, FOLDERS).reason.startswith("Más de 10 facturas")

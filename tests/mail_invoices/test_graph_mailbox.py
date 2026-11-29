@@ -745,3 +745,106 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
                             tesseract_executable=tmp_path / "missing.exe", excluded_senders=("@proveedor.example",))
     report = classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph))
     assert report["messages"] == [] and not any("/me/messages/m1" in url for _, url in graph.requests)
+
+
+# ---------------------------------------------------------------- remaining refusals of the mailbox
+
+def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbox, graph, tmp_path, monkeypatch):
+    graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "name": "FE.pdf", "size": "10"}]
+    with pytest.raises(gm.MailboxError, match="identificador o tamano"):
+        mailbox.download_attachments("m1", tmp_path / "a")
+    graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE.pdf", "size": 10}]
+    graph.files = {"a1": b"x" * (MAX_FILE_BYTES + 1)}  # Graph announced 10 bytes and sent more
+    saved, errors = mailbox.download_attachments("m1", tmp_path / "b")
+    assert saved == [] and errors == ["FE.pdf: larger than 10 MB"]
+
+
+def test_history_is_limited_to_five_messages_per_folder(mailbox):
+    for limit in (0, 6):
+        with pytest.raises(ValueError, match="between 1 and 5"):
+            mailbox.history(["Salud"], limit)
+
+
+def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
+    monkeypatch.setattr(graph, "post_json", lambda url, payload: {"id": None})
+    with pytest.raises(gm.MailboxError, match="no confirmo"):
+        mailbox.move("m1", mailbox.folder("Salud"))
+
+
+def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
+    graph.details["m1"]["folder"] = "id-salud"
+    with pytest.raises(LookupError, match="metadata differs"):
+        gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
+
+
+def test_an_unchanged_token_cache_is_not_rewritten(tmp_path):
+    cache = SimpleNamespace(has_state_changed=False, serialize=lambda: pytest.fail("Serialized"))
+    gm._save(cache, tmp_path / "cache.bin")
+    assert not (tmp_path / "cache.bin").exists()
+
+
+def _classification_settings(tmp_path, **changes):
+    from mail_invoices.settings import MailSettings
+
+    return MailSettings(
+        CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+        tesseract_executable=tmp_path / "missing.exe", **changes,
+    )
+
+
+@pytest.fixture
+def classify(graph, tmp_path, monkeypatch):
+    """Run a classification over the scripted Graph with a stubbed extraction."""
+    from mail_invoices import classification, workflow
+    from mail_invoices.documents import InvoiceCandidate
+
+    monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(classification, "InvoiceWorkbook", lambda *a: SimpleNamespace(
+        registration_status=lambda *x, **k: "not_registered",
+    ))
+    graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE-1.xml", "size": 10}]
+    graph.files = {"a1": b"<xml/>"}
+
+    def run(extracted=None, error=None, **options):
+        def extract(path, ocr, model):
+            if error:
+                raise error
+            candidate = InvoiceCandidate(path.name, "d", "FE-1", "Proveedor SAS", method="pdf_text")
+            return [(candidate, *(extracted or ((), None)))], []
+        monkeypatch.setattr(workflow, "_extract_file", extract)
+        settings = _classification_settings(tmp_path)
+        return classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph), **options)
+    return run
+
+
+def test_classification_reports_model_rejections_and_subject_mismatches(classify, graph, tmp_path):
+    graph.details["m1"]["subject"] = "900123;Proveedor;FE-2;Factura"
+    graph.inbox[0]["subject"] = "900123;Proveedor;FE-2;Factura"
+    report = classify(extracted=(("amount",), "Ollama no respondio"), attachment_dir=tmp_path / "run")
+    [result] = report["messages"]
+    assert result["errors"] == [
+        "Invoice number differs between subject and attachment: FE-1",
+        "Ollama no respondio", "Rejected model fields: amount",
+    ]
+    assert (tmp_path / "run").is_dir()  # the caller's folder is used and kept
+
+
+def test_classification_filters_by_text_and_flags_messages_without_attachments(classify, graph):
+    graph.attachments["m1"] = []
+    report = classify(candidate_text="FE-1")
+    assert report["messages"][0]["errors"] == ["No supported attachments downloaded"]
+    assert classify(candidate_text="no aparece")["messages"] == []
+
+
+def test_a_message_that_fails_to_classify_is_reported_and_the_run_continues(classify):
+    report = classify(error=ValueError("XML ilegible"))
+    assert report["messages"][0]["errors"][-1] == "XML ilegible"
+    assert report["messages"][0]["eligible"] is False
+
+
+def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatch):
+    from mail_invoices import classification
+
+    monkeypatch.setattr(classification, "MAX_FILE_BYTES", 1)
+    report = classify()
+    assert report["messages"][0]["errors"][0] == "FE-1.xml: larger than 10 MB"

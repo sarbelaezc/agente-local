@@ -43,3 +43,7 @@ shared = ["pairing.html"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--capture=sys -n auto"
+
+[tool.coverage.report]
+# Running a module as a script only calls its tested main().
+exclude_also = ['if __name__ == "__main__":']
