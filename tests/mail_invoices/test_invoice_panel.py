@@ -28,6 +28,9 @@ from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
 from shared.local_panel import remote_device
 from tests.page_checks import assert_readable
 
+# One client for every request: building one per call costs about 0.15 s on Windows.
+HTTP = httpx.Client(trust_env=False)
+
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 FOLDERS = ["Salud", "Hogar/Servicios"]
 
@@ -250,19 +253,19 @@ def started(view=None, actions=None, pdfs=None, clock=None) -> ReviewPanel:
 
 def post(panel, path, body, **headers):
     base = {"Origin": panel.url.rstrip("/"), "X-CSRF-Token": panel._csrf, "Content-Type": "application/json"}
-    return httpx.post(panel.url + path.lstrip("/"), content=json.dumps(body), headers={**base, **headers})
+    return HTTP.post(panel.url + path.lstrip("/"), content=json.dumps(body), headers={**base, **headers})
 
 
 def test_the_server_answers_only_loopback_requests_with_its_token(tmp_path):
     panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
     try:
-        page = httpx.get(panel.url)
+        page = HTTP.get(panel.url)
         assert page.status_code == 200 and "Facturas" in page.text
         assert "default-src 'none'" in page.headers["Content-Security-Policy"]
-        assert httpx.get(panel.url + "api/view", headers={"Host": "evil.example"}).status_code == 403
+        assert HTTP.get(panel.url + "api/view", headers={"Host": "evil.example"}).status_code == 403
         assert post(panel, "/api/approve", {}, **{"X-CSRF-Token": "otro"}).status_code == 403
         assert post(panel, "/api/approve", {}, Origin="http://evil.example").status_code == 403
-        assert httpx.post(panel.url + "api/approve", content="{}", headers={
+        assert HTTP.post(panel.url + "api/approve", content="{}", headers={
             "Origin": panel.url.rstrip("/"), "X-CSRF-Token": panel._csrf, "Content-Type": "text/plain",
         }).status_code == 403
         assert post(panel, "/api/desconocida", {}).status_code == 404
@@ -296,7 +299,7 @@ def test_an_approval_ends_the_review_and_later_actions_are_refused():
         assert panel.wait_for_decision(poll=0.01) is True
         assert post(panel, "/api/approve", {"x": 1}).status_code == 409
         panel.executing()
-        assert httpx.get(panel.url + "api/view").json()["phase"] == "executing"
+        assert HTTP.get(panel.url + "api/view").json()["phase"] == "executing"
         assert post(panel, "/api/approve", {"x": 1}).status_code == 409
     finally:
         panel.stop()
@@ -403,7 +406,7 @@ def test_closing_the_panel_or_its_tab_never_approves():
         panel.stop()
     panel = started(clock=clock)
     try:
-        httpx.get(panel.url + "api/view")  # the page checked in once, then the tab was closed
+        HTTP.get(panel.url + "api/view")  # the page checked in once, then the tab was closed
         clock.now += 1000
         assert panel.wait_for_decision(poll=0.01) is False
         assert "sin aprobar" in panel.result["message"]
@@ -416,12 +419,12 @@ def test_pdfs_are_served_only_by_their_token(tmp_path):
     pdf.write_bytes(b"%PDF-1.4 sintetico")
     panel = started(pdfs={"abc": pdf})
     try:
-        shown = httpx.get(panel.url + "api/pdf/abc")
+        shown = HTTP.get(panel.url + "api/pdf/abc")
         assert shown.status_code == 200 and shown.content == pdf.read_bytes()
         assert shown.headers["Content-Type"] == "application/pdf"
         assert "sandbox" not in shown.headers["Content-Security-Policy"]
-        assert httpx.get(panel.url + "api/pdf/otro").status_code == 404
-        assert httpx.get(panel.url + "api/pdf/..%2Ffactura.pdf").status_code == 404
+        assert HTTP.get(panel.url + "api/pdf/otro").status_code == 404
+        assert HTTP.get(panel.url + "api/pdf/..%2Ffactura.pdf").status_code == 404
     finally:
         panel.stop()
 
@@ -429,10 +432,10 @@ def test_pdfs_are_served_only_by_their_token(tmp_path):
 def test_finishing_waits_for_the_page_to_close_the_panel():
     panel = started()
     threading.Timer(0.2, lambda: post(panel, "/api/close", {})).start()
-    httpx.get(panel.url + "api/view")
+    HTTP.get(panel.url + "api/view")
     panel.finish({"summary": "1 archivado y verificado"}, poll=0.05)
     with pytest.raises(httpx.HTTPError):
-        httpx.get(panel.url + "api/view", timeout=1)
+        HTTP.get(panel.url + "api/view", timeout=1)
 
 
 # ---------------------------------------------------------------- the page in a browser
@@ -534,12 +537,12 @@ def drive(target, *args):
     finally:
         review_server.webbrowser.open = original
     url = urls[0]
-    csrf = httpx.get(url + "api/view").json()["csrf"]
+    csrf = HTTP.get(url + "api/view").json()["csrf"]
     return thread, url, csrf
 
 
 def send(url, csrf, path, body):
-    return httpx.post(url + path.lstrip("/"), content=json.dumps(body), headers={
+    return HTTP.post(url + path.lstrip("/"), content=json.dumps(body), headers={
         "Origin": url.rstrip("/"), "X-CSRF-Token": csrf, "Content-Type": "application/json",
     })
 
@@ -577,7 +580,7 @@ def test_a_storage_failure_while_approving_is_reported_not_crashed(tmp_path, boo
     panel.panel._open_browser = lambda url: None
     panel.panel.start()
     try:
-        csrf = httpx.get(panel.panel.url + "api/view").json()["csrf"]
+        csrf = HTTP.get(panel.panel.url + "api/view").json()["csrf"]
         answer = send(panel.panel.url, csrf, "/api/approve", submission(
             {"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2")]},
         ))

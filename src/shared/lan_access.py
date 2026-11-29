@@ -54,6 +54,10 @@ SOCKET_TIMEOUT = 30
 CA_NAME = "agente-local red de casa"
 
 
+# How often the network server checks whether to stop; a stop waits up to this long.
+SERVE_POLL_SECONDS = 0.5
+
+
 class LanError(ValueError):
     """The panel cannot be opened to the network, or a pairing step was refused."""
 
@@ -382,7 +386,7 @@ class LanAccess:
 
 
 def start_in_background(server: ThreadingHTTPServer) -> threading.Thread:
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": SERVE_POLL_SECONDS}, daemon=True)
     thread.start()
     return thread
 

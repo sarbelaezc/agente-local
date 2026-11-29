@@ -26,6 +26,8 @@ HEARTBEAT_SECONDS = 90
 FIRST_VISIT_SECONDS = 600
 REVIEW_LIMIT_SECONDS = 4 * 3600
 DONE_GRACE_SECONDS = 300
+# How often the server checks whether to stop; a stop waits up to this long.
+SERVE_POLL_SECONDS = 0.5
 # A PDF opens in the browser's own viewer, which a sandbox or script ban would break.
 PDF_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -57,7 +59,9 @@ class ReviewPanel:
         self._last_seen: float | None = None
         handler = self._handler()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": SERVE_POLL_SECONDS}, daemon=True,
+        )
         self._network = lan.serve(handler) if lan else None
 
     @property
