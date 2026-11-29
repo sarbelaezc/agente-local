@@ -766,8 +766,9 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
   destino `cr:NNNN`. Dos pagos del mismo día e importe pero de distintos titulares
   o productos tienen IDs distintos. Un pago histórico que coincida en titular,
   producto, dígitos, fecha e importe conserva su ID y sus decisiones. Si ya están
-  guardados tanto su ID histórico como el nuevo, la importación de ese crédito se
-  detiene y revierte sus cambios: requiere revisión local, no borra ni combina
+  guardados tanto su ID histórico como el nuevo, la ejecución se detiene: ese
+  crédito revierte sus cambios y los créditos importados antes en la misma
+  ejecución se conservan. Requiere revisión local; no borra ni combina
   decisiones automáticamente.
 - **Correcciones en el Excel.** El registro manda sobre sus pagos desde el primer
   extracto. Si corriges en el Excel la fecha o el total de un pago, en el
@@ -1300,7 +1301,7 @@ archivos de la carpeta nunca se tocan.
   de cuotas de nómina no usan movimientos ni extractos de otro titular.
 - Pagos iguales de distintos titulares o productos tienen IDs independientes.
   Los pagos históricos coincidentes conservan sus decisiones; dos IDs guardados
-  para un mismo pago detienen la importación del crédito sin perder datos.
+  para un mismo pago detienen la ejecución sin perder datos.
 - Unir categorías actualiza las sugerencias guardadas sin cambiar decisiones,
   importes ni el origen de las sugerencias.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
