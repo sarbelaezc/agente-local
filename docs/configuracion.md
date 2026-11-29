@@ -244,6 +244,7 @@ descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
 
 | Clave | Uso |
 |---|---|
+| `owner` | `santiago` o `manuela`: titular del crédito; otro valor detiene la importación |
 | `product` | `CREDITO` (consumo o vehículo) o `HIPOTECARIO` |
 | `contrast` | `capital`: el capital del registro contra la baja del saldo de capital del extracto. `payments`: los pagos del registro contra los que lista el extracto en cada periodo (hipotecario, cuyo saldo incluye intereses) |
 | `payroll` | `true` si las cuotas se descuentan de la nómina (por defecto `false`) |

@@ -11,9 +11,10 @@ import httpx
 import pytest
 
 from monthly_close import main as app
-from monthly_close import graph_client
+from monthly_close import graph_client, graph_reader
+from monthly_close.gmail_client import GmailClient, GmailError
 from monthly_close.graph_client import GraphClient, GraphError, validate_graph_url
-from monthly_close.graph_reader import GraphSourceReader
+from monthly_close.graph_reader import Folder, GraphSourceReader
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
@@ -326,6 +327,14 @@ def test_pilot_candidate_is_the_newest_authorized_notice_and_reports_its_folder(
         reader(mailbox(), senders=["nadie@example.test"]).candidate()
 
 
+def test_zero_snapshot_attempts_stop_without_reading_the_folder(monkeypatch):
+    graph = reader(mailbox())
+    monkeypatch.setattr(graph_reader, "SNAPSHOT_ATTEMPTS", 0)
+    monkeypatch.setattr(graph, "_total", lambda folder: pytest.fail("No attempt should read the folder"))
+    with pytest.raises(OutlookError, match="intentos"):
+        graph._snapshot(Folder(("inbox",), "Bandeja de entrada", "inbox"))
+
+
 # --- Graph HTTP client -----------------------------------------------------------------
 
 class Response:
@@ -378,6 +387,17 @@ def test_client_sends_bearer_token_and_returns_json_or_bytes():
     assert http.requests[0][1] == {"$top": 1}
     client.close()
     assert http.closed
+
+
+@pytest.mark.parametrize("client_type,url,error", [
+    (GraphClient, ROOT + "/me/messages", GraphError),
+    (GmailClient, "https://gmail.googleapis.com/gmail/v1/users/me/profile", GmailError),
+])
+def test_negative_retries_stop_without_sending(client_type, url, error):
+    http = Http()
+    with pytest.raises(error, match="reintentos"):
+        client_type(lambda: "token", http=http, retries=-1).get_json(url)
+    assert http.requests == []
 
 
 def test_throttling_is_retried_with_a_capped_wait_and_then_reported():

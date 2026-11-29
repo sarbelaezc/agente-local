@@ -257,11 +257,21 @@ def test_merge_category_moves_movements_and_rules_and_removes_it(preferences, tm
     store = Store(tmp_path / "close.sqlite3")
     store.configure(raw)
     store.import_message("p1", [{**santiago_row("p1", 1000, kind="purchase"), "category": "Predial", "decision": "family"}])
+    for event_id in ("p2", "p3"):
+        store.import_message(f"msg-{event_id}", [santiago_row(event_id, 500, kind="purchase")])
+    store.save_category_suggestions({
+        "p2": {"category": "Predial", "source": "history"},
+        "p3": {"category": "Compras", "source": "ollama"},
+    }, replace=False)
     store.add_rule("IMPUESTO PREDIAL", "Predial", "family")
     assert store.merge_category("Predial", "Vivienda") == {"movements": 1, "rules": 1}
-    row = store.state()["transactions"][0]
+    row = next(r for r in store.state()["transactions"] if r["id"] == "p1")
     assert (row["category"], row["decision"], row["amount_minor"]) == ("Vivienda", "family", 1000)
     assert "Predial" not in store.preferences().categories
     assert store.rules()[0]["category"] == "Vivienda"
+    assert Store(store.path).state()["category_suggestions"] == {
+        "p2": {"category": "Vivienda", "source": "history"},
+        "p3": {"category": "Compras", "source": "ollama"},
+    }
     with pytest.raises(ValueError):
         store.merge_category("Predial", "Vivienda")

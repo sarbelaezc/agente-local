@@ -141,6 +141,60 @@ def test_card_statement_keeps_currency_sections_and_skips_internal_lines():
     ]
 
 
+def test_card_references_keep_distinct_purchases_and_their_existing_ids(store):
+    text = "TARJETA: ************0002\nMoneda de cuenta en: PESOS\nmovimientos\n"
+    text += "\n".join(
+        f"1234 TIENDA FICTICIAC{reference} 03/01/2026 $ 45.000,00"
+        for reference in ("12345", "54321", "12345")
+    )
+    card = st.parse("TARJETA_MASTERCARD", "202601", text)
+    assert [(m.description, m.amount_minor) for m in card.movements] == [
+        ("TIENDA FICTICIA", 4500000), ("TIENDA FICTICIA", 4500000),
+    ]
+    report = st.reconcile([card], [], date(2026, 1, 1))
+    events = [st.missing_event(c, "Compras", "Otros ingresos") for c in report.missing]
+    legacy = st.Candidate(card, st.Movement(date(2026, 1, 3), "TIENDA FICTICIA", 4500000, "COP", "purchase"))
+    assert events[0]["id"] == st.line_id(legacy)
+    assert len({event["id"] for event in events}) == 2
+    assert store.record_statements(report.checks(), events) == 2
+    store.decide(events[0]["id"], "family", "Compras")
+    again = st.reconcile([card], store.state()["transactions"], date(2026, 1, 1))
+    assert len(again.matched) == 2 and again.missing == []
+    assert next(r for r in store.state()["transactions"] if r["id"] == events[0]["id"])["decision"] == "family"
+
+
+@pytest.mark.parametrize("amount", ["45000", "45.000,0", "45.000,000", ""])
+def test_an_unreadable_card_amount_stops_even_when_other_rows_are_valid(amount):
+    with pytest.raises(st.StatementError, match="Importe"):
+        st.parse("TARJETA_MASTERCARD", "202601", CARD.replace("45.000,00", amount, 1))
+
+
+@pytest.mark.parametrize("descriptions", [
+    ("TIENDA A", "TIENDA B"), ("TIENDAC12345", "TIENDAC54321"),
+])
+def test_overlapping_card_statements_keep_distinct_merchants_or_references(descriptions):
+    cards = [
+        st.parse("TARJETA_MASTERCARD", period,
+                 f"TARJETA: ************0002\nMoneda de cuenta en: PESOS\n"
+                 f"1234 {description} 03/01/2026 $ 45.000,00")
+        for period, description in zip(("202601", "202602"), descriptions)
+    ]
+    candidates = st.pair_internal(cards)
+    assert len(candidates) == 2 and len({st.line_id(c) for c in candidates}) == 2
+    assert [c.statement for c in candidates] == cards
+
+
+def test_internal_pairing_never_removes_another_owners_movement():
+    day = date(2026, 1, 3)
+    savings = st.Statement("CTA_AHORROS", "0001", day, day, [
+        st.Movement(day, "PAGO TARJETA", 100, "COP", "card_payment"),
+    ])
+    card = st.Statement("TARJETA_MASTERCARD", "0002", day, day, [
+        st.Movement(day, "ABONO", -100, "COP", "card_payment"),
+    ], owner="manuela")
+    assert len(st.pair_internal([savings, card])) == 2
+
+
 def test_fund_credit_and_mortgage_statements_keep_balances():
     fund = st.parse("FIDUCUENTA", "202601", FUND)
     assert fund.balance_minor == 120495000
@@ -724,6 +778,25 @@ def test_only_the_ordinary_instalment_counts_as_payroll_and_the_extra_waits(stor
     assert {r["id"]: r for r in store.state()["transactions"]}[extra["id"]]["decision"] == "exclude"
     store.decide(big["id"], "exclude")
     assert not any(r["id"].endswith(big["id"]) and r["id"] != big["id"] for r in store.state()["transactions"])
+
+
+@pytest.mark.parametrize("owner", ["santiago", "manuela"])
+def test_payroll_uses_only_the_credits_owners_statement_due(store, owner):
+    own = replace(st.parse("CREDITO", "202602", CREDIT), owner=owner)
+    report = st.reconcile([own], [], date(2026, 1, 1))
+    store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
+    other = replace(
+        st.parse("CREDITO", "202601", CREDIT.replace("2/05/2026", "1/05/2026")),
+        owner="manuela" if owner == "santiago" else "santiago", due_minor=100, movements=[],
+    )
+    store.record_statements(st.Reconciliation([other], [], []).checks(), [])
+    loan = next(r for r in store.state()["transactions"] if r["kind"] == "loan")
+    store.set_payroll_deduction(owner, "4444")
+    store.decide(loan["id"], "family")
+    rows = {r["id"]: r for r in store.state()["transactions"]}
+    assert rows["payroll:" + loan["id"]]["amount_minor"] == loan["amount_minor"]
+    assert rows["payroll:" + loan["id"]]["owner"] == owner
+    assert "payroll-extra:" + loan["id"] not in rows
 
 
 # ---------------------------------------------------------------- Protección (fictitious text)

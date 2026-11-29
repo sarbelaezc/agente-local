@@ -88,10 +88,10 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     )
                 elif self.route == "/api/between-owners":
                     owner, group = required_texts(raw, "owner", "group", error="Marca entre titulares invalida.")
-                    remember = raw.get("remember", False)
-                    if type(remember) is not bool:
+                    remember, value = raw.get("remember", False), raw.get("value")
+                    if type(remember) is not bool or type(value) is not bool:
                         raise ValueError("Marca entre titulares invalida.")
-                    store.mark_between_owners(owner, group, raw.get("value"), remember=remember)
+                    store.mark_between_owners(owner, group, value, remember=remember)
                 elif self.route == "/api/group-rules/delete":
                     store.delete_group_rule(*required_texts(raw, "owner", "group", error="Regla de destino invalida."))
                 elif self.route == "/api/rules":

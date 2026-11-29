@@ -19,6 +19,8 @@ from zipfile import BadZipFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from monthly_close.domain import OWNERS
+
 LEDGERS_FILE = "credit_ledgers.json"
 HEADERS = {
     "day": "fecha",
@@ -66,6 +68,8 @@ class LedgerConfig:
             raise LedgerError("path debe apuntar a un libro .xlsx.")
         if not isinstance(sheet, str) or not sheet or not isinstance(owner, str) or not isinstance(name, str):
             raise LedgerError("Faltan owner, name o sheet en el registro de credito.")
+        if owner not in OWNERS:
+            raise LedgerError("owner debe ser un titular del hogar: " + ", ".join(OWNERS) + ".")
         if not isinstance(months, list) or any(type(m) is not int or not 1 <= m <= 12 for m in months):
             raise LedgerError("bonus_months debe ser una lista de meses entre 1 y 12.")
         category = raw.get("category")
@@ -190,12 +194,14 @@ def events(config: LedgerConfig, payments: list[Payment], category: str) -> list
 
     Fortnightly instalments are payroll deductions; a capital payment is payroll only in
     the configured bonus months, otherwise it came from the person's own account.
+    legacy_id lets the store keep a matching historical payment's id and decisions.
     """
     result = []
     for payment in payments:
         payroll = config.payroll and (not payment.extra or payment.day.month in config.bonus_months)
         source = "own" if not payroll else ("bonus" if payment.extra else "payroll")
-        identity = f"{config.suffix}|{payment.day.isoformat()}|{payment.total_minor}|{int(payment.extra)}"
+        legacy_identity = f"{config.suffix}|{payment.day.isoformat()}|{payment.total_minor}|{int(payment.extra)}"
+        identity = f"{config.owner}|{config.product}|{legacy_identity}"
         merchant = (
             f"Abono a capital crédito {config.name} *{config.suffix}" if payment.extra
             else f"Cuota {'quincenal ' if config.payroll else ''}crédito {config.name} *{config.suffix}"
@@ -205,6 +211,7 @@ def events(config: LedgerConfig, payments: list[Payment], category: str) -> list
         )
         result.append({
             "id": "ledger:" + hashlib.sha256(identity.encode()).hexdigest(),
+            "legacy_id": "ledger:" + hashlib.sha256(legacy_identity.encode()).hexdigest(),
             "message_id": f"ledger:{config.product}:{config.suffix}:{source}",
             "day": payment.day.isoformat(), "merchant": merchant, "account": f"Crédito {config.name}",
             "amount_minor": payment.total_minor, "currency": "COP", "category": category, "kind": "loan",

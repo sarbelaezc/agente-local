@@ -63,6 +63,7 @@ class Movement:
     amount_minor: int  # positive: money out (charge); negative: money in (credit)
     currency: str
     hint: str  # purchase | card_payment | transfer | income | investment | investment_withdrawal | loan | unknown
+    source_description: str = ""  # bank references distinguish rows without changing imported ids
 
 
 @dataclass
@@ -220,20 +221,20 @@ def parse_savings(text: str) -> Statement:
     return statement
 
 
-CARD_LINE = re.compile(r"^(?P<desc>.+?) (?P<day>\d{2}/\d{2}/\d{4}) \$ (?P<amount>-?[\d.]+,\d{2})\b")
+CARD_LINE = re.compile(r"^(?P<desc>.+?) (?P<day>\d{2}/\d{2}/\d{4}) \$\s*(?P<amount>\S*)")
 CARD_CURRENCY = re.compile(r"cuenta en\s*:\s*(pesos|d[oó]lares)", re.I)
 INTERNAL_CARD = re.compile(r"saldo a diferir|traslado saldo", re.I)
 
 
 def parse_card(product: str, text: str, period: str) -> Statement:
     lines = _lines(text)
-    suffix = next((re.search(r"\*\s*(\d{4})\b", line)[1] for line in lines if re.search(r"tarjeta\s*:.*\*\s*\d{4}", line, re.I)), None)
-    if not suffix:
+    number = _first(lines, r"tarjeta\s*:.*\*\s*(\d{4})\b")
+    if not number:
         raise StatementError("Extracto de tarjeta sin número de tarjeta.")
     year, month = int(period[:4]), int(period[4:])
     end = date(year, month, 28) + timedelta(days=4)
     end = end - timedelta(days=end.day)  # last day of the statement month
-    statement = Statement(product, suffix, end.replace(day=1), end)
+    statement = Statement(product, number[1], end.replace(day=1), end)
     currency = None
     seen: set[tuple] = set()
     for line in lines:
@@ -252,12 +253,14 @@ def parse_card(product: str, text: str, period: str) -> Statement:
         # ("VIRTUALC24280") or six or more digits ("MANEJO000000");
         # without it, payments to the same merchant group together.
         description = re.sub(r"\s*(?:[A-Z]\d{5}|\d{6,})$", "", re.sub(r"^\d{4,}\s+", "", match["desc"])) or match["desc"]
-        key = (day, description, amount, currency)
+        key = (day, match["desc"], amount, currency)
         if key in seen:
             continue  # the PDF repeats some rows across its three columns
         seen.add(key)
         hint = "card_payment" if amount < 0 else "purchase"
-        statement.movements.append(Movement(day, description, amount, currency, hint))
+        statement.movements.append(Movement(
+            day, description, amount, currency, hint, source_description=match["desc"],
+        ))
     if not statement.movements and not any("movimientos" in line.lower() for line in lines):
         raise StatementError("Formato de extracto de tarjeta no reconocido.")
     return statement
@@ -464,8 +467,10 @@ def _parse_voluntary_current(lines: list[str], statement: Statement) -> Statemen
     refund = _labelled(lines, r"Tu beneficio por mantener una inversion constante con Proteccion\.")
     net = _amount_after(lines, _index(lines, r"costo de administracion del mes"), 2)
     final = _amount_after(lines, _index(lines, r"^Saldo final del periodo$"), 2)
-    figures = (opening, contributions, withdrawals, transfers, refund)
-    if any(value is None for value in figures):
+    if (
+        opening is None or contributions is None or withdrawals is None
+        or transfers is None or refund is None
+    ):
         raise StatementError("Resumen del extracto de Protección incompleto.")
     out = abs(withdrawals) + abs(transfers)
     if not _adds_up(opening + abs(contributions) - out + net + abs(refund), final):
@@ -549,21 +554,22 @@ def parse_obligatory(text: str) -> Statement:
     if summary is None:
         raise StatementError("Resumen del extracto de pensión obligatoria no encontrado.")
     mandatory, voluntary, returns, bond, final = (_pesos(item) for item in re.findall(PESOS, summary))
-    figures = {
-        "contributions": _labelled(lines, r"Aportes obligatorios abonados a mi cuenta de ahorro individual en el trimestre"),
-        "returns": _labelled(lines, r"Mis rendimientos del trimestre"),
-        "voluntary": _labelled(lines, r"Mis aportes voluntarios netos del trimestre"),
-        "total_contributions": _labelled(lines, r"Aportes totales en mi cuenta de ahorro individual"),
-        "total_returns": _labelled(lines, r"Mis rendimientos totales en mi cuenta de ahorro individual"),
-    }
-    if any(value is None for value in figures.values()):
+    contributions = _labelled(lines, r"Aportes obligatorios abonados a mi cuenta de ahorro individual en el trimestre")
+    period_returns = _labelled(lines, r"Mis rendimientos del trimestre")
+    period_voluntary = _labelled(lines, r"Mis aportes voluntarios netos del trimestre")
+    total_contributions = _labelled(lines, r"Aportes totales en mi cuenta de ahorro individual")
+    total_returns = _labelled(lines, r"Mis rendimientos totales en mi cuenta de ahorro individual")
+    if (
+        contributions is None or period_returns is None or period_voluntary is None
+        or total_contributions is None or total_returns is None
+    ):
         raise StatementError("Resumen del extracto de pensión obligatoria incompleto.")
     if not _adds_up(mandatory + voluntary + returns + bond, final) or (
-        figures["total_contributions"], figures["total_returns"]) != (mandatory, returns):
+        total_contributions, total_returns) != (mandatory, returns):
         raise StatementError("El resumen del extracto de pensión obligatoria no cuadra con su saldo final.")
-    put_in = abs(figures["contributions"]) + max(figures["voluntary"], 0)
-    taken_out = max(-figures["voluntary"], 0)
-    opening = final - put_in + taken_out - figures["returns"]
+    put_in = abs(contributions) + max(period_voluntary, 0)
+    taken_out = max(-period_voluntary, 0)
+    opening = final - put_in + taken_out - period_returns
     return _figures(Statement("PROTECCION_OBLIGATORIA", "", start, end), opening, put_in, taken_out, final)
 
 
@@ -610,25 +616,29 @@ def pair_internal(statements: list[Statement]) -> list[Candidate]:
     seen: Counter[tuple] = Counter()
     for statement in statements:
         here: Counter[tuple] = Counter()
-        same: Counter[Movement] = Counter()
+        same: Counter[tuple] = Counter()
         for movement in statement.movements:
             if movement.currency not in {"COP", "USD"}:
                 continue
             # Consecutive statements may repeat a movement near their cut-off date; lines
             # alike within one statement are different movements.
-            key = (statement.product, statement.suffix, movement.day, movement.amount_minor, movement.currency)
+            movement_key = (movement.day, movement.description, movement.amount_minor, movement.currency)
+            key = (statement.owner, statement.product, statement.suffix, *movement_key, movement.source_description)
             here[key] += 1
             if here[key] > seen[key]:
                 seen[key] = here[key]
-                candidates.append(Candidate(statement, movement, copy=same[movement]))
-            same[movement] += 1
+                candidates.append(Candidate(statement, movement, copy=same[movement_key]))
+            same[movement_key] += 1
     savings = [c for c in candidates if c.statement.product == "CTA_AHORROS"]
     others = [c for c in candidates if c.statement.product != "CTA_AHORROS"]
     for other in others:
         if other.movement.hint not in {"card_payment", "investment", "investment_withdrawal", "loan"}:
             continue
         for saving in savings:
-            if not saving.paired and _same_money(saving.movement, other.movement):
+            if (
+                saving.statement.owner == other.statement.owner and not saving.paired
+                and _same_money(saving.movement, other.movement)
+            ):
                 saving.paired = True
                 break
     return [c for c in candidates if not c.paired]

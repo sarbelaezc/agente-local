@@ -35,8 +35,11 @@ def _parts(part: dict) -> Iterator[dict]:
 
 
 def _received(message: dict) -> datetime:
+    value = message.get("internalDate")
+    if value is None:
+        raise OutlookError("Fecha de recepcion no reconocida en Gmail.")
     try:
-        millis = int(message.get("internalDate"))
+        millis = int(value)
     except (TypeError, ValueError) as exc:
         raise OutlookError("Fecha de recepcion no reconocida en Gmail.") from exc
     return datetime.fromtimestamp(millis / 1000, timezone.utc)

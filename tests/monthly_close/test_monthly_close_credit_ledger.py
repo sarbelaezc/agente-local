@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime
+from hashlib import sha256
 
 import pytest
 from openpyxl import Workbook
@@ -43,7 +45,7 @@ def statement_instalments(store: Store) -> int:
 
 @pytest.fixture
 def setup(tmp_path, categories):
-    def build(rows=ROWS, bonus_months=(6, 12)):
+    def build(rows=ROWS, bonus_months=(6, 12), statement_owner="santiago"):
         folder = tmp_path / f"case{len(list(tmp_path.iterdir()))}"
         folder.mkdir()
         book = Workbook()
@@ -69,6 +71,8 @@ def setup(tmp_path, categories):
             st.parse("CREDITO", "202601", credit_text("1/05/2026", "9,000,000.00", "245,000.00")),
             st.parse("CREDITO", "202602", credit_text("2/05/2026", "8,000,000.00", "245,000.00")),
         ]
+        for statement in statements:
+            statement.owner = statement_owner
         report = st.reconcile(statements, [], date(2026, 1, 1))
         store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
         return folder, store, preferences
@@ -109,6 +113,95 @@ def save_rows(folder, rows) -> None:
 
 def ledger_rows(store: Store) -> list[dict]:
     return sorted((r for r in store.state()["transactions"] if r["id"].startswith("ledger:")), key=lambda r: r["day"])
+
+
+def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
+    folder, store, preferences = setup()
+    config = credit_ledger.load_configs(folder)[0]
+    payments = credit_ledger.read_payments(config, date(2026, 1, 1))[:1]
+    configs = [config, replace(config, owner="manuela"), replace(config, product="HIPOTECARIO")]
+    for item in configs:
+        events = credit_ledger.events(item, payments, "Transporte")
+        assert store.import_credit_ledger(item.owner, item.suffix, events, item.product)["imported"] == 1
+    rows = ledger_rows(store)
+    assert len({r["id"] for r in rows}) == 3
+    with store.connect() as db:
+        scopes = {
+            (r["owner"], r["message_id"].split(":")[1])
+            for r in db.execute("SELECT owner,message_id FROM transactions WHERE id LIKE 'ledger:%'")
+        }
+    assert scopes == {
+        ("santiago", "CREDITO"), ("manuela", "CREDITO"), ("santiago", "HIPOTECARIO"),
+    }
+    for item in configs:
+        assert store.import_credit_ledger(
+            item.owner, item.suffix, credit_ledger.events(item, payments, "Transporte"), item.product,
+        )["imported"] == 0
+
+
+@pytest.mark.parametrize("owner,product", [("manuela", "CREDITO"), ("santiago", "HIPOTECARIO")])
+def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, product):
+    folder, store, preferences = setup()
+    config = replace(credit_ledger.load_configs(folder)[0], owner=owner, product=product)
+    payment = credit_ledger.read_payments(config, date(2026, 1, 1))[0]
+    event = credit_ledger.events(config, [payment], "Transporte")[0]
+    legacy_identity = f"{config.suffix}|{payment.day.isoformat()}|{payment.total_minor}|{int(payment.extra)}"
+    legacy_id = "ledger:" + sha256(legacy_identity.encode()).hexdigest()
+    store.import_credit_ledger(owner, config.suffix, [{**event, "id": legacy_id}], product)
+    store.decide(legacy_id, "family", "Compras")
+    other = replace(config, owner="santiago", product="CREDITO")
+    assert store.import_credit_ledger(
+        other.owner, other.suffix, credit_ledger.events(other, [payment], "Transporte"), other.product,
+    )["imported"] == 1
+    result = store.import_credit_ledger(owner, config.suffix, [event], product)
+    assert result["imported"] == 0 and result["corrected"] == 0
+    kept = next(r for r in ledger_rows(store) if r["id"] == legacy_id)
+    assert (kept["owner"], kept["decision"], kept["category"]) == (owner, "family", "Compras")
+    assert len(ledger_rows(store)) == 2
+
+
+def test_a_register_cannot_be_validated_with_another_owners_statements(setup):
+    folder, store, preferences = setup(statement_owner="manuela")
+    before = store.state()["transactions"]
+    with pytest.raises(ValueError, match="Faltan extractos"):
+        app.import_credit_ledgers(store, folder, preferences)
+    assert store.state()["transactions"] == before
+
+
+def test_two_saved_ids_for_the_same_payment_stop_without_losing_decisions(setup):
+    folder, store, preferences = setup()
+    config = credit_ledger.load_configs(folder)[0]
+    events = credit_ledger.events(config, credit_ledger.read_payments(config, date(2026, 1, 1)), "Transporte")
+    event = events[0]
+    store.import_credit_ledger(config.owner, config.suffix, [event])
+    with store.connect() as db:
+        db.execute(
+            """INSERT INTO transactions (id,message_id,day,merchant,account,amount_minor,
+            currency,category,kind,decision,reason,group_key,note,owner)
+            SELECT ?,message_id,day,merchant,account,amount_minor,currency,category,kind,
+            decision,reason,group_key,note,owner FROM transactions WHERE id=?""",
+            (event["legacy_id"], event["id"]),
+        )
+    store.decide(event["id"], "personal", "Transporte")
+    store.decide(event["legacy_id"], "family", "Compras")
+    before = store.state()["transactions"]
+    with store.connect() as db:
+        audits = db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
+    with pytest.raises(ValueError, match="dos identificadores"):
+        store.import_credit_ledger(config.owner, config.suffix, [events[1], event])
+    assert store.state()["transactions"] == before
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == audits
+
+
+def test_a_register_matches_its_owners_statements(setup):
+    folder, store, preferences = setup(statement_owner="manuela")
+    raw = json.loads((folder / credit_ledger.LEDGERS_FILE).read_text(encoding="utf-8"))
+    raw[0]["owner"] = "manuela"
+    (folder / credit_ledger.LEDGERS_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    app.import_credit_ledgers(store, folder, preferences)
+    assert len(ledger_rows(store)) == 3
+    assert {r["owner"] for r in ledger_rows(store)} == {"manuela"}
 
 
 def test_a_payment_corrected_in_the_register_replaces_the_old_one_and_keeps_its_decision(setup):
@@ -239,6 +332,10 @@ def test_register_settings_are_validated(tmp_path):
     assert credit_ledger.load_configs(tmp_path) == []
     (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{"suffix": "12a4"}]), encoding="utf-8")
     with pytest.raises(credit_ledger.LedgerError):
+        credit_ledger.load_configs(tmp_path)
+    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
+        "owner": "Santiago", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+    with pytest.raises(credit_ledger.LedgerError, match="titular"):
         credit_ledger.load_configs(tmp_path)
 
 

@@ -115,15 +115,15 @@ class GraphClient:
                     self.on_wait(wait)
                 self._sleep(wait)
                 continue
-            break
-        if response.status_code != 200:
-            code, text = _error_fields(response)
-            raise self.error(
-                f"{self.service} respondio {response.status_code}"
-                + (f" ({code}: {text[:200]})" if code or text else "."),
-                response.status_code, code,
-            )
-        return response
+            if response.status_code != 200:
+                code, text = _error_fields(response)
+                raise self.error(
+                    f"{self.service} respondio {response.status_code}"
+                    + (f" ({code}: {text[:200]})" if code or text else "."),
+                    response.status_code, code,
+                )
+            return response
+        raise self.error(f"La cantidad de reintentos de {self.service} no puede ser negativa.")
 
     def get_json(self, url: str, params: dict | None = None) -> dict:
         try:
