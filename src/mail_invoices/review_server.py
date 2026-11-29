@@ -123,6 +123,22 @@ class ReviewPanel:
                 self.phase, self.result = "closed", {"message": message}
             self._decided.set()
 
+    def _close(self, raw: dict) -> tuple[int, dict]:
+        """Cancel a review that was not approved yet; an approved batch keeps running."""
+        closing = self._actions.get("/api/close")
+        with self._lock:
+            if self.phase == "executing":
+                return 409, {"error": "El lote ya fue aprobado; cerrar el panel no cancela la ejecución."}
+            if self.phase == "review":
+                if closing is not None:
+                    try:
+                        closing(raw)
+                    except ValueError as error:
+                        return 400, {"error": str(error)}
+                self._decide(False, "Cerraste el panel sin aprobar; no se ejecutó nada.")
+            self._closed.set()
+        return 200, {"ok": True}
+
     # -------------------------------------------------------------- HTTP
 
     def _handler(self):
@@ -173,36 +189,22 @@ class ReviewPanel:
                 if action is None:
                     self.json_response(404, {"error": "Ruta inexistente."})
                     return
+                # Decide under the lock, answer after it: a slow device must not hold the panel.
                 with panel._lock:
                     if panel.phase != "review":
-                        self.json_response(409, {"error": "La revisión ya terminó."})
-                        return
-                    try:
-                        result = action(raw) or {}
-                    except ValueError as error:
-                        self.json_response(400, {"error": str(error), **getattr(error, "payload", {})})
-                        return
-                    if result.pop("finish", False):
-                        panel._decide(True)
-                self.json_response(200, {"ok": True, **result})
+                        status, body = 409, {"error": "La revisión ya terminó."}
+                    else:
+                        try:
+                            result = action(raw) or {}
+                        except ValueError as error:
+                            status, body = 400, {"error": str(error), **getattr(error, "payload", {})}
+                        else:
+                            if result.pop("finish", False):
+                                panel._decide(True)
+                            status, body = 200, {"ok": True, **result}
+                self.json_response(status, body)
 
             def close(self, raw: dict) -> None:
-                closing = panel._actions.get("/api/close")
-                with panel._lock:
-                    if panel.phase == "executing":
-                        self.json_response(409, {
-                            "error": "El lote ya fue aprobado; cerrar el panel no cancela la ejecución.",
-                        })
-                        return
-                    if panel.phase == "review":
-                        if closing is not None:
-                            try:
-                                closing(raw)
-                            except ValueError as error:
-                                self.json_response(400, {"error": str(error)})
-                                return
-                        panel._decide(False, "Cerraste el panel sin aprobar; no se ejecutó nada.")
-                    panel._closed.set()
-                self.json_response(200, {"ok": True})
+                self.json_response(*panel._close(raw))
 
         return Handler
