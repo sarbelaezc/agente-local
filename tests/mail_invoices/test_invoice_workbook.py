@@ -209,3 +209,178 @@ def test_a_text_amount_in_a_matching_row_stops_with_a_workbook_error(store):
         with pytest.raises(WorkbookError, match="non-numeric amount"):
             read()
     assert store.path.read_bytes() == before
+
+
+# ---------------------------------------------------------------- every refusal of the workbook
+
+@pytest.mark.parametrize("changes,error", [
+    ({"company": " "}, "valid text"),
+    ({"number": "A\tB"}, "valid text"),
+    ({"legal_name": "x" * 501}, "valid text"),
+    ({"amount": Decimal("0")}, "positive and finite"),
+    ({"amount": Decimal("NaN")}, "positive and finite"),
+    ({"amount": Decimal("1.234")}, "two decimal places"),
+    ({"issued": None}, "issue date"),
+])
+def test_an_invalid_reviewed_invoice_is_refused_before_opening_the_workbook(store, changes, error):
+    before = store.path.read_bytes()
+    with pytest.raises(WorkbookError, match=error):
+        store.record([invoice(**changes)])
+    assert store.path.read_bytes() == before
+
+
+def _edit(store, change):
+    workbook = load_workbook(store.path)
+    change(workbook)
+    workbook.save(store.path)
+
+
+@pytest.mark.parametrize("change,error", [
+    (lambda wb: setattr(wb["Hoja1"], "title", "Otra"), "sheet is missing"),
+    (lambda wb: wb["Hoja1"].cell(2, 3, "Proveedor"), "headers differ"),
+    (lambda wb: wb["Hoja1"].cell(2, 6, "Notas"), "Column F is occupied"),
+    (lambda wb: wb["Hoja1"].cell(5, 6, "dato"), "Column F contains data"),
+])
+def test_a_workbook_with_another_layout_is_never_written(store, change, error):
+    _edit(store, change)
+    before = store.path.read_bytes()
+    with pytest.raises(WorkbookError, match=error):
+        store.record([invoice()])
+    assert store.path.read_bytes() == before
+
+
+def test_a_chartsheet_with_the_configured_name_is_refused(store):
+    def chart(workbook):
+        from openpyxl.chart import BarChart
+
+        workbook["Hoja1"].title = "Datos"
+        workbook.create_chartsheet("Hoja1").add_chart(BarChart())
+    _edit(store, chart)
+    with pytest.raises(WorkbookError, match="not a worksheet"):
+        store.record([invoice()])
+
+
+def test_only_a_reviewed_xlsx_with_invoices_is_written(store, tmp_path):
+    with pytest.raises(WorkbookError, match="No approved invoices"):
+        store.record([])
+    other = InvoiceWorkbook(tmp_path / "facturas.xlsm", store.backup_dir)
+    with pytest.raises(WorkbookError, match="XLSX"):
+        other.record([invoice()])
+
+
+def test_registration_status_reads_incomplete_conflicting_and_dated_rows(store):
+    assert store.registration_status("TEST-001", "Example SAS", date(2024, 1, 2), Decimal("1"), "USD") == "incomplete"
+    assert store.registration_status("", "Example SAS", date(2024, 1, 2), Decimal("1"), "COP") == "incomplete"
+
+    def duplicated(workbook):
+        sheet = workbook["Hoja1"]
+        sheet.cell(2, 6, "Número de factura")
+        for row in (3, 4):
+            for column, value in enumerate(["Example", "Example SAS", date(2024, 1, 2), 1234.56, "TEST-001"], 2):
+                sheet.cell(row, column, value)
+    _edit(store, duplicated)
+    status = store.registration_status("TEST-001", "Example SAS", date(2024, 1, 2), Decimal("1234.56"), "COP")
+    assert status == "conflict"
+    with pytest.raises(WorkbookError, match="duplicated"):
+        store.record([invoice()])
+
+
+def test_a_date_cell_without_time_matches_and_an_empty_amount_does_not(store):
+    def rows(workbook):
+        sheet = workbook["Hoja1"]
+        sheet.append([None, "Example", "Example SAS", date(2024, 1, 2), None])
+    _edit(store, rows)
+    assert store.legacy_matches(invoice()) == ()
+
+
+def test_a_historical_row_that_changed_since_the_review_is_not_linked(store):
+    with pytest.raises(WorkbookError, match="no longer matches"):
+        store.record([invoice(legacy_row=3)])
+
+
+def _broken_save(monkeypatch, change):
+    """Make the saved copy differ from what was approved, as a damaged save would."""
+    from mail_invoices import workbook as module
+
+    original = module.load_workbook
+    calls = []
+
+    def load(path, *args, **kwargs):
+        book = original(path, *args, **kwargs)
+        calls.append(path)
+        if len(calls) == 2:  # the verification reads the temporary copy
+            change(book["Hoja1"])
+        return book
+    monkeypatch.setattr(module, "load_workbook", load)
+
+
+@pytest.mark.parametrize("change,error", [
+    (lambda sheet: sheet.cell(2, 2, "Otra"), "headers differ"),
+    (lambda sheet: setattr(sheet["A1"], "value", "cambiado"), "an existing value changed"),
+    (lambda sheet: sheet.cell(3, 6, "OTRO"), "approved invoice"),
+    (lambda sheet: sheet.cell(3, 2, "Otra empresa"), "approved company"),
+    (lambda sheet: setattr(sheet.cell(3, 5), "number_format", "0"), "amount format"),
+])
+def test_a_save_that_does_not_verify_leaves_the_workbook_untouched(store, monkeypatch, change, error):
+    _broken_save(monkeypatch, change)
+    before = store.path.read_bytes()
+    with pytest.raises(WorkbookError, match=error):
+        store.record([invoice()])
+    assert store.path.read_bytes() == before
+    assert not list(store.path.parent.glob(".invoices-*.xlsx"))  # the temporary copy is removed
+
+
+def test_a_workbook_changed_during_the_review_is_not_overwritten(store, monkeypatch):
+    from mail_invoices import workbook as module
+
+    original = module.InvoiceWorkbook._sheet
+    seen = []
+
+    def sheet(self, workbook):
+        seen.append(1)
+        if len(seen) == 2:  # after saving the copy, someone edits the workbook in Excel
+            store.path.write_bytes(store.path.read_bytes() + b"\0")
+        return original(self, workbook)
+    monkeypatch.setattr(module.InvoiceWorkbook, "_sheet", sheet)
+    with pytest.raises(WorkbookError, match="changed during review"):
+        store.record([invoice()])
+
+
+def test_a_backup_that_does_not_match_stops_before_overwriting(store, monkeypatch):
+    from mail_invoices import workbook as module
+
+    monkeypatch.setattr(module.shutil, "copy2", lambda source, target: target.write_bytes(b"incompleta"))
+    before = store.path.read_bytes()
+    with pytest.raises(WorkbookError, match="Backup verification"):
+        store.record([invoice()])
+    assert store.path.read_bytes() == before
+
+
+def test_an_old_backup_that_cannot_be_deleted_is_kept(store, monkeypatch):
+    from pathlib import Path
+
+    store.backup_dir.mkdir()
+    for day in range(1, 8):
+        (store.backup_dir / f"invoices-2020010{day}-120000-000000.xlsx").write_bytes(b"old")
+    original = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name.startswith("invoices-20200101"):
+            raise PermissionError("abierto")
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    store.record([invoice()])
+    assert (store.backup_dir / "invoices-20200101-120000-000000.xlsx").exists()
+
+
+def test_the_same_invoice_twice_in_one_batch_is_written_once(store):
+    results = store.record([invoice(), invoice()])
+    assert [result.inserted for result in results] == [True, False]
+    assert results[0].row == results[1].row
+
+
+def test_a_damaged_workbook_is_a_workbook_error(store):
+    store.path.write_bytes(b"no es un libro")
+    for read in (lambda: store.company_suggestions(), lambda: store.record([invoice()])):
+        with pytest.raises(WorkbookError, match="damaged"):
+            read()

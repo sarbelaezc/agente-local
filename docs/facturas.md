@@ -208,6 +208,8 @@ si ningún dispositivo consulta el panel durante 90 segundos.
   número, debes decidir: asociar el número a esa fila o agregarla como nueva.
   Si esa fila coincide en razón social y fecha pero su «Valor» no es un número,
   el correo se detiene con un error hasta que corrijas la celda en el Excel.
+  Un Excel dañado o que no es `.xlsx` detiene el correo con un error, sin
+  escribir nada.
 - **Cierre.** Cerrar la pestaña con cambios sin aprobar o durante la ejecución pide
   confirmación. Antes de aprobar, si la pestaña se cierra, el panel deja de esperar
   a los 90 segundos; si no se abre en 10 minutos, no se ejecuta nada. Aprobar y

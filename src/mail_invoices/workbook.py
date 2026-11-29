@@ -10,8 +10,10 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from zipfile import BadZipFile
 
 from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -53,6 +55,14 @@ class RecordResult:
     number: str
     row: int
     inserted: bool
+
+
+def _open(path: Path) -> Workbook:
+    """The workbook at path; a damaged file is a workbook error, not a crash."""
+    try:
+        return load_workbook(path)
+    except (BadZipFile, InvalidFileException) as exc:
+        raise WorkbookError("The invoice workbook is damaged or is not an XLSX file") from exc
 
 
 def _normalized(text: object) -> str:
@@ -113,7 +123,7 @@ class InvoiceWorkbook:
         return sheet
 
     def legacy_matches(self, invoice: ReviewedInvoice) -> tuple[int, ...]:
-        workbook = load_workbook(self.path)
+        workbook = _open(self.path)
         try:
             sheet = self._sheet(workbook)
             return tuple(
@@ -129,7 +139,7 @@ class InvoiceWorkbook:
         Legal names recorded under more than one company are left out, so the
         reviewer decides instead of the agent guessing.
         """
-        workbook = load_workbook(self.path)
+        workbook = _open(self.path)
         try:
             sheet = self._sheet(workbook)
             seen: dict[str, set[str]] = {}
@@ -152,7 +162,7 @@ class InvoiceWorkbook:
             return "incomplete"
         if currency != "COP" or not amount.is_finite() or amount <= 0:
             return "incomplete"
-        workbook = load_workbook(self.path)
+        workbook = _open(self.path)
         try:
             sheet = self._sheet(workbook)
             matches = [
@@ -208,7 +218,7 @@ class InvoiceWorkbook:
             # Transient, not a conflict: batch approvals stay retryable instead of blocked.
             raise PermissionError("Close the workbook in Excel before approving a batch")
         original_hash = hashlib.sha256(self.path.read_bytes()).hexdigest()
-        workbook = load_workbook(self.path)
+        workbook = _open(self.path)
         temporary: Path | None = None
         try:
             sheet = self._sheet(workbook)
@@ -283,7 +293,7 @@ class InvoiceWorkbook:
             ) as stream:
                 temporary = Path(stream.name)
             workbook.save(temporary)
-            verification = load_workbook(temporary)
+            verification = _open(temporary)
             try:
                 verified_sheet = self._sheet(verification)
                 for (name, coordinate), value in original_values.items():
