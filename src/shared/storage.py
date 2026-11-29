@@ -10,7 +10,7 @@ def data_root() -> Path:
     """Folder for local data and configuration of every feature.
 
     It is ``.local`` inside the project, which Git ignores. Set ``AGENTE_LOCAL_DATA``
-    to keep it elsewhere, for example outside a synchronized folder.
+    to keep it elsewhere.
     """
     override = os.environ.get("AGENTE_LOCAL_DATA", "").strip()
     return Path(override).expanduser() if override else REPO_ROOT / ".local"

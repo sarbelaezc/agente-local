@@ -159,5 +159,12 @@ El repositorio sigue GitFlow (`main`, `develop`, `feature/*`, `release/*`,
 o `main` entra por pull request, después de pasar `pytest`. Las reglas completas
 están en [AGENTS.md](../AGENTS.md#version-control-gitflow).
 
-Cada cambio de una funcionalidad actualiza en el mismo commit su sección del
-[README](../README.md) y su guía en `docs/`.
+Un cambio de código solo actualiza la documentación cuando cambia el
+comportamiento: lo que hace una funcionalidad, sus comandos, su configuración, sus
+restricciones de seguridad o su estado. Ese cambio actualiza en el mismo commit su
+guía en `docs/` y, si cambia su alcance, comandos, configuración o estado, su
+sección del [README](../README.md). Las refactorizaciones, las pruebas y los
+cambios internos que no alteran el comportamiento no tocan la documentación,
+salvo que modifiquen la estructura del código: al agregar, quitar, renombrar o
+mover directorios, paquetes o módulos de código o pruebas, actualiza en el mismo
+cambio el árbol y las listas de módulos de esta guía.
