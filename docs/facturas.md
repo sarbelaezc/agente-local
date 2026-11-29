@@ -29,7 +29,9 @@ Para instalar y configurar, ver
 1. **Candidatos.** Por Microsoft Graph lista los correos de la Bandeja de entrada
    con adjuntos, de los últimos días indicados, cuyo remitente, asunto o vista
    previa mencionan factura, invoice, recibo, CFDI o comprobante. Listarlos no
-   abre ningún correo. Los de `excluded_senders` se ignoran.
+   abre ningún correo. Los de `excluded_senders` se ignoran. Se examinan como
+   máximo 500 correos con adjuntos en el rango, aunque no parezcan facturas o les
+   falte remitente o asunto; si hay más, se detiene y pide reducir `-Days`.
 2. **Extracción.** Descarga los adjuntos PDF, XML y ZIP en una carpeta temporal y
    extrae cada factura: primero del XML de la DIAN; si no hay, del texto del PDF o
    con OCR; Ollama completa solo los campos que faltan y cada valor que propone
@@ -62,9 +64,11 @@ aprobación automática: cada lote necesita a una persona en el panel.
 3. Pulsa **«Aprobar y ejecutar»**. El panel muestra el avance de cada correo
    (registrado, archivado o con error) y el resultado.
 
-«Cerrar sin ejecutar», o cerrar la pestaña, termina sin escribir el Excel ni mover
-correos; los pendientes se conservan para la próxima vez. El lote se detiene en el
-primer fallo y conserva las demás aprobaciones. Si la sesión o Microsoft Graph
+Antes de guardar la aprobación, «Cerrar sin ejecutar», o cerrar la pestaña,
+termina sin escribir el Excel ni mover correos; los pendientes se conservan para
+la próxima vez. Una aprobación guardada no se cancela al cerrar: el lote continúa.
+El lote se detiene en el primer fallo y conserva las demás aprobaciones.
+Si la sesión o Microsoft Graph
 fallan mientras se prepara el lote, todo se detiene sin abrir el panel ni cambiar
 los pendientes guardados. No se pueden ejecutar dos lotes a
 la vez.
@@ -173,8 +177,8 @@ Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
 [Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)).
 Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Santi (desde Celular)». El lote sigue terminando si ningún dispositivo
-consulta el panel durante 90 segundos.
+ejemplo «Santi (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas
   editables: empresa, razón social, fecha, valor, número y moneda. El estado solo
@@ -203,8 +207,13 @@ consulta el panel durante 90 segundos.
 - **Duplicados históricos.** Si una factura coincide con una fila del Excel sin
   número, debes decidir: asociar el número a esa fila o agregarla como nueva.
 - **Cierre.** Cerrar la pestaña con cambios sin aprobar o durante la ejecución pide
-  confirmación. Si la pestaña se cierra, el panel deja de esperar a los 90
-  segundos; si no se abre en 10 minutos, no se ejecuta nada.
+  confirmación. Antes de aprobar, si la pestaña se cierra, el panel deja de esperar
+  a los 90 segundos; si no se abre en 10 minutos, no se ejecuta nada. Aprobar y
+  cerrar se procesan de uno en uno, también entre dispositivos: la primera acción
+  procesada gana. Si se guarda la aprobación, otro intento de aprobar o cancelar
+  se rechaza y la ejecución continúa aunque cierres la pestaña. Si la aprobación
+  falla, puedes corregir y volver a revisar. Un cierre rechazado o sin respuesta
+  muestra el error, sin afirmar que se canceló el lote.
 - **Seguridad.** Solo escucha en `127.0.0.1`, exige Host y Origin exactos y un
   token por ejecución, y no carga recursos externos. Los PDF se sirven por un
   token del lote, nunca por ruta. Todo texto de un correo se muestra como texto,
@@ -296,6 +305,9 @@ crear carpetas se rechaza antes de salir del equipo. El token solo se envía a
 - **Adjuntos:** solo PDF, XML y ZIP de hasta 10 MB, con nombres saneados. Los
   enlaces a la nube y los correos adjuntos no se descargan.
 - **Carpetas:** el árbol completo por ruta («Padre/Hija»), sin las del sistema.
+  Solo se omite una carpeta del sistema ausente (HTTP 404). Los demás errores de
+  Graph, sesión o conexión, y una respuesta sin identificador reconocible,
+  detienen la preparación del lote.
 - **Mover:** con identificadores que no cambian al moverse; después se verifica
   que el correo está en la carpeta aprobada con el mismo remitente y asunto. Una
   respuesta perdida no se repite. Un rechazo por exceso de peticiones (429) sí se
@@ -334,9 +346,11 @@ personales: no las subas a Git.
   nunca propuso una carpeta inexistente) y no se aplicó.
 
 **Cubierto por pruebas** (`pytest tests\mail_invoices`): Graph simulado (lista de
-operaciones permitidas, reintentos, carpetas, adjuntos, huella del cuerpo,
-movimiento y verificación), aprobación conjunta, persistencia, cancelación,
-recuperación sin duplicar registros, bloqueo de lotes simultáneos, el panel en
+operaciones permitidas, reintentos, errores de carpetas, límite de mensajes
+examinados entre páginas, adjuntos, huella del cuerpo, movimiento y verificación),
+aprobación conjunta, persistencia, cancelación, aprobación y cierre simultáneos
+(incluido el vencimiento de la revisión), recuperación sin duplicar registros,
+bloqueo de lotes simultáneos, el panel en
 Chromium (incluido un contraste mínimo de 4,5:1 en ambos temas y que la vista
 previa del valor lee los montos igual que el escritor del Excel) y el escritor de
 Excel con libros sintéticos.

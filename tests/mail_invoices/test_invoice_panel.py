@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -292,9 +293,81 @@ def test_an_approval_ends_the_review_and_later_actions_are_refused():
     try:
         assert post(panel, "/api/approve", {"x": 1}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is True
+        assert post(panel, "/api/approve", {"x": 1}).status_code == 409
         panel.executing()
         assert httpx.get(panel.url + "api/view").json()["phase"] == "executing"
         assert post(panel, "/api/approve", {"x": 1}).status_code == 409
+    finally:
+        panel.stop()
+
+
+@pytest.mark.parametrize("first_action,second_action", [
+    ("/api/approve", "/api/approve"), ("/api/approve", "/api/close"),
+    ("/api/approve", "timeout"), ("/api/close", "/api/approve"),
+])
+def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
+    book, journal, monkeypatch, first_action, second_action,
+):
+    entered, attempted, release = threading.Event(), threading.Event(), threading.Event()
+    messages = [message()]
+    approvals = []
+
+    def approve(raw):
+        approvals.append(raw)
+        if first_action == "/api/approve":
+            entered.set()
+            assert release.wait(10), "Approval was not released"
+        br.approve_batch(messages, FOLDERS, journal, book, raw)
+        return {"finish": True}
+
+    def close(raw):
+        if first_action == "/api/close":
+            entered.set()
+            assert release.wait(10), "Close was not released"
+        return {}
+
+    panel = started(actions={"/api/approve": approve, "/api/close": close})
+    handler = panel._server.RequestHandlerClass
+    read_json = handler.read_json
+
+    def read_marked_request(self):
+        raw = read_json(self)
+        if raw.get("request") == "second":
+            attempted.set()
+        return raw
+
+    def timeout():
+        attempted.set()
+        panel._decide(False, "Se agotó el tiempo de revisión.")
+
+    monkeypatch.setattr(handler, "read_json", read_marked_request)
+    chosen = submission({"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2")]})
+    original = book.path.read_bytes()
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(post, panel, first_action, chosen)
+            try:
+                assert entered.wait(10)
+                second = pool.submit(timeout) if second_action == "timeout" else pool.submit(
+                    post, panel, second_action, {**chosen, "request": "second"},
+                )
+                assert attempted.wait(10)
+            finally:
+                release.set()
+            assert first.result(timeout=10).status_code == 200
+            answer = second.result(timeout=10)
+            if second_action != "timeout":
+                assert answer.status_code == 409
+        approved = first_action == "/api/approve"
+        assert len(approvals) == int(approved)
+        assert panel.wait_for_decision(poll=0.01) is approved
+        if approved:
+            assert panel.phase == "executing" and not panel._closed.is_set()
+            assert journal.load()[0].state == "approved"
+        else:
+            assert panel.phase == "closed" and panel._closed.is_set()
+            assert journal.load() == []
+        assert book.path.read_bytes() == original and not book.backup_dir.exists()
     finally:
         panel.stop()
 
@@ -311,17 +384,20 @@ def test_validation_errors_and_their_details_reach_the_page():
         assert answer.status_code == 400
         assert answer.json() == {"error": "Decide cada posible duplicado", "legacy": [{"key": "m1#0", "row": 7}]}
         assert not panel._decided.is_set()
+        assert post(panel, "/api/close", {}).status_code == 200
+        assert panel.wait_for_decision(poll=0.01) is False
     finally:
         panel.stop()
 
 
 def test_closing_the_panel_or_its_tab_never_approves():
     clock = Clock()
-    panel = started(clock=clock)
+    panel = started(clock=clock, actions={"/api/approve": lambda raw: {"finish": True}})
     try:
         assert post(panel, "/api/close", {"folders": {}}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is False
         assert panel.result["message"].startswith("Cerraste el panel")
+        assert post(panel, "/api/approve", {}).status_code == 409
     finally:
         panel.stop()
     panel = started(clock=clock)
@@ -403,6 +479,21 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
         panel.finish({"summary": "1 archivado y verificado", "failed": False}, wait=False)
     finally:
         panel._closed.set()
+
+
+def test_a_refused_close_is_visible_and_does_not_claim_cancellation(new_page):
+    panel = started()
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        panel._decide(True)
+        page.get_by_role("button", name="Cerrar sin ejecutar").click()
+        page.get_by_role("alert").get_by_text("El lote ya fue aprobado", exact=False).wait_for()
+        assert page.get_by_text("Panel cerrado sin ejecutar nada", exact=False).count() == 0
+        assert panel.approved and not panel._closed.is_set()
+    finally:
+        panel.stop()
 
 
 # ---------------------------------------------------------------- the panels the commands open

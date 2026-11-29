@@ -138,7 +138,8 @@ También puedes habilitarlo solo para la terminal actual con
 - **Seguridad.** Aunque la app tiene `Mail.ReadWrite`, el cliente solo lee y
   mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
   correo se mueve solo después de verificar su registro en el Excel, y si su
-  cuerpo cambió desde la aprobación, se bloquea.
+  cuerpo cambió desde la aprobación, se bloquea. Cerrar cancela solo antes de
+  guardar la aprobación; una aprobación guardada continúa aunque cierres el panel.
 
 ## Datos locales y privacidad
 

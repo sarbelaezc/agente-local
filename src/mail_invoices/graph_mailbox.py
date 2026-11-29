@@ -51,6 +51,10 @@ SYSTEM_FOLDERS = {
 class MailboxError(RuntimeError):
     """Microsoft Graph did not answer as expected; the batch stops instead of guessing."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 class MessageChanged(LookupError):
     """The message is no longer the one a person reviewed; it needs a new approval."""
@@ -119,13 +123,14 @@ class InvoiceGraphClient:
             if retry and attempt < self._retries:
                 self._sleep(_retry_after(response))
                 continue
-            break
-        if response.status_code not in (200, 201):
-            code, text = _error_fields(response)
-            raise MailboxError(
-                f"Graph respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else ".")
-            )
-        return response
+            if response.status_code not in (200, 201):
+                code, text = _error_fields(response)
+                raise MailboxError(
+                    f"Graph respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
+                    status=response.status_code,
+                )
+            return response
+        raise MailboxError("La cantidad de reintentos de Graph no puede ser negativa.")
 
     def get_json(self, url: str, params: dict | None = None) -> dict:
         return self._json(self._send("GET", url, params))
@@ -324,10 +329,14 @@ class GraphMailbox:
         for name in WELL_KNOWN:
             try:
                 folder = self.client.get_json(f"{GRAPH_ROOT}/me/mailFolders/{name}", {"$select": "id"})
-            except MailboxError:
+            except MailboxError as error:
+                if error.status != 404:
+                    raise
                 continue  # a mailbox without that well-known folder (e.g. outbox) is fine
-            if isinstance(folder.get("id"), str):
-                ids.add(folder["id"])
+            identifier = folder.get("id")
+            if not isinstance(identifier, str) or not identifier:
+                raise MailboxError("Carpeta del sistema sin identificador reconocible.")
+            ids.add(identifier)
         return ids
 
     def folders(self) -> list[MailFolder]:
@@ -368,12 +377,12 @@ class GraphMailbox:
         """Inbox messages with attachments that look like invoices; opens none of them."""
         since = datetime.combine(today - timedelta(days=days), day_time.min, timezone.utc)
         found = []
-        for raw in self._pages(f"{GRAPH_ROOT}/me/mailFolders/inbox/messages", {
+        for examined, raw in enumerate(self._pages(f"{GRAPH_ROOT}/me/mailFolders/inbox/messages", {
             "$filter": f"receivedDateTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')} and hasAttachments eq true",
             "$select": "id,subject,from,receivedDateTime,bodyPreview,isRead",
             "$orderby": "receivedDateTime desc", "$top": PAGE_SIZE,
-        }):
-            if len(found) >= CANDIDATE_SCAN_LIMIT:
+        }), start=1):
+            if examined > CANDIDATE_SCAN_LIMIT:
                 raise MailboxError("Demasiados correos con adjuntos en el rango; reduce --days.")
             identifier = raw.get("id")
             if not isinstance(identifier, str) or not identifier:

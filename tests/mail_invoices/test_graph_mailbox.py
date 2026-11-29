@@ -61,7 +61,7 @@ class FakeGraph:
             folder = parts[1]
             if len(parts) == 2:
                 if folder not in self.system:
-                    raise gm.MailboxError("Graph respondio 404")
+                    raise gm.MailboxError("Graph respondio 404", status=404)
                 return {"id": self.system[folder]}
             if parts[2] == "childFolders":
                 return {"value": self.children.get(folder, [])}
@@ -179,6 +179,14 @@ def test_a_forbidden_request_is_refused_before_anything_is_sent():
     assert http.requests == []
 
 
+def test_a_negative_retry_budget_stops_without_sending():
+    http = Http()
+    graph_client = gm.InvoiceGraphClient(lambda: "token", http=http, retries=-1)
+    with pytest.raises(gm.MailboxError, match="reintentos"):
+        graph_client.get_json(f"{ROOT}/me/mailFolders")
+    assert http.requests == []
+
+
 def test_reads_are_retried_but_an_ambiguous_move_is_not():
     graph_client, http = client(Response(503), Response(payload={"ok": True}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"ok": True}
@@ -205,8 +213,9 @@ def test_a_lost_move_answer_is_not_repeated_but_a_lost_read_is():
 
 def test_graph_errors_report_code_and_message_and_non_json_is_refused():
     graph_client, _ = client(Response(403, payload={"error": {"code": "ErrorAccessDenied", "message": "Sin permiso"}}))
-    with pytest.raises(gm.MailboxError, match="403.*ErrorAccessDenied"):
+    with pytest.raises(gm.MailboxError, match="403.*ErrorAccessDenied") as error:
         graph_client.get_json(f"{ROOT}/me/mailFolders")
+    assert error.value.status == 403
     graph_client, _ = client(Response(200, payload=None))
     with pytest.raises(gm.MailboxError, match="JSON"):
         graph_client.get_json(f"{ROOT}/me/mailFolders")
@@ -226,6 +235,54 @@ def test_folders_keep_full_paths_and_skip_system_folders(mailbox, graph):
     assert mailbox.folder("Salud/EPS").id == "id-eps"
     mailbox.folders()  # cached for the run: no second walk
     assert sum(1 for method, url in graph.requests if url.endswith("/me/mailFolders")) == 1
+
+
+def test_only_a_missing_system_folder_is_skipped():
+    graph_client, http = client(
+        Response(404, payload={"error": {"code": "ErrorFolderNotFound"}}),
+        *(Response(payload={"id": name}) for name in gm.WELL_KNOWN[1:]),
+        Response(payload={"value": []}),
+    )
+    assert gm.GraphMailbox(graph_client).folders() == []
+    assert len(http.requests) == len(gm.WELL_KNOWN) + 1
+
+
+@pytest.mark.parametrize("failure,expected_requests", [
+    (Response(401), 1), (Response(403), 1), (Response(503), 4), (httpx.ConnectError("caido"), 4),
+])
+def test_system_folder_discovery_stops_on_graph_errors(failure, expected_requests):
+    graph_client, http = client(
+        *([failure] * (len(gm.WELL_KNOWN) * expected_requests)),
+        Response(payload={"value": []}),
+    )
+    mailbox = gm.GraphMailbox(graph_client)
+    with pytest.raises(gm.MailboxError):
+        mailbox.folders()
+    assert len(http.requests) == expected_requests
+    assert all(url.endswith("/mailFolders/inbox") for _, url, _, _ in http.requests)
+    assert mailbox._folders is None
+
+
+def test_system_folder_discovery_stops_on_session_errors():
+    token_calls = []
+
+    def expired_session():
+        token_calls.append(True)
+        raise gm.MailboxError("Sesion de Microsoft vencida")
+
+    graph_client, http = client()
+    graph_client._token = expired_session
+    with pytest.raises(gm.MailboxError, match="Sesion"):
+        gm.GraphMailbox(graph_client).folders()
+    assert len(token_calls) == 1 and http.requests == []
+
+
+@pytest.mark.parametrize("folder", [{}, {"id": ""}, {"id": 7}])
+def test_an_unrecognized_system_folder_stops(folder):
+    graph_client, http = client(Response(payload=folder))
+    with pytest.raises(gm.MailboxError, match="identificador"):
+        gm.GraphMailbox(graph_client).folders()
+    assert len(http.requests) == 1
 
 
 def test_ambiguous_or_unknown_folders_stop(mailbox, graph):
@@ -520,6 +577,50 @@ def test_an_unbounded_candidate_list_stops(graph, monkeypatch):
     graph.inbox = [message("m1"), message("m3")]
     with pytest.raises(gm.MailboxError, match="reduce --days"):
         gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))
+
+
+@pytest.mark.parametrize("first", [
+    message("m1", subject="Promocion", preview="Descuentos", sender="ofertas@tienda.example"),
+    message("m1", subject="  "),
+    message("m1", sender=""),
+])
+def test_the_scan_limit_counts_nonmatching_and_skipped_messages(graph, monkeypatch, first):
+    monkeypatch.setattr(gm, "CANDIDATE_SCAN_LIMIT", 1)
+    graph.inbox = [first, message("m2")]
+    with pytest.raises(gm.MailboxError, match="reduce --days"):
+        gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))
+
+
+@pytest.mark.parametrize("count", [500, 501])
+def test_the_real_scan_limit_accepts_500_messages_but_not_501(graph, count):
+    graph.inbox = [
+        message(str(index), subject="Promocion", preview="Descuentos", sender="ofertas@tienda.example")
+        for index in range(count)
+    ]
+    mailbox = gm.GraphMailbox(graph)
+    if count == 501:
+        with pytest.raises(gm.MailboxError, match="reduce --days"):
+            mailbox.candidates(30, date(2026, 11, 16))
+    else:
+        assert mailbox.candidates(30, date(2026, 11, 16)) == []
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_the_scan_limit_is_enforced_across_pages(monkeypatch, limit):
+    monkeypatch.setattr(gm, "CANDIDATE_SCAN_LIMIT", limit)
+    next_page = f"{ROOT}/me/mailFolders/inbox/messages?$skip=1"
+    graph_client, http = client(
+        Response(payload={"value": [message("m1", subject="Promocion", preview="Descuentos", sender="ofertas@tienda.example")],
+                          "@odata.nextLink": next_page}),
+        Response(payload={"value": [message("m2")]}),
+    )
+    mailbox = gm.GraphMailbox(graph_client)
+    if limit == 1:
+        with pytest.raises(gm.MailboxError, match="reduce --days"):
+            mailbox.candidates(30, date(2026, 11, 16))
+    else:
+        assert [candidate.id for candidate in mailbox.candidates(30, date(2026, 11, 16))] == ["m2"]
+    assert len(http.requests) == 2
 
 
 def test_a_message_without_subject_is_skipped_as_candidate(graph):
