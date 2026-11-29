@@ -206,6 +206,8 @@ si ningún dispositivo consulta el panel durante 90 segundos.
   aprobaciones juntas antes de escribir o mover; si algo falla, no guarda ninguna.
 - **Duplicados históricos.** Si una factura coincide con una fila del Excel sin
   número, debes decidir: asociar el número a esa fila o agregarla como nueva.
+  Si esa fila coincide en razón social y fecha pero su «Valor» no es un número,
+  el correo se detiene con un error hasta que corrijas la celda en el Excel.
 - **Cierre.** Cerrar la pestaña con cambios sin aprobar o durante la ejecución pide
   confirmación. Antes de aprobar, si la pestaña se cierra, el panel deja de esperar
   a los 90 segundos; si no se abre en 10 minutos, no se ejecuta nada. Aprobar y
@@ -299,7 +301,8 @@ La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
 `POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
 crear carpetas se rechaza antes de salir del equipo. El token solo se envía a
-`graph.microsoft.com/v1.0`.
+`graph.microsoft.com/v1.0`. Una ruta con segmentos `.` o `..` (también
+codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 
 - **Cuerpo:** en texto plano, hasta 6000 caracteres.
 - **Adjuntos:** solo PDF, XML y ZIP de hasta 10 MB, con nombres saneados. Los

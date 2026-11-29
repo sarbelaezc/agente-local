@@ -877,6 +877,9 @@ navegador recuerda que lo cerraste, igual que el tema; en otro dispositivo, o
 con otra dirección, como la de `-Red`, aparece de nuevo hasta cerrarlo allí. El
 aviso del formulario de configuración inicial no se puede cerrar.
 
+Si la base de datos local no responde (por ejemplo, la usa otra ejecución), el
+panel muestra el error y pide recargar en vez de quedarse sin respuesta.
+
 Los cambios del panel se animan para que se vea qué pasó: una lista o un detalle
 se despliega desde su título y se pliega de vuelta en él; al abrir la lista de
 una ficha pequeña, la ficha se extiende hasta ocupar la fila y las demás se
@@ -1002,7 +1005,7 @@ dispositivos emparejados con su sesión vigente.
 - **Permisos.** Permiso `Mail.Read` y cliente limitado a `GET`: no puede enviar,
   mover, borrar ni marcar mensajes. El token solo se envía a
   `graph.microsoft.com/v1.0`; cualquier otro destino, incluido un enlace de
-  paginación, detiene la ejecución. `scan` y la tarea nunca abren un navegador.
+  paginación o una ruta con segmentos `.` o `..`, detiene la ejecución. `scan` y la tarea nunca abren un navegador.
 - **Carpetas.** Bandeja de entrada, Correo no deseado, Elementos eliminados y
   **Dinero** con todas sus subcarpetas. Si falta Dinero o cambia su árbol durante
   el recorrido, se detiene sin declarar cobertura completa.
@@ -1023,8 +1026,8 @@ dispositivos emparejados con su sesión vigente.
 ### Gmail de Manuela
 
 - Permiso `gmail.readonly`. El token solo se envía a
-  `gmail.googleapis.com/gmail/v1/users/me/`; la renovación usa el servidor de
-  Google.
+  `gmail.googleapis.com/gmail/v1/users/me/`, sin segmentos `.` o `..` en la
+  ruta; la renovación usa el servidor de Google.
 - Se buscan los mensajes de los remitentes aprobados en todo el buzón, incluidos
   Spam y Papelera, sin enviados ni borradores. El remitente debe coincidir
   exactamente. Cada mensaje pasa por las mismas validaciones y la misma extracción
