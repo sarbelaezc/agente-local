@@ -285,7 +285,12 @@ def parse_fund(text: str) -> Statement:
         raise StatementError("Extracto de Fiducuenta sin periodo o cuenta.")
     statement = Statement("FIDUCUENTA", account[1][-4:], _ymd(period[1]), _ymd(period[2]))
     for index, line in enumerate(lines):
-        if re.search(r"retencion nuevo saldo", line, re.I) and index + 2 < len(lines):
+        # The summary figures sit two lines below their labels; a movement line there
+        # means the summary is missing, and its running balance is not the new balance.
+        if (
+            re.search(r"retencion nuevo saldo", line, re.I) and index + 2 < len(lines)
+            and not FUND_LINE.match(lines[index + 2])
+        ):
             values = re.findall(r"-?[\d.]+,\d+", lines[index + 2])
             if len(values) >= 3:
                 statement.balance_minor = _co_amount(values[2])
