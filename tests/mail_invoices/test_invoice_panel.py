@@ -116,6 +116,7 @@ def test_an_approval_from_a_paired_device_records_the_device(book, journal):
     ([{"id": "m1", "folder": "Salud", "invoices": [fields("FE-1")]}], "Santi", "todas las facturas"),
     ([{"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2", amount="cero")]}], "Santi", "valor"),
     ([{"id": "otro", "folder": "Salud", "invoices": []}], "Santi", "desconocido"),
+    ([{"id": [], "folder": "Salud", "invoices": []}], "Santi", "desconocido"),
 ])
 def test_incomplete_approvals_save_nothing(book, journal, chosen, approver, error):
     with pytest.raises(ValueError, match=error):
@@ -494,6 +495,22 @@ def test_a_refused_close_is_visible_and_does_not_claim_cancellation(new_page):
         assert panel.approved and not panel._closed.is_set()
     finally:
         panel.stop()
+
+
+def test_closing_a_finished_batch_after_the_panel_stopped_is_not_an_error(new_page):
+    panel = started()
+    page = new_page()
+    page.goto(panel.url)
+    page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+    panel._decide(True)
+    with panel._lock:
+        panel.phase, panel.result = "done", {"summary": "1 archivado y verificado", "failed": False, "messages": []}
+    page.evaluate("poll()")
+    page.get_by_role("button", name="Cerrar panel").wait_for()
+    panel.stop()  # the grace period ended: the page no longer reaches the panel
+    page.get_by_role("button", name="Cerrar panel").click()
+    page.get_by_text("Panel cerrado. Puedes cerrar esta pestaña.").wait_for()
+    assert page.get_by_role("alert").get_by_text("Failed to fetch", exact=False).count() == 0
 
 
 # ---------------------------------------------------------------- the panels the commands open

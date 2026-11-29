@@ -32,7 +32,8 @@ def render_pdf_pages(
                 width, height = page.get_size()
                 if width * scale * height * scale > MAX_PAGE_PIXELS:
                     raise DocumentError("Scanned PDF page is too large for OCR")
-                image = page.render(scale=scale, grayscale=True).to_pil()
+                # pypdfium2 supports fractional scaling but infers int from its default.
+                image = page.render(scale=scale, grayscale=True).to_pil()  # pyright: ignore[reportArgumentType]
                 buffer = BytesIO()
                 image.save(buffer, format="PNG")
                 images.append(buffer.getvalue())

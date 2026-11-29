@@ -313,7 +313,7 @@ class GraphMailbox:
         self.client = client
         self._folders: list[MailFolder] | None = None
 
-    def _pages(self, url: str, params: dict | None) -> Iterator[dict]:
+    def _pages(self, url: str | None, params: dict | None) -> Iterator[dict]:
         while url:
             data = self.client.get_json(url, params)
             values, link = data.get("value"), data.get("@odata.nextLink")
