@@ -87,13 +87,11 @@ def parse_money(text: str) -> Decimal:
             value = "".join(parts)
         else:
             value = value.replace(separator, ".")
+    # Only digits and one point remain, so the value is finite and never negative.
     try:
-        result = Decimal(value)
+        return Decimal(value)
     except InvalidOperation as exc:
         raise DocumentError("Invalid monetary value") from exc
-    if not result.is_finite() or result < 0:
-        raise DocumentError("Invalid monetary value")
-    return result
 
 
 class ContainerWithoutInvoice(DocumentError):
@@ -223,7 +221,7 @@ def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandida
 
 def _zip_member(
     archive: ZipFile, entry: ZipInfo, source: str, ocr: PdfOcr | None,
-    failures: list[tuple[str, DocumentError]], containers: list[DocumentError] | None = None,
+    failures: list[tuple[str, DocumentError]], containers: list[DocumentError],
 ) -> list[InvoiceCandidate]:
     name = f"{source}:{entry.filename}"
     with archive.open(entry) as stream:
@@ -231,10 +229,7 @@ def _zip_member(
     try:
         return parse_document(content, name, ocr)
     except ContainerWithoutInvoice as exc:
-        if containers is None:
-            failures.append((name, exc))
-        else:
-            containers.append(exc)  # not an invoice: never blocks the invoice next to it
+        containers.append(exc)  # not an invoice: never blocks the invoice next to it
         return []
     except DocumentError as exc:
         failures.append((name, exc))
@@ -309,7 +304,7 @@ def parse_document(
                 if pair is not None and pair not in claimed:
                     claimed.add(pair)
                     continue
-                candidates.extend(_zip_member(archive, entry, source, ocr, failures))
+                candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
     except BadZipFile as exc:
         raise DocumentError("Invalid ZIP attachment") from exc
     if failures and (not candidates or member_errors is None):
