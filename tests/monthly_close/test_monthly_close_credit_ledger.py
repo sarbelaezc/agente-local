@@ -398,3 +398,96 @@ def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, mo
         "owner": "santiago", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
     app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
     assert calls == ["extractos", "registros", "conciliacion"]
+
+
+# ---------------------------------------------------------------- every refusal of a register
+
+BASE = {"owner": "santiago", "suffix": "4444", "name": "Carro", "path": "pagos.xlsx", "sheet": "Hoja1"}
+
+
+@pytest.mark.parametrize("raw,error", [
+    ("no es un objeto", "debe ser un objeto"),
+    ({**BASE, "path": "pagos.csv"}, "libro .xlsx"),
+    ({**BASE, "sheet": ""}, "Faltan owner"),
+    ({**BASE, "bonus_months": [13]}, "bonus_months"),
+    ({**BASE, "category": " "}, "category debe ser"),
+    ({**BASE, "product": "OTRO"}, "product debe ser"),
+    ({**BASE, "payroll": "si"}, "product debe ser"),
+    ({**BASE, "contrast": "saldo"}, "product debe ser"),
+])
+def test_an_invalid_register_setting_is_refused(raw, error):
+    with pytest.raises(credit_ledger.LedgerError, match=error):
+        credit_ledger.LedgerConfig.parse(raw)
+
+
+def test_the_register_list_must_be_a_list(tmp_path):
+    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps(BASE), encoding="utf-8")
+    with pytest.raises(credit_ledger.LedgerError, match="debe ser una lista"):
+        credit_ledger.load_configs(tmp_path)
+
+
+def _register(tmp_path, rows, sheet="Hoja1"):
+    book = Workbook()
+    book.active.title = sheet
+    for row in rows:
+        book.active.append(row)
+    book.save(tmp_path / "pagos.xlsx")
+    return credit_ledger.LedgerConfig.parse({**BASE, "path": str(tmp_path / "pagos.xlsx")})
+
+
+def test_a_register_without_its_sheet_or_headers_is_refused(tmp_path):
+    with pytest.raises(credit_ledger.LedgerError, match="no tiene la hoja"):
+        credit_ledger.read_payments(_register(tmp_path, [HEADER], sheet="Otra"))
+    with pytest.raises(credit_ledger.LedgerError, match="encabezados esperados"):
+        credit_ledger.read_payments(_register(tmp_path, [["Fecha"]] * 3))  # ends before ten rows
+    with pytest.raises(credit_ledger.LedgerError, match="encabezados esperados"):
+        credit_ledger.read_payments(_register(tmp_path, [["Fecha"]] * 12))  # stops looking at row ten
+
+
+def test_a_row_that_does_not_add_up_or_has_text_is_refused(tmp_path):
+    rows = [HEADER, ["", 1, datetime(2026, 1, 15), 1, 0, 300000, 50000, 5000, 999999]]
+    with pytest.raises(credit_ledger.LedgerError, match="no suman el total"):
+        credit_ledger.read_payments(_register(tmp_path, rows))
+    rows = [HEADER, ["", 1, datetime(2026, 1, 15), 1, 0, "mucho", 0, 0, 10]]
+    with pytest.raises(credit_ledger.LedgerError, match="valor no numerico"):
+        credit_ledger.read_payments(_register(tmp_path, rows))
+
+
+def test_empty_cells_count_as_zero_and_payments_are_contrasted_with_the_statement(tmp_path):
+    rows = [HEADER, ["", 1, datetime(2026, 1, 15), 1, None, 300000.5, 50000, None, 350000.5]]
+    [payment] = credit_ledger.read_payments(_register(tmp_path, rows))
+    assert (payment.capital_minor, payment.insurance_minor, payment.total_minor) == (30000050, 0, 35000050)
+    problems = credit_ledger.contrast_payments([payment], [("2026-01-01", 0), ("2026-01-31", 100)])
+    assert problems == ["2026-01-31: el registro paga 350,000 y el extracto lista 1"]
+
+
+
+def test_a_payroll_income_leaves_when_its_register_payment_stops_counting(setup):
+    folder, store, preferences = setup()
+    app.import_credit_ledgers(store, folder, preferences)
+    store.set_payroll_deduction("santiago", "4444")
+    first = ledger_rows(store)[0]
+    store.decide(first["id"], "family", "Compras")
+    assert any(row["id"] == "payroll:" + first["id"] for row in store.state()["transactions"])
+    store.decide(first["id"], "exclude")
+    assert not any(row["id"] == "payroll:" + first["id"] for row in store.state()["transactions"])
+
+
+def test_a_decided_payment_removed_from_the_register_without_a_nearby_heir_is_just_removed(setup):
+    folder, store, preferences = setup()
+    app.import_credit_ledgers(store, folder, preferences)
+    first, *others = ledger_rows(store)
+    store.decide(first["id"], "family", "Compras")
+    for other in others:  # nothing pending is left to inherit the decision
+        store.decide(other["id"], "exclude")
+    rows = [list(row) for row in ROWS]
+    del rows[2]  # the first payment is gone and no payment of its period replaces it
+    rows[3][5] += 300000
+    rows[3][8] += 355000
+    rows[3][6] += 50000
+    rows[3][7] += 5000
+    save_rows(folder, rows)
+    app.import_credit_ledgers(store, folder, preferences)
+    assert first["id"] not in {row["id"] for row in store.state()["transactions"]}
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM audit WHERE action='ledger-correction'").fetchone()[0] == 0

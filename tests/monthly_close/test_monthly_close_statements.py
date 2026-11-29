@@ -424,7 +424,7 @@ TWO_MAILBOXES = {"mailboxes": [
 
 def run_reconcile(
     store, tmp_path, preferences, monkeypatch, texts, settings=None, by_mailbox=None, opens=None,
-    tried=None,
+    tried=None, model=None,
 ):
     """Reconcile with fake mailboxes; by_mailbox gives each mailbox its own attachment names.
 
@@ -467,7 +467,7 @@ def run_reconcile(
         def suggest_categories(self, merchants, categories, examples=None):
             return {"suggestions": []}
 
-    monkeypatch.setattr(app, "OllamaJsonModel", SilentModel)
+    monkeypatch.setattr(app, "OllamaJsonModel", model or SilentModel)
     settings = {"ollama_url": "http://127.0.0.1:11434", "ollama_model": "prueba", **(settings or {})}
     return app.reconcile_statements(store, tmp_path, settings, preferences, date(2026, 1, 1))
 
@@ -1242,3 +1242,149 @@ def test_a_statement_that_breaks_the_reader_stops_with_a_statement_error(monkeyp
     monkeypatch.setattr(st, "PdfReader", broken)
     with pytest.raises(st.StatementError, match="ilegible"):
         st.decrypt_text(b"%PDF-1.4", "clave")
+
+
+# ---------------------------------------------------------------- every unreadable statement stops
+
+
+def test_amounts_and_hints_of_statement_lines():
+    assert st._us_amount("-. 25") == -25 and st._us_amount(". 25") == 25
+    with pytest.raises(st.StatementError, match="Importe no reconocido"):
+        st._us_amount("doce")
+    assert st._hint("TRASLADO DE FONDO FICTICIO", False) == "investment_withdrawal"
+    assert st._hint("PAGO CREDITO HIPOTECARIO", True) == "loan"
+    assert st._hint("TRANSFERENCIA A PERSONA", True) == "transfer"
+    assert st._hint("COMPRA EN TIENDA", True) == "unknown"
+
+
+@pytest.mark.parametrize("product,period,text,error", [
+    ("CTA_AHORROS", "202601", SAVINGS.replace("DESDE: 2026/01/01 HASTA: 2026/03/31\n", ""), "sin periodo"),
+    ("TARJETA_VISA", "202601", CARD.replace("TARJETA: ************0002\n", ""), "sin número de tarjeta"),
+    ("TARJETA_VISA", "202601", CARD.replace("Moneda de cuenta en: PESOS\n", ""), "sin sección de moneda"),
+    ("TARJETA_VISA", "202601", "TARJETA: ************0002\nSin datos\n", "no reconocido"),
+    ("FIDUCUENTA", "202601", FUND.replace("DESDE: 20260101 HASTA: 20260131\n", ""), "sin periodo"),
+    ("FIDUCUENTA", "202601", FUND.replace("5.000,00 50,00 1.204.950,00 12,00000000\n", ""), "sin nuevo saldo"),
+    ("HIPOTECARIO", "202601", MORTGAGE.replace("11122233344\n", ""), "formato no reconocido"),
+    ("OTRO", "202601", "", "no soportado"),
+])
+def test_a_statement_missing_its_identity_or_figures_stops(product, period, text, error):
+    with pytest.raises(st.StatementError, match=error):
+        st.parse(product, period, text)
+
+
+def test_a_fund_withdrawal_and_a_credit_with_nothing_paid_are_read():
+    fund = st.parse("FIDUCUENTA", "202601", FUND + "20260120 RETIRO 100.000,00 1,00000000 1.100.000,00\n")
+    assert [(m.hint, m.amount_minor) for m in fund.movements][-1] == ("investment_withdrawal", -10_000_000)
+    credit = st.parse("CREDITO", "202601", CREDIT.replace("TOTAL 450,000.00", "TOTAL 0.00"))
+    assert credit.movements == [] and credit.paid_minor == 0
+
+
+def test_a_statement_too_large_to_be_a_pdf_statement_stops():
+    with pytest.raises(st.StatementError, match="demasiado grande"):
+        st.decrypt_text(b"x" * (st.MAX_PDF_BYTES + 1), "clave")
+
+
+@pytest.mark.parametrize("call,error", [
+    (lambda: st._pesos("$ 1.000,000"), "Importe no reconocido"),
+    (lambda: st._spanish_day("ayer"), "Fecha del extracto"),
+    (lambda: st._spanish_day("30 de Brumario 2026"), "Mes del extracto"),
+    (lambda: st._amount_after(["Saldo", "texto", "otro"], 0), "Saldo del extracto"),
+    (lambda: st._voluntary_period(["Periodo: 30 de Octubre 2026"]), "Periodo del extracto"),
+])
+def test_protection_figures_that_cannot_be_read_stop(call, error):
+    with pytest.raises(st.StatementError, match=error):
+        call()
+
+
+def test_incomplete_protection_summaries_stop():
+    with pytest.raises(st.StatementError, match="incompleto"):
+        st.parse("PROTECCION_VOLUNTARIA", "202610", VOLUNTARY_CURRENT.replace(
+            "Dinero que sacaste de tu cuenta. -$ 0", "Dinero que sacaste de tu cuenta.",
+        ))
+    with pytest.raises(st.StatementError, match="cesantías no encontrado"):
+        st.parse("PROTECCION_CESANTIAS", "202609", SEVERANCE.replace("$ -99.999 ", ""))
+
+
+def test_only_peso_and_dollar_lines_pair_and_only_pesos_cancel_out():
+    euro = st.Statement("TARJETA_VISA", "0002", date(2026, 1, 1), date(2026, 1, 31), [
+        st.Movement(date(2026, 1, 5), "TIENDA", 1000, "EUR", "purchase"),
+    ])
+    assert st.pair_internal([euro]) == []
+    dollars = st.Movement(date(2026, 1, 5), "PAGO", 1000, "USD", "card_payment")
+    assert st._same_money(dollars, dollars) is False
+
+
+# ---------------------------------------------------------------- what the reconciliation reports
+
+
+class SuggestingModel:
+    def __init__(self, url, model):
+        pass
+
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": [{"merchant": merchant, "category": categories[0]} for merchant in merchants]}
+
+
+class FailingModel(SuggestingModel):
+    def suggest_categories(self, merchants, categories, examples=None):
+        from shared.local_model import LocalModelError
+
+        raise LocalModelError("Ollama no responde")
+
+
+def test_statement_purchases_get_suggested_categories_and_a_silent_model_is_reported(
+    store, tmp_path, preferences, monkeypatch, capsys,
+):
+    texts = {"Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf": CARD, "otro.pdf": "no es un extracto"}
+    result = run_reconcile(store, tmp_path, preferences, monkeypatch, texts, model=SuggestingModel)
+    assert result["categories_proposed"] > 0
+    assert store.state()["category_suggestions"]
+    other = Store(tmp_path / "otro.sqlite3")  # a first reading, so its purchases reach the model
+    other.configure(preferences.to_dict())
+    run_reconcile(other, tmp_path, preferences, monkeypatch, texts, model=FailingModel)
+    assert "Ollama no respondio" in capsys.readouterr().out
+
+
+def test_card_digits_name_only_configured_card_accounts(tmp_path, make_preferences, monkeypatch):
+    preferences = make_preferences(accounts=["Tarjeta de crédito Visa"])
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    monkeypatch.setattr(store, "card_statement_suffixes", lambda owner: [
+        ("TARJETA_VISA", "0002"), ("TARJETA_AMEX", "0005"),
+    ])
+    assert app.card_accounts(store, "santiago", preferences) == {"0002": "Tarjeta de crédito Visa"}
+
+
+def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_reported(
+    store, tmp_path, preferences, monkeypatch, capsys,
+):
+    with pytest.raises(ValueError, match="No hay registros de credito"):
+        app.import_credit_ledgers(store, tmp_path, preferences)
+    monkeypatch.setattr(store, "update_reconciled_coverage", lambda today: {"reconciled": ["2026-01"], "revoked": ["2026-02"]})
+    app.refresh_reconciled_coverage(store, preferences)
+    output = capsys.readouterr().out
+    assert "Meses conciliados con los extractos: 2026-01." in output
+    assert "Meses que dejaron de estar conciliados: 2026-02." in output
+
+
+def test_the_payroll_income_follows_a_later_known_ordinary_instalment(store):
+    june = st.parse("CREDITO", "202602", CREDIT.replace("TOTAL 450,000.00 451,000.00", "TOTAL 400,000.00 400,000.00"))
+    report = st.reconcile([june], [], date(2026, 1, 1))
+    store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
+    store.set_payroll_deduction("santiago", "4444")
+    loan = next(row for row in store.state()["transactions"] if row["kind"] == "loan")
+    store.decide(loan["id"], "family")
+    payroll = "payroll:" + loan["id"]
+    assert {r["id"]: r for r in store.state()["transactions"]}[payroll]["amount_minor"] == 40000000
+    # The previous statement arrives later: its instalment due is the ordinary one.
+    january = st.parse("CREDITO", "202601", CREDIT.replace("2/05/2026", "1/05/2026").replace(
+        "TOTAL 450,000.00 451,000.00", "TOTAL 0.00 300,000.00"))
+    store.record_statements(st.Reconciliation([january], [], []).checks(), [])
+    store.decide(loan["id"], "family")
+    assert {r["id"]: r for r in store.state()["transactions"]}[payroll]["amount_minor"] == 30000000
+
+
+def test_a_fund_summary_row_with_too_few_figures_gives_no_balance():
+    short = FUND.replace("5.000,00 50,00 1.204.950,00 12,00000000", "5.000,00 50,00")
+    with pytest.raises(st.StatementError, match="sin nuevo saldo"):
+        st.parse("FIDUCUENTA", "202601", short)

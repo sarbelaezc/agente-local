@@ -275,3 +275,7 @@ def test_merge_category_moves_movements_and_rules_and_removes_it(preferences, tm
     }
     with pytest.raises(ValueError):
         store.merge_category("Predial", "Vivienda")
+
+
+def test_an_amount_that_cannot_be_read_gives_no_destination():
+    assert notice_destinations("Transferiste $12,34,5 desde tu cuenta *1234 a la cuenta 99887766") == []

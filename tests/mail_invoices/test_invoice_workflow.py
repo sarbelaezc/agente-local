@@ -220,3 +220,12 @@ def test_the_model_completes_a_file_and_its_summary_has_no_model_error(monkeypat
             return {"number": "FE-77"}
     [summary] = workflow._summarize_file(path, TesseractOcr(tmp_path / "t.exe"), Model())
     assert summary["number"] == "FE-77" and "model_error" not in summary
+
+
+def test_without_the_model_a_file_is_summarized_as_read(monkeypatch, tmp_path):
+    path = tmp_path / "factura.xml"
+    path.write_bytes(b"<xml/>")
+    candidate = InvoiceCandidate("factura.xml", "d", "FE-1", method="xml")
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+    [summary] = workflow._summarize_file(path, TesseractOcr(tmp_path / "t.exe"), None)
+    assert summary["number"] == "FE-1" and summary["rejected_model_fields"] == []

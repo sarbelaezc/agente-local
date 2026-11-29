@@ -396,3 +396,273 @@ def test_an_expired_session_stops_before_recording_coverage(tmp_path, preference
     with store.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM audit WHERE action='coverage'").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------- every command of the launcher
+
+
+RUNTIME = {
+    "ollama_url": "http://127.0.0.1:11434", "ollama_model": "local-test",
+    "graph_client_id": "11111111-2222-3333-4444-555555555555", "max_messages": 50, "folder_scan_verified": True,
+}
+
+
+@pytest.mark.parametrize("content,error", [
+    (None, "Copia config"),
+    ("[]", "Configuracion de ejecucion invalida"),
+    (json.dumps({**RUNTIME, "ollama_model": " "}), "Configura ollama_model"),
+])
+def test_an_invalid_runtime_configuration_stops(tmp_path, content, error):
+    if content is not None:
+        (tmp_path / "runtime.json").write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        app.runtime(tmp_path)
+
+
+def command(tmp_path, name, **options):
+    values = {
+        "data_dir": tmp_path, "command": name, "port": 0, "lan": False, "owner": None, "suffix": None,
+        "source_category": None, "target_category": None, "read_only": False, "start": None, "end": None,
+        "reprocess_empty": False, "month": None,
+    }
+    return Namespace(**{**values, **options})
+
+
+@pytest.fixture
+def configured_dir(tmp_path, preferences):
+    Store(tmp_path / "close.sqlite3").configure(preferences.to_dict())
+    (tmp_path / "runtime.json").write_text(json.dumps(RUNTIME), encoding="utf-8")
+    return tmp_path
+
+
+def test_serve_opens_the_panel_even_without_a_valid_runtime(tmp_path, monkeypatch, capsys):
+    served = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            served.append("serving")
+
+        def server_close(self):
+            served.append("closed")
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model: served.append(model) or Server())
+    app.run(command(tmp_path, "serve"))
+    assert served == [None, "serving", "closed"]
+    assert "Panel local: http://127.0.0.1:8766" in capsys.readouterr().out
+
+
+def test_serve_with_the_network_also_stops_the_network_server(configured_dir, monkeypatch):
+    stopped = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            stopped.append("local")
+
+    class Network:
+        def shutdown(self):
+            stopped.append("network-shutdown")
+
+        def server_close(self):
+            stopped.append("network-close")
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model: Server())
+    monkeypatch.setattr(app, "LanAccess", lambda panel, announce: SimpleNamespace(serve=lambda handler: Network()))
+    monkeypatch.setattr(app, "start_in_background", lambda server: stopped.append("started"))
+    app.run(command(configured_dir, "serve", lan=True))
+    assert stopped == ["started", "local", "network-shutdown", "network-close"]
+
+
+@pytest.mark.parametrize("name,options,error", [
+    ("merge-category", {}, "--from y --to"),
+    ("payroll-deduction", {"owner": "santiago"}, "--owner y --suffix"),
+    ("owner-account", {"suffix": "1234"}, "--owner y --suffix"),
+])
+def test_commands_without_their_options_stop(configured_dir, name, options, error):
+    with pytest.raises(ValueError, match=error):
+        app.run(command(configured_dir, name, **options))
+
+
+def test_the_maintenance_commands_report_what_they_changed(configured_dir, capsys, categories):
+    app.run(command(configured_dir, "merge-category", source_category=categories[0], target_category=categories[1]))
+    app.run(command(configured_dir, "payroll-deduction", owner="santiago", suffix="4444"))
+    app.run(command(configured_dir, "owner-account", owner="manuela", suffix="1234"))
+    output = capsys.readouterr().out
+    assert f"Categoria «{categories[0]}» unida a «{categories[1]}»: 0 movimientos" in output
+    assert "Credito *4444 descontado por nomina de santiago" in output
+    assert "Cuenta *1234 asignada a manuela" in output
+
+
+def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, capsys):
+    piloted = []
+    monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))
+    app.run(command(configured_dir, "pilot", read_only=True))
+    assert piloted == [True]
+    app.run(command(configured_dir, "check-config"))
+    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
+    (configured_dir / "runtime.json").write_text(json.dumps({**RUNTIME, "folder_scan_verified": False}), encoding="utf-8")
+    with pytest.raises(ValueError, match="recorrido de carpetas verificado"):
+        app.run(command(configured_dir, "check-config"))
+
+
+def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(app, "scan", lambda *args, **kwargs: calls.append((args[-2:], kwargs)))
+    monkeypatch.setattr(app, "run_complements", lambda *args: calls.append("complements"))
+    app.run(command(configured_dir, "scan", start="2026-01-01", end="2026-02-01"))
+    assert calls[0] == ((date(2026, 1, 1), date(2026, 2, 1)),
+                        {"read_only": False, "reprocess_empty": False, "incremental": False})
+    assert calls[1] == "complements" and "Importacion terminada" in capsys.readouterr().out
+    calls.clear()
+    app.run(command(configured_dir, "scan", read_only=True))
+    assert calls[0][1]["read_only"] is True and "complements" not in calls
+    with pytest.raises(ValueError, match="el rango debe contener dias"):
+        app.run(command(configured_dir, "scan", start="2026-02-01", end="2026-02-01"))
+    calls.clear()
+    app.run(command(configured_dir, "scan"))
+    assert calls[0][1]["incremental"] is True
+
+
+@pytest.mark.parametrize("arguments,error", [
+    (["summary", "--reprocess-empty"], "--reprocess-empty"),
+    (["scan", "--mailbox", "manuela"], "--mailbox"),
+    (["summary", "--read-only"], "--read-only"),
+    (["scan", "--lan"], "--lan"),
+])
+def test_the_command_line_refuses_options_that_do_not_apply(monkeypatch, capsys, arguments, error):
+    monkeypatch.setattr("sys.argv", ["monthly-close", *arguments])
+    with pytest.raises(SystemExit):
+        app.main()
+    assert error in capsys.readouterr().err
+
+
+def test_an_interrupted_command_exits_with_130(monkeypatch, tmp_path, capsys):
+    def interrupted(args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(app, "run", interrupted)
+    with pytest.raises(SystemExit) as stop:
+        app._run_reporting(command(tmp_path, "scan"))
+    assert stop.value.code == 130 and "Detenido por el usuario." in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("settings,approved,start,end,error", [
+    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "no verificado"),
+    (RUNTIME, False, date(2026, 1, 1), date(2026, 2, 1), "Aprueba primero los remitentes"),
+    (RUNTIME, True, date(2026, 2, 1), date(2026, 2, 1), "anterior al fin"),
+])
+def test_scan_checks_its_settings_before_opening_a_mailbox(
+    tmp_path, preferences, monkeypatch, settings, approved, start, end, error,
+):
+    from dataclasses import replace
+
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    monkeypatch.setattr(app, "open_mailboxes", lambda *a, **k: pytest.fail("Mailbox opened"), raising=False)
+    prefs = preferences if approved else replace(preferences, approved_senders=[])
+    with pytest.raises(ValueError, match=error):
+        app.scan(store, tmp_path, settings, prefs, start, end)
+
+
+# ---------------------------------------------------------------- what each visited notice does
+
+
+SCAN_SETTINGS = {"folder_scan_verified": True, "ollama_url": "http://127.0.0.1:11434",
+                 "ollama_model": "test", "max_messages": 10}
+
+
+class VisitReader:
+    """A reader whose notices arrive on the given days; it records what was read."""
+
+    active_folder = ("dinero",)
+
+    def __init__(self, sender: str, days: dict[str, str]) -> None:
+        self.client = SimpleNamespace(on_wait=None)
+        self.sender, self.days, self.reads = sender, days, []
+        self._received = {identity: f"{day}T12:00:00Z" for identity, day in days.items()}
+
+    def checkpoint_key(self, candidate):
+        return candidate.item_id
+
+    def read(self, candidate):
+        self.reads.append(candidate.item_id)
+        mail_id = candidate.item_id.split("#")[0]  # two listings may be the same notice
+        return Mail(mail_id, self.sender, "Tienda", f"{self.days[candidate.item_id]}T12:00:00Z", "Tienda $ 1.234,56")
+
+    def visit_all(self, visit):
+        self.client.on_wait(5)  # Graph asked to wait once
+        for identity in self.days:
+            visit(Candidate(identity, self.sender, "Tienda"))
+        return []
+
+    def walk_folders(self, limit, visit, **options):
+        return self.visit_all(visit)
+
+    def walk_changes(self, state, since, limit, visit, save):
+        return self.visit_all(visit)
+
+
+def test_late_repeated_and_already_finished_notices_are_not_imported_twice(tmp_path, preferences, monkeypatch, capsys):
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    sender = preferences.approved_senders[0]
+    reader = VisitReader(sender, {"done": "2026-02-10", "late": "2026-03-05", "bad": "2026-02-11", "bad#2": "2026-02-11"})
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(reader))
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel(merchant="Inventado"))
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    original = store.scan_status
+    monkeypatch.setattr(store, "scan_status", lambda scope, item: "complete" if item == "done" else original(scope, item))
+    app.scan(store, tmp_path, SCAN_SETTINGS, preferences, date(2026, 2, 1), date(2026, 3, 1))
+    # The finished notice is skipped, the late one is not imported, and the second listing
+    # of a notice queued for review in this run is not read into the model again.
+    assert reader.reads == ["late", "bad", "bad#2"]
+    assert store.state()["transactions"] == [] and len(store.state()["extraction_failures"]) == 1
+    assert "pidio esperar o fallo un momento; se reintenta en 5 s." in capsys.readouterr().out
+
+
+def test_an_incremental_scan_marks_notices_before_the_start_as_done(tmp_path, preferences, monkeypatch):
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    reader = VisitReader(preferences.approved_senders[0], {"old": "2025-12-20"})
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(reader))
+    model = FakeExtractionModel()
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: model)
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    app.scan(store, tmp_path, SCAN_SETTINGS, preferences, date(2026, 1, 1), date(2026, 2, 1), incremental=True)
+    assert reader.reads == ["old"] and store.state()["transactions"] == [] and model.calls == 0
+
+
+def test_a_notice_from_an_unapproved_sender_stops_the_scan(tmp_path, preferences, monkeypatch):
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    reader = VisitReader("otro@example.test", {"x": "2026-02-10"})
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(reader))
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
+    with pytest.raises(OutlookError, match="remitente no autorizado"):
+        app.scan(store, tmp_path, SCAN_SETTINGS, preferences, date(2026, 2, 1), date(2026, 3, 1))
+    assert reader.reads == []
+
+
+def test_ollama_must_answer_with_the_configured_model(monkeypatch):
+    import httpx
+
+    real_client = httpx.Client
+    answers = iter([httpx.ConnectError("refused"), httpx.Response(200, json={"models": [{"name": "otro"}]})])
+
+    def handle(request):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs))
+    for error in ("Se requiere Ollama activo", "no esta instalado"):
+        with pytest.raises(app.LocalModelError, match=error):
+            app.require_model(SCAN_SETTINGS)

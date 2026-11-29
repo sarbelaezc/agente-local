@@ -45,5 +45,6 @@ testpaths = ["tests"]
 addopts = "--capture=sys -n auto"
 
 [tool.coverage.report]
-# Running a module as a script only calls its tested main().
-exclude_also = ['if __name__ == "__main__":']
+# Running a module as a script only calls its tested main(); an AssertionError marks code
+# the type checker needs but no input can reach.
+exclude_also = ['if __name__ == "__main__":', 'raise AssertionError']
