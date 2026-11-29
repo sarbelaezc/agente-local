@@ -163,10 +163,6 @@ apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#10-carpeta-de-d
   cantidades, el motivo de una parada), nunca cuerpos de correo, tokens ni
   contraseñas. Los modos de facturas que listan remitentes o datos de facturas no
   copian ese listado al registro.
-- **Carpetas sincronizadas.** Si el proyecto está en OneDrive u otra carpeta
-  sincronizada, `.local` se sincroniza con ella. Usa `AGENTE_LOCAL_DATA` con una
-  ruta fuera de esa carpeta si no quieres que tus datos y sesiones salgan del
-  equipo; `config\settings.yaml` se sigue sincronizando.
 - **Sin cifrado propio.** Usa una cuenta de Windows protegida y cifrado de disco.
   Otros procesos del equipo pueden acceder a los paneles locales.
 - **Otros dispositivos.** Los paneles solo escuchan en tu equipo, salvo que los

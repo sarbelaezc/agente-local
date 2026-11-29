@@ -578,8 +578,6 @@ lo registrado.
   cierre (`.local\MonthlyCloseAgent\` por defecto, o la que fije `AGENTE_LOCAL_DATA`). El
   titular es el de la carpeta, no se lee del PDF. Solo se leen los `*.pdf` de esas dos
   carpetas, de hasta 10 MB; no hace falta contraseña. Si no hay ningún PDF, no pasa nada.
-  Si la carpeta del proyecto está dentro de OneDrive, OneDrive sincroniza también estos
-  informes; `AGENTE_LOCAL_DATA` los lleva a otra carpeta.
 - **Cuándo se leen.** En cada `scan`, `import` y cierre programado sin `-ReadOnly`, después
   de conciliar los extractos de ahorros (que pueden importar traslados) y de importar los
   créditos. Se leen en memoria, sin Ollama, y se usan todos en cada ejecución, así que un
