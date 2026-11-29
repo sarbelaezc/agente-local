@@ -1,6 +1,7 @@
 """Automatic reconciliation of a month's coverage against every owner's statements (synthetic data)."""
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 
 import httpx
@@ -283,3 +284,17 @@ def test_a_card_can_only_be_joined_to_an_earlier_card_of_the_same_owner(store, s
     })
     assert response.status_code == 400
     assert len(store.state()["card_questions"]) == 1
+
+
+def test_a_busy_database_answers_with_an_error_instead_of_dropping_the_request(store, start_panel, monkeypatch):
+    url = start_panel(store)
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, "decide", locked)
+    response = post(url, "/api/decision", {"id": "x", "decision": "personal"})
+    assert response.status_code == 503 and "Recarga el panel" in response.json()["error"]
+    monkeypatch.setattr(store, "state", locked)
+    with httpx.Client(base_url=url, trust_env=False) as client:
+        assert client.get("/api/state").status_code == 503

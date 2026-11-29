@@ -245,6 +245,8 @@ class LegacyQuestion:
 
 
 class LegacyDecisionRequired(ValueError):
+    payload: dict[str, list[dict]]
+
     def __init__(self, questions: list[LegacyQuestion]) -> None:
         super().__init__("Decide cada posible duplicado histórico antes de aprobar")
         self.questions = questions
@@ -307,7 +309,8 @@ def approve_batch(
     for raw in chosen:
         if not isinstance(raw, dict):
             raise ValueError("Aprobacion invalida")
-        message = by_id.get(raw.get("id"))
+        identifier = raw.get("id")
+        message = by_id.get(identifier) if isinstance(identifier, str) else None
         if message is None or message.conversation in seen:
             raise ValueError("Correo desconocido o repetido en la aprobación")
         seen.add(message.conversation)

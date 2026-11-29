@@ -119,6 +119,11 @@ También puedes habilitarlo solo para la terminal actual con
   solo se avisa); un informe que no se lee con exactitud
   detiene todo sin guardar nada. Ver
   [docs/cierre-mensual.md](docs/cierre-mensual.md).
+- **Créditos y categorías.** Los pagos del registro en Excel se separan por
+  titular y producto y se contrastan solo con sus extractos. Si un pago coincide
+  con uno histórico, conserva su ID y su decisión; dos IDs guardados para el mismo
+  pago detienen la ejecución sin guardar cambios de ese crédito. Al unir categorías se actualizan
+  también las sugerencias guardadas.
 - **Seguridad.** El cliente de Graph solo hace peticiones `GET` y el de Gmail
   usa el permiso `gmail.readonly`: nunca envía, mueve ni marca correos. Solo abre
   mensajes de remitentes aprobados y no guarda cuerpos de correo. Toda decisión
@@ -138,13 +143,16 @@ También puedes habilitarlo solo para la terminal actual con
 - **Seguridad.** Aunque la app tiene `Mail.ReadWrite`, el cliente solo lee y
   mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
   correo se mueve solo después de verificar su registro en el Excel, y si su
-  cuerpo cambió desde la aprobación, se bloquea.
+  cuerpo cambió desde la aprobación, se bloquea. Cerrar cancela solo antes de
+  guardar la aprobación; una aprobación guardada continúa aunque cierres el panel.
 
 ## Datos locales y privacidad
 
-Todo lo que el agente guarda vive en `.local` dentro del proyecto, que Git
-ignora. Para guardarlo en otro lugar, define la variable de entorno
-`AGENTE_LOCAL_DATA` con esa carpeta.
+Los datos del agente viven en `.local` dentro del proyecto y la configuración
+de facturas en `config\settings.yaml`; Git ignora ambos. Para guardar los datos
+en otro lugar, define la variable de entorno `AGENTE_LOCAL_DATA` con esa
+carpeta: `config\settings.yaml` sigue en `config`, así que ajusta sus rutas que
+apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#10-carpeta-de-datos)).
 
 | Ruta | Contenido |
 |---|---|
@@ -161,10 +169,6 @@ ignora. Para guardarlo en otro lugar, define la variable de entorno
   cantidades, el motivo de una parada), nunca cuerpos de correo, tokens ni
   contraseñas. Los modos de facturas que listan remitentes o datos de facturas no
   copian ese listado al registro.
-- **Carpetas sincronizadas.** Si el proyecto está en OneDrive u otra carpeta
-  sincronizada, `.local` se sincroniza con ella. Usa `AGENTE_LOCAL_DATA` con una
-  ruta fuera de esa carpeta si no quieres que tus datos y sesiones salgan del
-  equipo.
 - **Sin cifrado propio.** Usa una cuenta de Windows protegida y cifrado de disco.
   Otros procesos del equipo pueden acceder a los paneles locales.
 - **Otros dispositivos.** Los paneles solo escuchan en tu equipo, salvo que los

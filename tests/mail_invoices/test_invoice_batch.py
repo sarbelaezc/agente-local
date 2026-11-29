@@ -703,3 +703,134 @@ def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
     ready = pending("READY")
     active = batch_workflow._active_messages([stale, running, ready], 5, ("invoice+statements@mail.anthropic.com",))
     assert active == [running, ready]
+
+
+# ---------------------------------------------------------------- persistence and orchestration limits
+
+def test_only_dates_and_decimals_are_persisted_as_text(stores):
+    from mail_invoices import batch_state
+
+    assert batch_state._json_default(date(2026, 1, 2)) == "2026-01-02"
+    with pytest.raises(TypeError, match="Unsupported persisted value"):
+        batch_state._json_default(object())
+
+
+def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
+    raw = {"conversation": "", "sender": "a@b.example", "subject": "Factura", "errors": [], "review_items": []}
+    with pytest.raises(ValueError, match="stable conversation identity"):
+        BatchMessage.from_report(raw)
+    many = {**raw, "conversation": "TEST", "review_items": pending().items * 11,
+            "classification_context": asdict(pending().context)}
+    assert "Mas de 10 facturas" in BatchMessage.from_report(many).errors[-1]
+
+
+def test_an_invalid_state_is_never_persisted(stores):
+    journal, _, _ = stores
+    for message in (replace(pending(), conversation=""), replace(pending(), state="inventado")):
+        with pytest.raises(ValueError, match="Invalid persisted"):
+            journal.save([message])
+    assert journal.load() == []
+
+
+def test_a_cleanup_that_would_delete_other_records_changes_nothing(tmp_path):
+    from mail_invoices import batch_cleanup
+
+    journal = BatchStateStore(tmp_path / "state.sqlite3", "test")
+    journal.save([pending("TEST-1")])
+    plan = batch_cleanup.CleanupPlan(archived=[("test", "TEST-1"), ("test", "NO-EXISTE")])
+    before = journal.load()
+    with pytest.raises(ValueError, match="no borro exactamente"):
+        batch_cleanup.apply_cleanup(journal.path, plan, batch_cleanup.datetime.now())
+    assert journal.load() == before
+
+
+def test_a_registered_message_moves_only_to_a_folder_that_still_exists(stores, monkeypatch):
+    journal, workbook, decisions = stores
+    message = approved()
+    workbook.record(message.invoices)
+    message.state = "registered"
+    journal.save([message])
+    monkeypatch.setattr(batch_workflow, "discover_folders", lambda mailbox: [SimpleNamespace(path="Hogar")])
+    monkeypatch.setattr(batch_workflow, "move_registered_message", lambda *a, **kw: pytest.fail("Move attempted"))
+    with pytest.raises(LookupError, match="ya no existe"):
+        batch_workflow.execute_message(message, journal, workbook, decisions, SimpleNamespace())
+    assert journal.load()[0].last_error.startswith("La carpeta aprobada ya no existe")
+    message.folder = None
+    with pytest.raises(ValueError):
+        batch_workflow.execute_message(message, journal, workbook, decisions, SimpleNamespace())
+
+
+def test_an_uncertain_move_stays_uncertain_when_excel_does_not_match(stores, monkeypatch):
+    journal, workbook, decisions = stores
+    message = replace(approved(), state="moving")
+    monkeypatch.setattr(batch_workflow, "verify_destination", lambda *a: pytest.fail("Verified without Excel"))
+    with pytest.raises(ValueError, match="no coincide"):
+        batch_workflow.execute_message(message, journal, workbook, decisions, SimpleNamespace())
+    assert message.state == "moving"
+
+
+@pytest.mark.parametrize("size", [0, batch_workflow.MAX_BATCH + 1])
+def test_a_batch_size_out_of_range_stops_before_the_mailbox(tmp_path, monkeypatch, size):
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1", 3)
+    monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: pytest.fail("Mailbox opened"))
+    with pytest.raises(ValueError, match="entre 1 y"):
+        batch_workflow.process_invoice_batch(settings, 30, False, size)
+
+
+def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, monkeypatch, tmp_path, capsys):
+    journal, workbook, _ = stores
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    journal = BatchStateStore(journal.path, batch_scope(settings))
+    monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
+    monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(SimpleNamespace()))
+    unnamed = {"conversation": "", "errors": ["Sin identificador"]}
+    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": [unnamed]})
+    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 1
+    output = capsys.readouterr()
+    assert '"untracked_errors"' in output.out and "No hay correos pendientes" in output.out
+    assert "1 correo sin identificador" in output.err
+
+    journal.save([approved("TEST-1")])
+    again = {
+        "conversation": "TEST-1", "sender": pending().sender, "subject": pending().subject, "errors": [],
+        "review_items": pending().items, "classification_context": asdict(pending().context),
+    }
+    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": [again]})
+    monkeypatch.setattr(batch_workflow, "discover_folders", lambda mailbox: [SimpleNamespace(path="Salud")])
+
+    class Closed:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run(self):
+            return False
+    monkeypatch.setattr(batch_workflow, "BatchReviewPanel", Closed)
+    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 1
+    assert journal.load()[0].state == "approved"  # reading it again never replaced the approval
+
+
+def test_the_review_window_stops_its_panel_when_nothing_was_approved(stores, tmp_path):
+    journal, workbook, _ = stores
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    window = batch_workflow.BatchReviewPanel([pending()], ["Salud"], settings, journal, None)
+    calls = []
+
+    class Panel:
+        def run(self):
+            return False
+
+        def stop(self):
+            calls.append("stop")
+
+        def executing(self):
+            calls.append("executing")
+
+        def finish(self, result):
+            calls.append(("finish", result))
+
+    window.panel._server.server_close()
+    window.panel = Panel()
+    assert window.run() is False
+    window.executing()
+    window.finish({"summary": "x"})
+    assert calls == ["stop", "executing", ("finish", {"summary": "x"})]

@@ -13,8 +13,9 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 from xml.etree.ElementTree import ParseError
+
+from shared.pdf_errors import PDF_READ_ERRORS
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_ZIP_BYTES = 30 * 1024 * 1024
@@ -86,13 +87,11 @@ def parse_money(text: str) -> Decimal:
             value = "".join(parts)
         else:
             value = value.replace(separator, ".")
+    # Only digits and one point remain, so the value is finite and never negative.
     try:
-        result = Decimal(value)
+        return Decimal(value)
     except InvalidOperation as exc:
         raise DocumentError("Invalid monetary value") from exc
-    if not result.is_finite() or result < 0:
-        raise DocumentError("Invalid monetary value")
-    return result
 
 
 class ContainerWithoutInvoice(DocumentError):
@@ -169,7 +168,9 @@ def _pdf_text(data: bytes) -> str:
             if size > MAX_PDF_TEXT:
                 raise DocumentError("PDF text exceeds the pilot limit")
             pieces.append(text)
-    except PdfReadError as exc:
+    except DocumentError:
+        raise
+    except PDF_READ_ERRORS as exc:
         raise DocumentError("Unreadable PDF requires manual review") from exc
     return "\n".join(pieces)
 
@@ -220,7 +221,7 @@ def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandida
 
 def _zip_member(
     archive: ZipFile, entry: ZipInfo, source: str, ocr: PdfOcr | None,
-    failures: list[tuple[str, DocumentError]], containers: list[DocumentError] | None = None,
+    failures: list[tuple[str, DocumentError]], containers: list[DocumentError],
 ) -> list[InvoiceCandidate]:
     name = f"{source}:{entry.filename}"
     with archive.open(entry) as stream:
@@ -228,10 +229,7 @@ def _zip_member(
     try:
         return parse_document(content, name, ocr)
     except ContainerWithoutInvoice as exc:
-        if containers is None:
-            failures.append((name, exc))
-        else:
-            containers.append(exc)  # not an invoice: never blocks the invoice next to it
+        containers.append(exc)  # not an invoice: never blocks the invoice next to it
         return []
     except DocumentError as exc:
         failures.append((name, exc))
@@ -306,7 +304,7 @@ def parse_document(
                 if pair is not None and pair not in claimed:
                     claimed.add(pair)
                     continue
-                candidates.extend(_zip_member(archive, entry, source, ocr, failures))
+                candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
     except BadZipFile as exc:
         raise DocumentError("Invalid ZIP attachment") from exc
     if failures and (not candidates or member_errors is None):

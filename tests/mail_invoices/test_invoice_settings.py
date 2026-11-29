@@ -111,3 +111,15 @@ def test_excluded_senders_accept_addresses_and_domains(tmp_path):
     for bad in (["no-es-correo"], "a@b.example"):
         with pytest.raises(ValueError, match="excluded_senders"):
             load_settings(_write(tmp_path, "bad.yaml", {"invoices": {**INVOICES, "excluded_senders": bad}}))
+
+
+@pytest.mark.parametrize("data,error", [
+    (["no", "es", "un", "mapa"], "must be a mapping"),
+    ({**INVOICES, "ollama": "texto"}, "must be mappings"),
+    ({**INVOICES, "batch_limit": 51}, "between 1 and 50"),
+    ({**INVOICES, "ocr": ["x"]}, "must be mappings"),
+    ({**INVOICES, "folder_rules": "Salud"}, "must be mappings"),
+])
+def test_invalid_invoice_settings_are_refused(tmp_path, data, error):
+    with pytest.raises(ValueError, match=error):
+        load_settings(_write(tmp_path, "settings.yaml", data))

@@ -11,6 +11,16 @@ def isolated_local_data(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "local-data"))
 
 
+@pytest.fixture(autouse=True)
+def quick_panel_stop(monkeypatch):
+    """Panels check whether to stop every 0.05 s instead of 0.5 s, so stopping one is quick."""
+    from mail_invoices import review_server
+    from shared import lan_access
+
+    monkeypatch.setattr(review_server, "SERVE_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(lan_access, "SERVE_POLL_SECONDS", 0.05)
+
+
 @pytest.fixture(scope="session")
 def browser() -> Iterator:
     """One headless Chromium for the whole run: launching it per test cost about a second each."""

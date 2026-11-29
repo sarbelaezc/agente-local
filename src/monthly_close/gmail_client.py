@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
-from monthly_close.graph_client import GraphClient, GraphError, retry_after
+from monthly_close.graph_client import GraphClient, GraphError, has_dot_segments, retry_after
 
 GMAIL_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
 # Read-only: this scope cannot send, label, archive or delete messages.
@@ -30,7 +30,7 @@ def validate_gmail_url(url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "gmail.googleapis.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/gmail/v1/users/me/")
+        or not parsed.path.startswith("/gmail/v1/users/me/") or has_dot_segments(parsed.path)
     ):
         raise GmailError("Solo se permite la API de Gmail por HTTPS; no se envia el token a otros destinos.")
     return url
@@ -81,6 +81,7 @@ def _google():
 
 
 def _save(credentials, cache_path: Path) -> None:
+    _access_token(credentials)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = cache_path.with_suffix(".tmp")
     temporary.write_text(credentials.to_json(), encoding="utf-8")
@@ -91,6 +92,13 @@ def _read_only(credentials) -> None:
     granted = set(getattr(credentials, "granted_scopes", None) or credentials.scopes or [])
     if granted != set(SCOPES):
         raise GmailError("Google concedio permisos distintos de gmail.readonly; no se guarda la sesion.")
+
+
+def _access_token(credentials) -> str:
+    token = credentials.token
+    if not isinstance(token, str) or not token:
+        raise GmailSessionError("Google no devolvio un token de acceso valido. Ejecuta login con ese buzon.")
+    return token
 
 
 def silent_token(cache_path: Path) -> Callable[[], str]:
@@ -116,7 +124,7 @@ def silent_token(cache_path: Path) -> Callable[[], str]:
             except transport_error as exc:
                 raise GmailError("No se pudo contactar con Google para renovar la sesion.") from exc
             _save(credentials, cache_path)
-        return credentials.token
+        return _access_token(credentials)
 
     return token
 
@@ -145,7 +153,7 @@ def interactive_login(
     except timeout_error as exc:
         raise GmailSessionError("Nadie inicio sesion en Google a tiempo; la sesion sigue vencida.") from exc
     _read_only(credentials)
-    client = GmailClient(lambda: credentials.token)
+    client = GmailClient(lambda: _access_token(credentials))
     try:
         address = client.get_json(f"{GMAIL_ROOT}/profile").get("emailAddress")
     finally:

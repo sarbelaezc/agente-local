@@ -127,3 +127,13 @@ def test_suggest_categories_constrains_merchants_and_categories(monkeypatch):
     item = seen[0]["format"]["properties"]["suggestions"]["items"]["properties"]
     assert item["merchant"]["enum"] == ["FLYPASS"] and item["category"]["enum"] == ["Transporte"]
     assert "tools" not in seen[0]
+
+
+def test_an_unreachable_ollama_is_a_model_error(monkeypatch):
+    real_client = httpx.Client
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(refuse), **kwargs))
+    with pytest.raises(LocalModelError, match="no pudo generar"):
+        OllamaJsonModel("http://127.0.0.1:11434", "test").complete_json("system", USER)

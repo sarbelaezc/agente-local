@@ -68,6 +68,8 @@ def test_zip_pdf_duplicate_prefers_xml_candidate():
         "message",
     )
     assert _prefer_xml_candidates([pdf, xml, other]) == [xml, other]
+    # A second XML of the same invoice never replaces the first.
+    assert _prefer_xml_candidates([xml, xml]) == [xml]
 
 
 def test_company_suggestions_use_only_unanimous_history(tmp_path):

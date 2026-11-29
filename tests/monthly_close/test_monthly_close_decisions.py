@@ -361,3 +361,173 @@ def test_excluded_account_cannot_count_as_personal(tmp_path, preferences, mail):
     store.import_message(mail.id, events)
     with pytest.raises(ValueError, match="excluidas"):
         store.decide(events[0]["id"], "personal")
+
+
+# ---------------------------------------------------------------- step-zero and amount validation
+
+@pytest.mark.parametrize("change,error", [
+    ({"location": 5}, "Se esperaba texto"),
+    ({"accounts": "Tarjeta A"}, "lista de hasta 100"),
+    ({"accounts": ["x"] * 101}, "lista de hasta 100"),
+    ({"accounts": []}, "Completa cuentas"),
+    ({"currency": "C0P"}, "codigo de tres letras"),
+    ({"approved_senders": ["banco.example"]}, "sin comodines"),
+    ({"approved_senders": ["*@banco.example"]}, "sin comodines"),
+])
+def test_invalid_step_zero_answers_are_refused(preferences, change, error):
+    with pytest.raises(ValueError, match=error):
+        Preferences.parse({**preferences.to_dict(), **change})
+
+
+def test_an_amount_with_the_decimal_separator_also_in_the_thousands_is_ambiguous():
+    from monthly_close.domain import amount_minor
+
+    with pytest.raises(ValueError, match="ambiguo"):
+        amount_minor("$1.234.56")
+
+
+@pytest.mark.parametrize("savings,kind,reason", [
+    (True, "purchase", "Confirmar si se paga con ahorros."),
+    (False, "transfer", "Confirmar transferencia a una persona."),
+])
+def test_the_reason_asks_what_step_zero_said_to_ask(preferences, savings, kind, reason):
+    from monthly_close.domain import decision_reason
+
+    assert decision_reason(kind, "Tarjeta A", savings, preferences) == reason
+
+
+# ---------------------------------------------------------------- every refusal of the store
+
+
+@pytest.fixture
+def decided_store(make_store):
+    from builders import movement
+
+    store = make_store()
+    store.import_message("m1", [movement("a", "TIENDA LUNA"), movement("b", "TIENDA SOL", currency="USD")])
+    return store
+
+
+@pytest.mark.parametrize("call,error", [
+    (lambda s: s.scan_checkpoint("scan", "item", "otro"), "reanudacion invalido"),
+    (lambda s: s.delete_rule(999), "Regla inexistente"),
+    (lambda s: s.decide("a", "inventada"), "Decision no reconocida"),
+    (lambda s: s.decide("a", "personal", exchange_rate="4000"), "solo aplica a movimientos USD"),
+    (lambda s: s.decide("a", "personal", currency="EUR"), "corregir COP/USD"),
+    (lambda s: s.decide_group("santiago", "com:nadie", "personal"), "sin movimientos por decidir"),
+    (lambda s: s.mark_between_owners("santiago", "com:TIENDA LUNA", "si"), "entre titulares invalida"),
+    (lambda s: s.mark_between_owners("santiago", "com:nadie", True), "Destino sin movimientos"),
+    (lambda s: s.delete_group_rule("santiago", "com:nadie"), "Regla de destino inexistente"),
+    (lambda s: s.coverage("2026-13", "reviewed", "nota"), "Mes invalido"),
+    (lambda s: s.coverage("2026-10", "cerrado", "nota"), "Estado de cobertura invalido"),
+])
+def test_invalid_store_changes_are_refused_and_change_nothing(decided_store, call, error):
+    before = decided_store.state()["transactions"]
+    with pytest.raises(ValueError, match=error):
+        call(decided_store)
+    assert decided_store.state()["transactions"] == before
+
+
+def test_a_destination_mark_can_apply_without_being_remembered(decided_store):
+    assert decided_store.mark_between_owners("santiago", "com:TIENDA LUNA", True) == 1
+    with decided_store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM group_rules").fetchone()[0] == 0
+
+
+def test_category_suggestions_for_unknown_movements_are_skipped(decided_store):
+    saved = decided_store.save_category_suggestions(
+        {"a": {"category": "Compras", "source": "rule"}, "nadie": {"category": "Compras", "source": "rule"}},
+        replace=False,
+    )
+    assert saved == 1
+
+
+def test_a_register_payment_must_enter_pending(decided_store):
+    event = {"id": "ledger:x", "decision": "personal"}
+    with pytest.raises(ValueError, match="solo entra pendiente"):
+        decided_store.import_credit_ledger("santiago", "4444", [event], "CREDITO", None)
+
+
+def test_a_backup_copy_is_never_overwritten_and_a_locked_old_copy_is_kept(decided_store, monkeypatch):
+    from pathlib import Path
+
+    from monthly_close import store as module
+
+    class Frozen(module.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return module.datetime(2026, 11, 1, 12, 0, 0, tzinfo=tz)
+
+    monkeypatch.setattr(module, "datetime", Frozen)
+    target = decided_store.path.with_name(f"{decided_store.path.name}.backup-20261101T120000000000Z")
+    target.write_bytes(b"copia anterior")
+    with decided_store.connect() as db, pytest.raises(ValueError, match="Ya existe una copia"):
+        decided_store._backup(db)
+    assert target.read_bytes() == b"copia anterior"
+
+    for day in range(1, 6):
+        decided_store.path.with_name(f"{decided_store.path.name}.backup-2026010{day}T000000000000Z").write_bytes(b"x")
+    original = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name.endswith("20260101T000000000000Z"):
+            raise PermissionError("abierta")
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    decided_store._prune_backups()
+    assert decided_store.path.with_name(f"{decided_store.path.name}.backup-20260101T000000000000Z").exists()
+
+
+
+def test_a_statement_duplicate_in_dollars_takes_its_twins_rate_and_a_decided_line_keeps_its_own(make_store):
+    from builders import movement
+
+    store = make_store()
+    store.import_message("m", [
+        movement("line-usd", "TIENDA", currency="USD", amount_minor=1000),
+        movement("twin-usd", "TIENDA", currency="USD", amount_minor=1000),
+        movement("line-cop", "OTRA"), movement("twin-cop", "OTRA"),
+    ])
+    store.decide("twin-usd", "personal", "Compras", exchange_rate="4000")
+    store.decide("line-cop", "family", "Compras")
+    store.decide("twin-cop", "personal", "Compras")
+    with store.connect() as db:
+        store._settle_twin(db, "falta", "twin-usd")  # nothing to settle
+        store._settle_twin(db, "line-usd", "twin-usd")
+        store._settle_twin(db, "line-cop", "twin-cop")
+    rows = {row["id"]: row for row in store.state()["transactions"]}
+    assert (rows["line-usd"]["decision"], rows["line-usd"]["exchange_rate"]) == ("personal", "4000")
+    assert rows["twin-usd"]["decision"] == "exclude"
+    assert (rows["line-cop"]["decision"], rows["twin-cop"]["decision"]) == ("family", "exclude")
+
+
+def test_merchants_already_ruled_or_too_short_are_not_asked_about(make_store):
+    from builders import movement
+
+    store = make_store()
+    store.add_rule("UBER", "Compras", "personal")
+    store.import_message("m", [movement("a", "AB"), movement("b", "UBER VIAJE", decision=None, kind="purchase")])
+    assert store.unruled_merchants(10) == []
+
+
+def test_an_invesbot_report_without_its_contribution_comparison_stores_nothing(make_store):
+    from monthly_close import invesbot
+
+    store = make_store()
+    check = {"product": invesbot.INVESBOT_PRODUCT, "identity": "plan:2026-07"}
+    outcome = invesbot.Outcome(differences={}, restore=[], justified_by={})
+    with pytest.raises(ValueError, match="Falta la comparación"):
+        store.apply_invesbot([check], outcome)
+    assert store.state()["statement_checks"] == []
+
+
+def test_checks_of_other_products_are_stored_without_a_contribution_comparison(make_store):
+    from datetime import date
+
+    from monthly_close import invesbot
+    from monthly_close import statements as st
+
+    store = make_store()
+    credit = st.Statement("CREDITO", "4444", date(2026, 1, 1), date(2026, 1, 31), balance_minor=100)
+    store.apply_invesbot(st.Reconciliation([credit], [], []).checks(), invesbot.Outcome(restore=[], differences={}))
+    assert [row["product"] for row in store.state()["statement_checks"]] == ["CREDITO"]

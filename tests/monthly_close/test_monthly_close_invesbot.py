@@ -513,3 +513,36 @@ def test_an_older_report_added_later_recalculates_the_next(tmp_path, monkeypatch
     august = stored_checks(store)["Plan Ficticio2026-08-31"]
     assert first["contributions_minor"] == 80_000_000
     assert august["contributions_minor"] == 10_000_000
+
+
+@pytest.mark.parametrize("text,error", [
+    ("Invesbot | Reporte plan inversión", "nombre del plan"),
+    (report_text().replace("Reporte plan inversión - Julio de 2026", "Reporte plan inversión - sin fecha"), "periodo"),
+    (report_text().replace("Ene 13 de 2026", "Xyz 13 de 2026"), "Fecha de inicio"),
+    (report_text().replace("Ene 13 de 2026", "Ene 32 de 2026"), "Fecha de inicio"),
+    (report_text(drop="7 aportes"), "número de aportes"),
+    # The last label of the text, with no amount after it.
+    (report_text().split("RENDIMIENTOS AL CIERRE DEL MES")[0] + "RENDIMIENTOS AL CIERRE DEL MES",
+     "no trae un importe legible"),
+])
+def test_every_unreadable_part_of_a_report_stops(text, error):
+    with pytest.raises(invesbot.ReportError, match=error):
+        invesbot.parse_report(text, "santiago")
+
+
+def test_two_different_reports_of_the_same_plan_and_month_stop(tmp_path, monkeypatch):
+    fake_pdf_text(monkeypatch, {"a": report_text(), "b": report_text(balance="762.345,68", returns="12.345,68")})
+    folder = tmp_path / "invesbot" / "santiago"
+    folder.mkdir(parents=True)
+    for name in ("a", "b"):
+        (folder / f"{name}.pdf").write_bytes(name.encode())
+    with pytest.raises(invesbot.ReportError, match="b.pdf: difiere de a.pdf"):
+        invesbot.read_reports(tmp_path)
+
+
+def test_a_report_pdf_is_read_from_its_first_two_pages_and_size_limited(monkeypatch):
+    pages = [SimpleNamespace(extract_text=lambda text=text: text) for text in ("uno", None, "tres")]
+    monkeypatch.setattr(invesbot, "PdfReader", lambda stream: SimpleNamespace(is_encrypted=False, pages=pages))
+    assert invesbot._pdf_text(b"%PDF") == "uno\n"
+    with pytest.raises(invesbot.ReportError, match="demasiado grande"):
+        invesbot._pdf_text(b"x" * (invesbot.MAX_PDF_BYTES + 1))

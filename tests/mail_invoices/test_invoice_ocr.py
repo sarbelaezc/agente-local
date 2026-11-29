@@ -10,10 +10,11 @@ from PIL import Image, ImageDraw, ImageFont
 from mail_invoices.documents import DocumentError, parse_document
 from shared.local_model import validate_local_url
 from mail_invoices.ocr import TesseractOcr
-from shared.storage import data_root
 
 TESSERACT = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
-TESSDATA = data_root() / "MailInvoiceAgent" / "tessdata"
+# The English data Tesseract installs reads this ASCII text; the Spanish data in the
+# local data folder is never read by a test.
+TESSDATA = TESSERACT.parent / "tessdata"
 FONT = Path(r"C:\Windows\Fonts\arial.ttf")
 
 
@@ -29,7 +30,7 @@ def _scanned_pdf(lines):
 
 
 PDF_LINES = [
-    "Factura No. OCR-2024-77",
+    "Factura No. OCR-2024-58",
     "Fecha de expedicion: 15/03/2024",
     "Total a pagar: COP $250.000",
 ]
@@ -48,7 +49,7 @@ def test_scanned_pdf_without_ocr_requires_manual_review():
 def test_scanned_pdf_uses_ocr_text_and_requires_review():
     candidate = parse_document(_scanned_pdf(PDF_LINES), "scan.pdf", FakeOcr())[0]
     assert candidate.method == "ocr"
-    assert candidate.number == "OCR-2024-77"
+    assert candidate.number == "OCR-2024-58"
     assert candidate.issued == date(2024, 3, 15)
     assert candidate.amount == Decimal("250000")
     assert candidate.requires_review
@@ -72,13 +73,84 @@ def test_remote_ollama_urls_are_rejected(url):
 
 
 @pytest.mark.skipif(
-    not TESSERACT.is_file() or not (TESSDATA / "spa.traineddata").is_file(),
-    reason="Local Tesseract with Spanish data is not installed",
+    not TESSERACT.is_file() or not (TESSDATA / "eng.traineddata").is_file(),
+    reason="Local Tesseract with English data is not installed",
 )
 def test_real_tesseract_reads_a_scanned_invoice():
-    ocr = TesseractOcr(TESSERACT, TESSDATA, "spa+eng")
+    ocr = TesseractOcr(TESSERACT, TESSDATA, "eng")
     candidate = parse_document(_scanned_pdf(PDF_LINES), "scan.pdf", ocr)[0]
     assert candidate.method == "ocr"
-    assert candidate.number == "OCR-2024-77"
+    assert candidate.number == "OCR-2024-58"
     assert candidate.issued == date(2024, 3, 15)
     assert candidate.amount == Decimal("250000")
+
+
+def test_a_page_that_cannot_be_rendered_needs_manual_review(monkeypatch):
+    import pypdfium2 as pdfium
+
+    from mail_invoices import ocr
+
+    class Page:
+        def get_size(self):
+            return 100, 100
+
+        def render(self, **options):
+            raise pdfium.PdfiumError("dañada")
+
+        def close(self):
+            pass
+
+    class Document:
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, index):
+            return Page()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ocr.pdfium, "PdfDocument", lambda data: Document())
+    with pytest.raises(DocumentError, match="cannot be rendered"):
+        ocr.render_pdf_pages(b"%PDF")
+
+
+def test_ocr_limits_and_tesseract_failures_need_manual_review(tmp_path, monkeypatch):
+    import subprocess
+
+    from mail_invoices import ocr
+
+    with pytest.raises(DocumentError, match="cannot be rendered"):
+        ocr.render_pdf_pages(b"no es un pdf")
+    pages = _scanned_pdf(["x"])
+    with pytest.raises(DocumentError, match="0-page OCR limit"):
+        ocr.render_pdf_pages(pages, max_pages=0)
+    monkeypatch.setattr(ocr, "MAX_PAGE_PIXELS", 10)
+    with pytest.raises(DocumentError, match="too large"):
+        ocr.render_pdf_pages(pages)
+    monkeypatch.undo()
+
+    executable = tmp_path / "tesseract.exe"
+    executable.write_bytes(b"")
+    engine = TesseractOcr(executable)
+    assert "--tessdata-dir" not in engine._command()
+
+    def answer(returncode=0, stdout=b"", error=None):
+        def run(*args, **kwargs):
+            if error:
+                raise error
+            return subprocess.CompletedProcess(args, returncode, stdout, b"")
+        return run
+
+    for run, message in (
+        (answer(error=subprocess.TimeoutExpired("tesseract", 1)), "timed out"),
+        (answer(error=OSError("bloqueado")), "could not be started"),
+        (answer(returncode=1), "Tesseract failed"),
+    ):
+        monkeypatch.setattr(ocr.subprocess, "run", run)
+        with pytest.raises(DocumentError, match=message):
+            engine.image_text(b"png")
+    monkeypatch.setattr(ocr.subprocess, "run", answer(stdout=b"x" * 70000))
+    monkeypatch.setattr(ocr, "render_pdf_pages", lambda data, pages: [b"png"])
+    with pytest.raises(DocumentError, match="OCR text exceeds"):
+        engine.pdf_text(b"%PDF")

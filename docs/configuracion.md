@@ -244,6 +244,7 @@ descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
 
 | Clave | Uso |
 |---|---|
+| `owner` | `santiago` o `manuela`: titular del crédito; otro valor detiene la importación |
 | `product` | `CREDITO` (consumo o vehículo) o `HIPOTECARIO` |
 | `contrast` | `capital`: el capital del registro contra la baja del saldo de capital del extracto. `payments`: los pagos del registro contra los que lista el extracto en cada periodo (hipotecario, cuyo saldo incluye intereses) |
 | `payroll` | `true` si las cuotas se descuentan de la nómina (por defecto `false`) |
@@ -331,10 +332,10 @@ Para quitarla: `.\scripts\register-monthly-close.ps1 -Remove`. Qué hace y cuán
 ## 10. Carpeta de datos
 
 Por defecto todo se guarda en `.local` dentro del proyecto. Para usar otra
-carpeta (por ejemplo, fuera de OneDrive), define la variable de entorno
-`AGENTE_LOCAL_DATA` con esa ruta y ajusta las rutas de `settings.yaml` que
-apunten a `.local`. El lanzador y la tarea programada usan esa carpeta, salvo que
-indiques otra con `-DataDir`. Definir la variable no mueve los datos:
+carpeta, define la variable de entorno `AGENTE_LOCAL_DATA` con esa ruta y ajusta
+las rutas de `settings.yaml` que apunten a `.local`. El lanzador y la tarea
+programada usan esa carpeta, salvo que indiques otra con `-DataDir`. Definir la
+variable no mueve los datos:
 
 1. Cierra los paneles y copia el contenido de `.local` a la carpeta nueva.
 2. Define la variable y abre una terminal nueva para que la tome.

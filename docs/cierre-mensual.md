@@ -79,7 +79,8 @@ Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 Con la [configuración](configuracion.md#4-cierre-mensual-runtimejson-y-paso-0)
 completa (paso 0, `runtime.json`, sesión y recorrido validado):
 
-1. Aprueba en el panel las direcciones exactas de los avisos de tu banco.
+1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
+   dirección con comodín (`*`) se rechaza.
 2. Importa: `.\scripts\agente-local.ps1 import`. La primera vez lee desde el 1 de
    enero del año en curso; después, solo lo nuevo.
 3. En la pestaña **Decisión**, decide los pendientes.
@@ -481,16 +482,19 @@ Fiducuenta, crédito de consumo e hipotecario):
   (mismo número y corte) llega a los buzones de los dos, no se sabe de quién es:
   la conciliación se detiene sin importar nada.
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
-  exactitud detiene todo sin importar nada.
+  exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
+  con un importe vacío o sin los dos decimales esperados detiene la lectura;
+  nunca se omite para importar solo las demás.
 - El de ahorros se lee conservando cada fila impresa (desde la segunda página el
   texto simple separa fechas, descripciones y valores) y se valida dos veces: el
   saldo corrido, línea a línea, y el resumen del extracto. Saldo anterior más
   abonos menos cargos debe dar el saldo actual, y las líneas leídas deben sumar
   exactamente los abonos y los cargos del resumen. Si falta una sola línea, se
   detiene.
-- El mismo dinero visto en dos extractos se cuenta una vez (pago de una tarjeta,
-  adición o retiro del fondo, cuota de un crédito), y se omiten los movimientos
-  que extractos consecutivos repiten.
+- El mismo dinero del mismo titular visto en dos extractos se cuenta una vez
+  (pago de una tarjeta, adición o retiro del fondo, cuota de un crédito), y se omiten los movimientos
+  que extractos consecutivos repiten. Compras con el mismo día, importe y moneda
+  pero distinto comercio o referencia bancaria se conservan por separado.
 - Un movimiento del extracto **coincide** con uno conocido del mismo importe y
   moneda con hasta 5 días de diferencia; cada uno se usa una sola vez. Lo que solo
   muestra el extracto entra **pendiente** (`statement-import`); si es una compra,
@@ -529,13 +533,16 @@ Fiducuenta, crédito de consumo e hipotecario):
   Cualquier otro texto, aunque se parezca (por ejemplo «PAGO AUTOM TC…»), sigue
   pendiente. Nunca cambia una decisión tomada y se puede corregir en el historial.
 - Se guarda el saldo de cada inversión de Fiducuenta y el saldo de capital de cada
-  crédito.
+  crédito. Un extracto de Fiducuenta sin la fila de su nuevo saldo se detiene; nunca
+  toma el saldo de una línea de movimiento.
 - Las cuotas de crédito cuentan como gasto si se deciden Personal o Familiar.
 - Las recargas de tarjetas prepagadas (por ejemplo, «RECARGA DE TARJETA CIVICA»,
   el pase del metro de Medellín) entran como compra, no como pago de tarjeta.
 - Dos líneas iguales de un mismo extracto de ahorros son dos movimientos; la misma
   línea repetida en extractos consecutivos es uno. En los de tarjeta, el PDF repite
-  filas, así que las iguales cuentan una vez.
+  filas, así que solo las filas con la misma descripción original, referencia,
+  fecha, importe y moneda cuentan una vez. La referencia se usa en memoria para
+  distinguir las compras; el panel sigue mostrando el nombre limpio del comercio.
 - En ahorros, dinero que entra nunca se empareja con un gasto o inversión decididos,
   ni dinero que sale con un ingreso.
 - Una adición a un fondo nunca se empareja con un retiro del mismo valor, ni al revés.
@@ -578,8 +585,6 @@ lo registrado.
   cierre (`.local\MonthlyCloseAgent\` por defecto, o la que fije `AGENTE_LOCAL_DATA`). El
   titular es el de la carpeta, no se lee del PDF. Solo se leen los `*.pdf` de esas dos
   carpetas, de hasta 10 MB; no hace falta contraseña. Si no hay ningún PDF, no pasa nada.
-  Si la carpeta del proyecto está dentro de OneDrive, OneDrive sincroniza también estos
-  informes; `AGENTE_LOCAL_DATA` los lleva a otra carpeta.
 - **Cuándo se leen.** En cada `scan`, `import` y cierre programado sin `-ReadOnly`, después
   de conciliar los extractos de ahorros (que pueden importar traslados) y de importar los
   créditos. Se leen en memoria, sin Ollama, y se usan todos en cada ejecución, así que un
@@ -752,14 +757,21 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
   «Abono Capital» es opcional (sin ella, una fila con solo capital es un abono).
   Las demás columnas se ignoran.
 - **Contraste obligatorio.** El registro debe coincidir con el banco en cada
-  periodo, dentro de 1 peso (por capital o por pagos, según `contrast`), y cada
+  periodo, usando solo los extractos del mismo titular, producto y últimos cuatro
+  dígitos, dentro de 1 peso (por capital o por pagos, según `contrast`), y cada
   fila debe sumar su total (con hasta 2 centavos de diferencia por fórmulas). Si
   algo no cuadra, no se importa nada. Solo se leen las filas desde el primer
   extracto disponible; las filas con total 0 se omiten.
 - **Reemplaza al extracto.** Las cuotas de ese crédito leídas del extracto se
   eliminan (con auditoría) y la conciliación deja de importarlas.
 - Cada pago entra **pendiente**, con capital, intereses y seguros en la nota, en el
-  destino `cr:NNNN`.
+  destino `cr:NNNN`. Dos pagos del mismo día e importe pero de distintos titulares
+  o productos tienen IDs distintos. Un pago histórico que coincida en titular,
+  producto, dígitos, fecha e importe conserva su ID y sus decisiones. Si ya están
+  guardados tanto su ID histórico como el nuevo, la ejecución se detiene: ese
+  crédito revierte sus cambios y los créditos importados antes en la misma
+  ejecución se conservan. Requiere revisión local; no borra ni combina
+  decisiones automáticamente.
 - **Correcciones en el Excel.** El registro manda sobre sus pagos desde el primer
   extracto. Si corriges en el Excel la fecha o el total de un pago, en el
   siguiente `import`:
@@ -778,6 +790,10 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 - **Origen del dinero.** Las cuotas quincenales son descuento de nómina; un abono
   a capital en un mes de `bonus_months` es descuento de prima y queda como ingreso
   pendiente; fuera de esos meses salió de tu cuenta y no suma ingreso.
+- **Cuota ordinaria.** Al calcular el ingreso espejo de una cuota leída del
+  extracto, el valor por pagar se toma solo del crédito del mismo titular: primero
+  del extracto anterior y, si falta, del actual. Sin ese dato se usa el pago,
+  nunca la cuota de otra persona.
 - Un movimiento de tu cuenta con el mismo valor a menos de 3 días de un pago del
   registro queda anotado para que lo marques «No cuenta».
 - Los créditos registrados se le indican a Ollama, para que un aviso de pago a
@@ -789,8 +805,9 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 .\scripts\agente-local.ps1 merge-category -FromCategory Predial -ToCategory Vivienda
 ```
 
-Mueve los movimientos y las reglas de la primera categoría a la segunda (con
-auditoría) y la quita de la lista. Decisiones e importes no cambian.
+Mueve los movimientos, las reglas y las sugerencias guardadas de la primera
+categoría a la segunda, en una sola operación con auditoría, y la quita de la
+lista. Decisiones e importes no cambian; las sugerencias conservan su origen.
 
 ## Cierre y tarea programada
 
@@ -808,6 +825,8 @@ tu sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
   venció la del Gmail de Manuela, abre su inicio de sesión de Google y espera
   15 minutos (necesita `address` en su buzón); si nadie inicia sesión, se detiene
   sin importar nada. Con la app de Google en Testing esto pasa casi cada mes.
+  Un token de acceso de Google ausente o vacío se rechaza; una renovación sin
+  token válido nunca sobrescribe la sesión guardada.
 - **Si algo falla,** no registra el cierre, muestra una notificación de Windows con
   la ruta del registro y la siguiente ejecución lo reintenta.
 - **Requisitos.** Tu sesión de Windows abierta y Ollama instalado. Tiene un límite
@@ -860,6 +879,9 @@ modelo que hay que revisar, no escribir credenciales) se cierra con **×**. Cada
 navegador recuerda que lo cerraste, igual que el tema; en otro dispositivo, o
 con otra dirección, como la de `-Red`, aparece de nuevo hasta cerrarlo allí. El
 aviso del formulario de configuración inicial no se puede cerrar.
+
+Si la base de datos local no responde (por ejemplo, la usa otra ejecución), el
+panel muestra el error y pide recargar en vez de quedarse sin respuesta.
 
 Los cambios del panel se animan para que se vea qué pasó: una lista o un detalle
 se despliega desde su título y se pliega de vuelta en él; al abrir la lista de
@@ -986,7 +1008,7 @@ dispositivos emparejados con su sesión vigente.
 - **Permisos.** Permiso `Mail.Read` y cliente limitado a `GET`: no puede enviar,
   mover, borrar ni marcar mensajes. El token solo se envía a
   `graph.microsoft.com/v1.0`; cualquier otro destino, incluido un enlace de
-  paginación, detiene la ejecución. `scan` y la tarea nunca abren un navegador.
+  paginación o una ruta con segmentos `.` o `..`, detiene la ejecución. `scan` y la tarea nunca abren un navegador.
 - **Carpetas.** Bandeja de entrada, Correo no deseado, Elementos eliminados y
   **Dinero** con todas sus subcarpetas. Si falta Dinero o cambia su árbol durante
   el recorrido, se detiene sin declarar cobertura completa.
@@ -1007,8 +1029,8 @@ dispositivos emparejados con su sesión vigente.
 ### Gmail de Manuela
 
 - Permiso `gmail.readonly`. El token solo se envía a
-  `gmail.googleapis.com/gmail/v1/users/me/`; la renovación usa el servidor de
-  Google.
+  `gmail.googleapis.com/gmail/v1/users/me/`, sin segmentos `.` o `..` en la
+  ruta; la renovación usa el servidor de Google.
 - Se buscan los mensajes de los remitentes aprobados en todo el buzón, incluidos
   Spam y Papelera, sin enviados ni borradores. El remitente debe coincidir
   exactamente. Cada mensaje pasa por las mismas validaciones y la misma extracción
@@ -1272,8 +1294,25 @@ archivos de la carpeta nunca se tocan.
   con su auditoría y ningún movimiento se creó. El informe más reciente cuadra con lo
   registrado. Antes, sobre una copia de la base, una segunda ejecución no cambió nada.
 
+**Verificado con pruebas sintéticas**
+
+- Compras de tarjeta con referencias distintas se conservan, incluso cuando
+  coinciden en fecha e importe; las filas repetidas y los extractos solapados no
+  duplican la misma compra. Una fila con un importe ilegible detiene la lectura.
+- La conciliación interna, la validación de registros de créditos y el cálculo
+  de cuotas de nómina no usan movimientos ni extractos de otro titular.
+- Pagos iguales de distintos titulares o productos tienen IDs independientes.
+  Los pagos históricos coincidentes conservan sus decisiones; dos IDs guardados
+  para un mismo pago detienen la ejecución sin perder datos.
+- Unir categorías actualiza las sugerencias guardadas sin cambiar decisiones,
+  importes ni el origen de las sugerencias.
+- Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
+  los presupuestos inválidos de reintentos y capturas producen errores explícitos.
+
 **Pendiente**
 
+- Validar estos casos de compras, IDs históricos y aislamiento de créditos con
+  datos reales; las pruebas sintéticas no modifican la base personal.
 - La primera ejecución real de la tarea programada.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros

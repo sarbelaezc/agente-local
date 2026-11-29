@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -125,3 +126,106 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
         {"source": "invoice.zip:other.pdf", "error": "Scanned PDF", "requires_review": True},
     ]
 
+
+
+@pytest.mark.parametrize("arguments,error", [
+    (["--scan-inbox", "--days", "0"], "--days must be between 1 and 365"),
+    (["--scan-inbox", "--history-folder", "Salud"], "--history-folder requires --classify-invoices"),
+    (["--scan-inbox", "--candidate-text", "FE-1"], "--candidate-text requires --classify-invoices"),
+])
+def test_cli_refuses_options_that_do_not_apply(monkeypatch, capsys, arguments, error):
+    monkeypatch.setattr("sys.argv", ["mail-invoices", *arguments])
+    with pytest.raises(SystemExit):
+        main.main()
+    assert error in capsys.readouterr().err
+
+
+def test_an_interrupted_command_reports_it_and_returns_130(monkeypatch, settings, capsys):
+    monkeypatch.setattr("sys.argv", ["mail-invoices", "--scan-inbox"])
+    monkeypatch.setattr(main, "load_settings", lambda path: settings)
+
+    def interrupted(*args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(workflow, "scan_inbox", interrupted)
+    assert main.main() == 130
+    assert "Detenido por el usuario." in capsys.readouterr().err
+
+
+def test_classification_review_prints_the_report_without_message_context(monkeypatch, settings, capsys):
+    report = {"folders": [], "messages": [{"errors": [], "classification_context": {"body": "privado"}}]}
+    monkeypatch.setattr(classification, "simulate_classification", lambda *a, **kw: report)
+    reviewed = []
+    monkeypatch.setattr(workflow, "review_classification", lambda report, store, approver: reviewed.append(approver))
+    assert workflow.classify_invoices(settings, 30, [], False) == 0
+    assert reviewed == [settings.approver] and "privado" not in capsys.readouterr().out
+    report["messages"][0]["errors"] = ["Sin adjuntos"]
+    assert workflow.classify_invoices(settings, 30, [], False) == 1
+
+
+def test_the_classification_review_reports_a_store_that_cannot_save(monkeypatch):
+    import sqlite3
+
+    from mail_invoices import batch_review, review_server
+
+    actions = {}
+
+    class Panel:
+        def __init__(self, view, routes):
+            actions.update(routes)
+
+        def run(self):
+            return False
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(review_server, "ReviewPanel", Panel)
+
+    def locked(report, store, raw):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(batch_review, "save_classification", locked)
+    workflow.review_classification({"folders": [], "messages": []}, object(), "Santi")
+    with pytest.raises(ValueError, match="No se guardaron las decisiones"):
+        actions["/api/save-decisions"]({})
+
+
+def test_analyze_file_refuses_a_missing_file_and_summarizes_model_results(monkeypatch, settings, tmp_path, capsys):
+    with pytest.raises(SystemExit, match="archivo existente"):
+        workflow.analyze_file(settings, tmp_path / "no-existe.pdf", False)
+    path = tmp_path / "factura.xml"
+    path.write_bytes(b"<xml/>")
+    candidate = InvoiceCandidate("factura.xml", "d", "FE-1", method="pdf_text", evidence="Factura FE-1")
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+
+    class Model:
+        def __init__(self, url, model):
+            pass
+
+        def complete_json(self, system, user):
+            raise LocalModelError("Ollama no responde")
+    monkeypatch.setattr(workflow, "OllamaJsonModel", Model)
+    assert workflow.analyze_file(settings, path, True) == 0
+    [summary] = json.loads(capsys.readouterr().out)
+    assert summary["model_error"] == "Ollama no responde" and summary["rejected_model_fields"] == []
+
+
+def test_the_model_completes_a_file_and_its_summary_has_no_model_error(monkeypatch, tmp_path):
+    path = tmp_path / "factura.pdf"
+    path.write_bytes(b"%PDF")
+    candidate = InvoiceCandidate("factura.pdf", "d", "", method="pdf_text", evidence="Factura FE-77 de prueba")
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+
+    class Model:
+        def complete_json(self, system, user):
+            return {"number": "FE-77"}
+    [summary] = workflow._summarize_file(path, TesseractOcr(tmp_path / "t.exe"), Model())
+    assert summary["number"] == "FE-77" and "model_error" not in summary
+
+
+def test_without_the_model_a_file_is_summarized_as_read(monkeypatch, tmp_path):
+    path = tmp_path / "factura.xml"
+    path.write_bytes(b"<xml/>")
+    candidate = InvoiceCandidate("factura.xml", "d", "FE-1", method="xml")
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+    [summary] = workflow._summarize_file(path, TesseractOcr(tmp_path / "t.exe"), None)
+    assert summary["number"] == "FE-1" and summary["rejected_model_fields"] == []

@@ -601,7 +601,9 @@
     async function closePanel() {
       const folders = {};
       for (const card of document.querySelectorAll(".card[data-id]")) { const select = card.querySelector("select"); if (select) folders[card.dataset.id] = select.value; }
-      try { await api("/api/close", { folders }); } catch (error) { /* the server may already be gone */ }
+      try { await api("/api/close", { folders }); }
+      // After the batch finished, the panel stops on its own; nothing is left to cancel.
+      catch (error) { if (state.phase !== "done") { showProblems([{ message: error.message }]); return; } }
       clearTimeout(state.timer);
       state.phase = "closed";
       applyPhase();

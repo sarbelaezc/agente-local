@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import unquote, urlparse
 
@@ -405,6 +405,7 @@ def test_gmail_source_with_another_sender_or_invalid_encoding_stops():
     "http://gmail.googleapis.com/gmail/v1/users/me/messages",
     "https://gmail.googleapis.com.evil.example/gmail/v1/users/me/messages",
     "https://gmail.googleapis.com/gmail/v1/users/otra@example.test/messages",
+    "https://gmail.googleapis.com/gmail/v1/users/me/../otra@example.test/messages",
     "https://graph.microsoft.com/v1.0/me/messages",
 ])
 def test_gmail_token_is_never_sent_outside_the_gmail_api(url):
@@ -836,3 +837,158 @@ def test_graph_search_answering_another_sender_stops():
     reader = GraphSourceReader(outlook, [SENDER])
     with pytest.raises(OutlookError, match="otro remitente"):
         reader.locate(SENDER, datetime(2026, 11, 13, 10, tzinfo=timezone.utc), app.QUEUE_WINDOW)
+
+
+# ---------------------------------------------------------------- every unexpected Gmail answer stops
+
+
+class ScriptedGmail:
+    """Answers each Gmail path with what the test scripted; a callable may raise."""
+
+    def __init__(self, **routes) -> None:
+        self.routes = {"messages": {"messages": []}, "profile": {"historyId": "10"}, **routes}
+
+    def get_json(self, url, params=None):
+        path = unquote(urlparse(url).path).removeprefix("/gmail/v1/users/me/")
+        answer = self.routes[path] if path in self.routes else self.routes["*"]
+        if callable(answer):
+            return answer(params or {})
+        return answer
+
+
+def gmail_meta(identifier="g1", sender=SENDER, subject="Compra Tienda", millis="1794000000000", **changes):
+    headers = [{"name": "From", "value": f"Avisos <{sender}>"}, {"name": "Subject", "value": subject}]
+    return {"id": identifier, "internalDate": millis, "labelIds": ["INBOX"], "payload": {"headers": headers}, **changes}
+
+
+def gmail_reader(**routes) -> GmailSourceReader:
+    return GmailSourceReader(ScriptedGmail(**routes), [SENDER])
+
+
+def walk_gmail(reader):
+    return reader.walk_folders(10, lambda candidate: None)
+
+
+LISTED = {"messages": {"messages": [{"id": "g1"}]}}
+
+
+@pytest.mark.parametrize("routes,error", [
+    ({"messages": {"messages": "x"}}, "lista de Gmail no reconocida"),
+    ({"messages": {"messages": [{"id": ""}]}}, "Falta identificador"),
+    ({"messages": {"messages": [], "nextPageToken": 5}}, "Enlace de pagina"),
+    ({**LISTED, "messages/g1": gmail_meta("otro")}, "otro mensaje"),
+    ({**LISTED, "messages/g1": gmail_meta(millis=None)}, "Fecha de recepcion"),
+    ({**LISTED, "messages/g1": gmail_meta(millis="ayer")}, "Fecha de recepcion"),
+    ({**LISTED, "messages/g1": gmail_meta(payload={"headers": "x"})}, "Encabezados"),
+    ({**LISTED, "messages/g1": gmail_meta(subject="")}, "Asunto ausente"),
+])
+def test_an_unexpected_gmail_listing_stops_the_walk(routes, error):
+    with pytest.raises(OutlookError, match=error):
+        walk_gmail(gmail_reader(**routes))
+
+
+def test_gmail_pages_are_followed_and_deleted_or_unrelated_messages_are_skipped():
+    def listing(params):
+        if params.get("pageToken"):
+            return {"messages": [{"id": "gone"}, {"id": "other"}]}
+        return {"messages": [{"id": "g1"}], "nextPageToken": "p2"}
+
+    def missing(params):
+        raise GmailError("Gmail respondio 404", status=404)
+    twice = {"headers": [{"name": "From", "value": "a"}, {"name": "From", "value": "b"}]}
+    reader = gmail_reader(**{
+        "messages": listing, "messages/g1": gmail_meta(), "messages/gone": missing,
+        "messages/other": gmail_meta("other", payload=twice),
+    })
+    [report] = walk_gmail(reader)
+    assert (report["rows"], report["authorized"]) == (2, 1)
+
+
+def test_a_gmail_metadata_failure_that_is_not_a_deletion_stops():
+    def failing(params):
+        raise GmailError("Gmail respondio 500", status=500)
+    with pytest.raises(GmailError, match="500"):
+        walk_gmail(gmail_reader(**{**LISTED, "messages/g1": failing}))
+
+
+def test_gmail_walk_limits_are_checked_before_reading():
+    reader = gmail_reader(messages={"messages": [{"id": "a"}, {"id": "b"}]})
+    for limit in (0, "5"):
+        with pytest.raises(ValueError, match="positivo"):
+            reader.walk_folders(limit, lambda candidate: None)
+    with pytest.raises(OutlookError, match="Limite total"):
+        reader.walk_folders(1, lambda candidate: None)
+    for limit, since in ((0, BOGOTA), (10, datetime(2026, 11, 1))):
+        with pytest.raises(ValueError):
+            reader.walk_changes({}, since, limit, lambda c: None, lambda k, v: None)
+    with pytest.raises(OutlookError, match="Limite total"):
+        reader.walk_changes({}, BOGOTA, 1, lambda c: None, lambda k, v: None)
+    with pytest.raises(ValueError, match="zona horaria"):
+        reader.locate(SENDER, datetime(2026, 11, 1), timedelta(hours=1))
+
+
+@pytest.mark.parametrize("history,error", [
+    ({"history": "x"}, "Historial de Gmail"),
+    ({"history": [{"messagesAdded": [{"message": {}}]}]}, "Falta identificador"),
+    ({"history": []}, "identificador de historial"),
+    ({"history": [], "historyId": "abc"}, "identificador de historial"),
+    ({"history": [], "nextPageToken": 3}, "Enlace de pagina"),
+])
+def test_an_unexpected_gmail_history_stops(history, error):
+    with pytest.raises(OutlookError, match=error):
+        gmail_reader(history=history).walk_changes(
+            {"history": "5"}, BOGOTA, 10, lambda c: None, lambda k, v: None,
+        )
+
+
+def test_gmail_history_pages_are_followed_and_a_failure_that_is_not_expiry_stops():
+    def pages(params):
+        if params.get("pageToken"):
+            return {"history": [{"messagesAdded": [{"message": {"id": "g2"}}]}], "historyId": "12"}
+        return {"history": [{"messagesAdded": [{"message": {"id": "g1"}}]}], "nextPageToken": "p2"}
+    saved = []
+    reader = gmail_reader(**{"history": pages, "messages/g1": gmail_meta("g1"), "messages/g2": gmail_meta("g2")})
+    [report] = reader.walk_changes({"history": "5"}, BOGOTA, 10, lambda c: None, lambda k, v: saved.append(v))
+    assert report["rows"] == 2 and saved == ["12"]
+
+    def failing(params):
+        raise GmailError("Gmail respondio 500", status=500)
+    with pytest.raises(GmailError, match="500"):
+        gmail_reader(history=failing).walk_changes({"history": "5"}, BOGOTA, 10, lambda c: None, lambda k, v: None)
+    with pytest.raises(GmailError, match="identificador de historial"):
+        gmail_reader(profile={"historyId": None}).walk_changes({}, BOGOTA, 10, lambda c: None, lambda k, v: None)
+
+
+def test_a_queued_notice_is_located_only_for_its_exact_sender():
+    other = gmail_meta("g2", sender="otro@example.test")
+    reader = GmailSourceReader(ScriptedGmail(**{
+        "messages": {"messages": [{"id": "g1"}, {"id": "g2"}]}, "messages/g1": gmail_meta("g1"), "messages/g2": other,
+    }), [SENDER, "otro@example.test"])
+    received = datetime.fromtimestamp(1794000000, timezone.utc)
+    assert [c.item_id for c in reader.locate(SENDER, received, timedelta(hours=1))] == ["g1"]
+
+
+@pytest.mark.parametrize("parts,error", [
+    ([{"filename": "Extracto.pdf", "body": {"size": "10", "attachmentId": "a1"}}], "tamano no verificable"),
+    ([{"filename": "Extracto.pdf", "body": {"size": 10, "attachmentId": "a1"}}], "no reconocido"),
+    ([{"filename": "Extracto.pdf", "body": {"size": 10, "attachmentId": "a2"}}], "no valido"),
+])
+def test_an_unverifiable_gmail_statement_attachment_stops(parts, error):
+    import re
+
+    message = {"id": "g1", "payload": {"headers": [{"name": "From", "value": SENDER}], "parts": ["x", *parts]}}
+    reader = gmail_reader(**{
+        **LISTED, "messages/g1": message,
+        "messages/g1/attachments/a1": {"data": None}, "messages/g1/attachments/a2": {"data": "a"},
+    })
+    with pytest.raises(OutlookError, match=error):
+        list(reader.statement_files(SENDER, BOGOTA, re.compile(r"Extracto\.pdf"), 100))
+    for sender, since in (("a(b)@example.test", BOGOTA), (SENDER, datetime(2026, 11, 1))):
+        with pytest.raises(ValueError):
+            list(reader.statement_files(sender, since, re.compile("x"), 100))
+
+
+def test_gmail_must_return_the_requested_source():
+    reader = gmail_reader(**{"messages/g1": {"id": "otro", "raw": "x"}})
+    with pytest.raises(OutlookError, match="origen del aviso"):
+        reader.read(Candidate("g1", SENDER, "Compra Tienda"))

@@ -98,7 +98,7 @@ class Preferences:
                 raw.get("approved_senders"), "remitentes", allow_empty=True,
             )
         ]
-        if any(not EMAIL.fullmatch(sender) for sender in senders):
+        if any(not EMAIL.fullmatch(sender) or "*" in sender for sender in senders):
             raise ValueError("Usa direcciones exactas de remitentes, sin comodines.")
         return cls(
             clean_text(raw.get("location")), timezone, currency,

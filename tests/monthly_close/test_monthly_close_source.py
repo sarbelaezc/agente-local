@@ -177,3 +177,54 @@ def test_missing_model_stops_before_opening_mail(pilot, monkeypatch):
     monkeypatch.setattr(app, "open_source", lambda *args: pytest.fail("No debe abrirse el correo."))
     with pytest.raises(app.LocalModelError, match="no esta instalado"):
         app.run_pilot(store, tmp_path, settings, False)
+
+
+def _replace_header(raw: str, name: str, value: str | None) -> str:
+    lines = []
+    for line in raw.split("\n"):
+        if line.startswith(name + ":"):
+            if value is None:
+                continue
+            line = f"{name}: {value}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("raw,error", [
+    ("", "ausente o demasiado grande"),
+    ("x" * 3_000_000, "ausente o demasiado grande"),
+    (_replace_header(source(), "Received", None), "Falta la fecha de recepcion"),
+    (_replace_header(source(), "Received", "from x by y; ayer"), "Fecha RFC no reconocida"),
+])
+def test_a_source_with_missing_or_invalid_headers_stops(raw, error):
+    with pytest.raises(OutlookError, match=error):
+        parse_source(raw, CANDIDATE, "outlook.live.com")
+
+
+def test_a_source_without_a_text_body_or_with_broken_text_stops():
+    message = EmailMessage()
+    for name, value in (
+        ("Received", "from a by b; Sun, 01 Mar 2026 02:15:00 +0000"), ("From", "avisos@example.test"),
+        ("Date", "Sat, 28 Feb 2026 21:14:00 -0500"), ("Message-ID", "<x@example.test>"), ("Subject", "Compra Tienda"),
+    ):
+        message[name] = value
+    only_attachment = message.as_string() + "\n"
+    message.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="x.pdf")
+    with pytest.raises(OutlookError, match="No hay cuerpo de texto"):
+        parse_source(message.as_string(), CANDIDATE, "outlook.live.com")
+    broken = only_attachment.replace("Subject: Compra Tienda", "Subject: Compra Tienda\nContent-Type: text/plain; charset=desconocido\n")
+    with pytest.raises(OutlookError, match="decodificar"):
+        parse_source(broken + "hola\n", CANDIDATE, "outlook.live.com")
+
+
+def test_a_source_with_mime_defects_stops():
+    raw = source().replace("boundary=", "boundary=X", 1)
+    with pytest.raises(OutlookError, match="defectuoso"):
+        parse_source(raw, CANDIDATE, "outlook.live.com")
+
+
+def test_a_text_body_whose_base64_is_broken_stops():
+    raw = source().replace("Content-Transfer-Encoding: 7bit", "Content-Transfer-Encoding: base64", 1)
+    raw = raw.replace("Compraste en Tienda $ 1.234,56.", "Q29tcHJhc3Rl=IGVu", 1)
+    with pytest.raises(OutlookError, match="Cuerpo MIME defectuoso"):
+        parse_source(raw, CANDIDATE, "outlook.live.com")

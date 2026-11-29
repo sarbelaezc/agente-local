@@ -465,3 +465,48 @@ def test_a_top_up_in_another_wording_is_queued_when_the_model_returns_nothing(pr
 
     with pytest.raises(EvidenceError):
         extract(purchase_mail(TOP_UP.replace("desde cta *1234", "con otra redaccion")), preferences, Empty())
+
+
+def test_a_top_up_is_charged_to_the_savings_account_when_it_is_configured(preferences):
+    from dataclasses import replace
+
+    with_savings = replace(preferences, accounts=[*preferences.accounts, "Cuenta de ahorros"])
+    [event] = extract(purchase_mail(TOP_UP), with_savings, None)
+    assert event["account"] == "Cuenta de ahorros"
+
+
+def test_an_unreadable_purchase_amount_leaves_the_merchant_to_the_model(preferences):
+    from monthly_close import extraction
+
+    assert extraction._card_purchase(PURCHASE, "COP 1,2,3") is None
+
+
+class Answer:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def complete_json(self, system, user):
+        return self.answer
+
+
+@pytest.mark.parametrize("answer,error", [
+    ({"events": "x"}, "lista valida"),
+    ({"events": [{}] * 31}, "lista valida"),
+    ({"events": ["x"]}, "Movimiento de Ollama invalido"),
+])
+def test_a_model_answer_that_is_not_a_list_of_movements_stops(preferences, answer, error):
+    with pytest.raises(ValueError, match=error):
+        extract(purchase_mail("Compraste en Tienda $ 1.234,56."), preferences, Answer(answer))
+
+
+@pytest.mark.parametrize("date_text,day", [("01/03/2026", "2026-03-01"), ("2026-03-02", "2026-03-02")])
+def test_a_literal_purchase_date_is_used_in_either_format(preferences, date_text, day):
+    body = f"Compraste en Tienda $ 1.234,56 el {date_text}."
+    [event] = extract(purchase_mail(body), preferences, FakeExtractionModel(date_text=date_text))
+    assert event["day"] == day
+
+
+@pytest.mark.parametrize("date_text,error", [(None, "Fecha extraida invalida"), ("02/03/2026", "sin evidencia")])
+def test_a_purchase_date_that_is_not_literal_text_stops(preferences, date_text, error):
+    with pytest.raises(ValueError, match=error):
+        extract(purchase_mail("Compraste en Tienda $ 1.234,56."), preferences, FakeExtractionModel(date_text=date_text))

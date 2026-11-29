@@ -10,14 +10,14 @@ import calendar
 import io
 import re
 import unicodedata
-import zlib
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 from pypdf import PdfReader
-from pypdf.errors import PyPdfError
+
+from shared.pdf_errors import PDF_READ_ERRORS
 
 from .statements import MAX_PDF_BYTES
 
@@ -37,9 +37,6 @@ START_MONTHS = {
 MONTH_NAMES = {number: name for name, number in MONTHS.items() if name != "sptiembre"}
 SAVINGS_TRANSFER = "TRASLADO A FONDO DE INVERSION"
 AMOUNT = re.compile(r"(-?)\s*\$\s*(-?)\s*(\d[\d.]*,\d{2})")
-# What pypdf raises on a damaged file besides its own errors.
-PDF_READ_ERRORS = (PyPdfError, ValueError, KeyError, IndexError, TypeError, zlib.error)
-
 
 class ReportError(ValueError):
     """A report that cannot be read exactly; it is reported, never guessed."""

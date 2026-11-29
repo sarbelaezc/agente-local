@@ -26,6 +26,8 @@ HEARTBEAT_SECONDS = 90
 FIRST_VISIT_SECONDS = 600
 REVIEW_LIMIT_SECONDS = 4 * 3600
 DONE_GRACE_SECONDS = 300
+# How often the server checks whether to stop; a stop waits up to this long.
+SERVE_POLL_SECONDS = 0.5
 # A PDF opens in the browser's own viewer, which a sandbox or script ban would break.
 PDF_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -50,14 +52,16 @@ class ReviewPanel:
         self._csrf = secrets.token_urlsafe(32)
         self._decided = threading.Event()
         self._closed = threading.Event()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.phase = "review"
         self.approved = False
         self.result: dict = {}
         self._last_seen: float | None = None
         handler = self._handler()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, kwargs={"poll_interval": SERVE_POLL_SECONDS}, daemon=True,
+        )
         self._network = lan.serve(handler) if lan else None
 
     @property
@@ -114,10 +118,30 @@ class ReviewPanel:
 
     def _decide(self, approved: bool, message: str = "") -> None:
         with self._lock:
+            if self._decided.is_set():
+                return
             self.approved = approved
-            if not approved:
+            if approved:
+                self.phase = "executing"
+            else:
                 self.phase, self.result = "closed", {"message": message}
-        self._decided.set()
+            self._decided.set()
+
+    def _close(self, raw: dict) -> tuple[int, dict]:
+        """Cancel a review that was not approved yet; an approved batch keeps running."""
+        closing = self._actions.get("/api/close")
+        with self._lock:
+            if self.phase == "executing":
+                return 409, {"error": "El lote ya fue aprobado; cerrar el panel no cancela la ejecución."}
+            if self.phase == "review":
+                if closing is not None:
+                    try:
+                        closing(raw)
+                    except ValueError as error:
+                        return 400, {"error": str(error)}
+                self._decide(False, "Cerraste el panel sin aprobar; no se ejecutó nada.")
+            self._closed.set()
+        return 200, {"ok": True}
 
     # -------------------------------------------------------------- HTTP
 
@@ -169,32 +193,22 @@ class ReviewPanel:
                 if action is None:
                     self.json_response(404, {"error": "Ruta inexistente."})
                     return
+                # Decide under the lock, answer after it: a slow device must not hold the panel.
                 with panel._lock:
                     if panel.phase != "review":
-                        self.json_response(409, {"error": "La revisión ya terminó."})
-                        return
-                try:
-                    result = action(raw) or {}
-                except ValueError as error:
-                    self.json_response(400, {"error": str(error), **getattr(error, "payload", {})})
-                    return
-                if result.pop("finish", False):
-                    panel._decide(True)
-                self.json_response(200, {"ok": True, **result})
+                        status, body = 409, {"error": "La revisión ya terminó."}
+                    else:
+                        try:
+                            result = action(raw) or {}
+                        except ValueError as error:
+                            status, body = 400, {"error": str(error), **getattr(error, "payload", {})}
+                        else:
+                            if result.pop("finish", False):
+                                panel._decide(True)
+                            status, body = 200, {"ok": True, **result}
+                self.json_response(status, body)
 
             def close(self, raw: dict) -> None:
-                closing = panel._actions.get("/api/close")
-                with panel._lock:
-                    phase = panel.phase
-                if phase == "review":
-                    if closing is not None:
-                        try:
-                            closing(raw)
-                        except ValueError as error:
-                            self.json_response(400, {"error": str(error)})
-                            return
-                    panel._decide(False, "Cerraste el panel sin aprobar; no se ejecutó nada.")
-                panel._closed.set()
-                self.json_response(200, {"ok": True})
+                self.json_response(*panel._close(raw))
 
         return Handler

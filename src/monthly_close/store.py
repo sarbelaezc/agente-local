@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -959,8 +960,8 @@ class Store:
     def merge_category(self, source: str, target: str) -> dict[str, int]:
         """Fold one spending category into another, in one audited transaction.
 
-        Movements and merchant rules of the source move to the target, and the source
-        leaves the configured categories. Decisions and amounts do not change.
+        Movements, rules and saved suggestions of the source move to the target, and
+        the source leaves the configured categories. Decisions and amounts do not change.
         """
         preferences = self.preferences()
         if source == target or source not in preferences.categories or target not in preferences.categories:
@@ -974,6 +975,7 @@ class Store:
                 self._audit(db, "category-merge-local-user", event_id, f"{source} -> {target}")
             rules = db.execute("UPDATE merchant_rules SET category=? WHERE category=?", (target, source)).rowcount
             rules += db.execute("UPDATE group_rules SET category=? WHERE category=?", (target, source)).rowcount
+            db.execute("UPDATE category_suggestions SET category=? WHERE category=?", (target, source))
             db.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps(settings, ensure_ascii=False),))
             self._audit(db, "category-merge-local-user", source, f"-> {target}: {len(moved)} movimientos, {rules} reglas")
         return {"movements": len(moved), "rules": rules}
@@ -993,19 +995,22 @@ class Store:
             return self._sync_payroll_income(db)
 
     @staticmethod
-    def _ordinary_instalment(db: sqlite3.Connection, suffix: str, period_end: str, paid: int) -> int:
+    def _ordinary_instalment(
+        db: sqlite3.Connection, owner: str, suffix: str, period_end: str, paid: int,
+    ) -> int:
         """The instalment due for a payment: the previous statement's "cuota a pagar".
 
         Without a previous statement it falls back to this statement's own due amount,
         and without any it is the payment itself.
         """
         row = db.execute(
-            """SELECT due_minor FROM statement_checks WHERE product='CREDITO' AND suffix=?
+            """SELECT due_minor FROM statement_checks WHERE owner=? AND product='CREDITO' AND suffix=?
             AND due_minor IS NOT NULL AND period_end < ? ORDER BY period_end DESC LIMIT 1""",
-            (suffix, period_end),
+            (owner, suffix, period_end),
         ).fetchone() or db.execute(
-            """SELECT due_minor FROM statement_checks WHERE product='CREDITO' AND suffix=?
-            AND due_minor IS NOT NULL AND period_end = ?""", (suffix, period_end),
+            """SELECT due_minor FROM statement_checks WHERE owner=? AND product='CREDITO' AND suffix=?
+            AND due_minor IS NOT NULL AND period_end = ?""",
+            (owner, suffix, period_end),
         ).fetchone()
         return row["due_minor"] if row else paid
 
@@ -1019,6 +1024,7 @@ class Store:
         show the last payment of each period. Payments enter pending; account movements
         with the same amount within three days get a note, so a person can mark the
         duplicate as «No cuenta». Repeating the import changes nothing.
+        A historical id is kept only for the same owner, product, date and total.
 
         The register is the source of its payments from since on: a payment no longer in
         it (its date or total was corrected, or the row was removed) is removed from the
@@ -1029,9 +1035,26 @@ class Store:
         owner = owner_id(owner)
         with self.connect() as db:
             inserted = []
+            current: set[str] = set()
             for event in events:
                 if event["decision"] is not None or not event["id"].startswith("ledger:"):
                     raise ValueError("Un pago del registro solo entra pendiente.")
+                legacy = db.execute(
+                    """SELECT id FROM transactions WHERE id=? AND owner=? AND message_id LIKE ?
+                    AND day=? AND amount_minor=?""",
+                    (event.get("legacy_id"), owner, f"ledger:{product}:{suffix}:%",
+                     event["day"], event["amount_minor"]),
+                ).fetchone()
+                if legacy is not None:
+                    if legacy["id"] != event["id"] and db.execute(
+                        "SELECT 1 FROM transactions WHERE id=?", (event["id"],),
+                    ).fetchone():
+                        raise ValueError(
+                            "Hay dos identificadores guardados para un mismo pago del registro; "
+                            "revisa ese credito antes de importar. No se guarda ningun cambio del credito."
+                        )
+                    event = {**event, "id": legacy["id"]}
+                current.add(event["id"])
                 if db.execute(
                     """INSERT OR IGNORE INTO transactions (id,message_id,day,merchant,account,
                     amount_minor,currency,category,kind,decision,reason,group_key,note,owner)
@@ -1048,7 +1071,7 @@ class Store:
                 ).rowcount:
                     self._audit(db, "ledger-update", event["id"], event["note"])
             corrected = self._replace_corrected_payments(
-                db, owner, product, suffix, {event["id"] for event in events}, since,
+                db, owner, product, suffix, current, since,
             )
             replaced = 0
             for loan in db.execute(
@@ -1177,7 +1200,7 @@ class Store:
                 period_end = loan["message_id"].split(":")[3]
                 ordinary = min(
                     loan["amount_minor"],
-                    self._ordinary_instalment(db, suffix, period_end, loan["amount_minor"]),
+                    self._ordinary_instalment(db, credit["owner"], suffix, period_end, loan["amount_minor"]),
                 )
                 parts = {
                     "payroll:" + loan["id"]: (ordinary, "income", (
@@ -1738,7 +1761,7 @@ class Store:
     @staticmethod
     def _reconcile_month(
         db: sqlite3.Connection, month: str, periods: dict[tuple[str, str, str], list[tuple[date, date, int]]],
-        names: dict[tuple[str, str, str], str] | None = None, unanswered: set[tuple[str, str, str]] = frozenset(),
+        names: dict[tuple[str, str, str], str] | None = None, unanswered: Set[tuple[str, str, str]] = frozenset(),
     ) -> tuple[str | None, int, str]:
         """Why the month is not reconciled (None when it is), how many statements back it and whose."""
         first = date.fromisoformat(month + "-01")
