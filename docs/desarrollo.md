@@ -164,4 +164,7 @@ comportamiento: lo que hace una funcionalidad, sus comandos, su configuración, 
 restricciones de seguridad o su estado. Ese cambio actualiza en el mismo commit su
 guía en `docs/` y, si cambia su alcance, comandos, configuración o estado, su
 sección del [README](../README.md). Las refactorizaciones, las pruebas y los
-cambios internos que no alteran el comportamiento no tocan la documentación.
+cambios internos que no alteran el comportamiento no tocan la documentación,
+salvo que modifiquen la estructura del código: al agregar, quitar, renombrar o
+mover directorios, paquetes o módulos de código o pruebas, actualiza en el mismo
+cambio el árbol y las listas de módulos de esta guía.
