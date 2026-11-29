@@ -13,8 +13,9 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 from xml.etree.ElementTree import ParseError
+
+from shared.pdf_errors import PDF_READ_ERRORS
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_ZIP_BYTES = 30 * 1024 * 1024
@@ -169,7 +170,9 @@ def _pdf_text(data: bytes) -> str:
             if size > MAX_PDF_TEXT:
                 raise DocumentError("PDF text exceeds the pilot limit")
             pieces.append(text)
-    except PdfReadError as exc:
+    except DocumentError:
+        raise
+    except PDF_READ_ERRORS as exc:
         raise DocumentError("Unreadable PDF requires manual review") from exc
     return "\n".join(pieces)
 

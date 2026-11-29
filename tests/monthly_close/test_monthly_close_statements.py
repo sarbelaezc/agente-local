@@ -1233,3 +1233,12 @@ def test_money_entering_savings_never_matches_money_leaving_it():
     assert dict((c.movement.description, row) for c, row in matched)["CONSIGNACION"] == "received" and missing == []
     matched, missing = st.match_existing(candidates, [spent, unsure])
     assert [c.movement.description for c in missing] == ["CONSIGNACION"]
+
+
+def test_a_statement_that_breaks_the_reader_stops_with_a_statement_error(monkeypatch):
+    def broken(stream):
+        raise KeyError("/Root")
+
+    monkeypatch.setattr(st, "PdfReader", broken)
+    with pytest.raises(st.StatementError, match="ilegible"):
+        st.decrypt_text(b"%PDF-1.4", "clave")

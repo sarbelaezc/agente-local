@@ -27,6 +27,7 @@ src/
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA)
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes
+    pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
                      CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
                      en la red, sesión de un dispositivo emparejado

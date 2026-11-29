@@ -226,3 +226,14 @@ def test_a_dian_container_alone_is_reported():
         documents.parse_document(_container_zip(("ad123.xml", CONTAINER_ONLY)), "ad123.zip", None, [])
     with pytest.raises(documents.ContainerWithoutInvoice):
         documents.parse_document(CONTAINER_ONLY, "ad123.xml")
+
+
+def test_a_pdf_that_breaks_the_reader_needs_manual_review(monkeypatch):
+    from mail_invoices import documents
+
+    def broken(stream):
+        raise KeyError("/Root")
+
+    monkeypatch.setattr(documents, "PdfReader", broken)
+    with pytest.raises(DocumentError, match="Unreadable PDF"):
+        parse_document(b"%PDF-1.4 roto", "factura.pdf")

@@ -82,3 +82,33 @@ def test_real_tesseract_reads_a_scanned_invoice():
     assert candidate.number == "OCR-2024-77"
     assert candidate.issued == date(2024, 3, 15)
     assert candidate.amount == Decimal("250000")
+
+
+def test_a_page_that_cannot_be_rendered_needs_manual_review(monkeypatch):
+    import pypdfium2 as pdfium
+
+    from mail_invoices import ocr
+
+    class Page:
+        def get_size(self):
+            return 100, 100
+
+        def render(self, **options):
+            raise pdfium.PdfiumError("dañada")
+
+        def close(self):
+            pass
+
+    class Document:
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, index):
+            return Page()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ocr.pdfium, "PdfDocument", lambda data: Document())
+    with pytest.raises(DocumentError, match="cannot be rendered"):
+        ocr.render_pdf_pages(b"%PDF")

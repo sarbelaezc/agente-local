@@ -17,7 +17,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
+
+from shared.pdf_errors import PDF_READ_ERRORS
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
 # Protección names its attachments "<id>_PensionVoluntaria_202610.pdf".
@@ -127,7 +128,9 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
             raise StatementError("La contraseña configurada no abre el extracto.")
         mode = "layout" if layout else "plain"
         return "\n".join(page.extract_text(extraction_mode=mode) or "" for page in reader.pages)
-    except PdfReadError as exc:
+    except StatementError:
+        raise
+    except PDF_READ_ERRORS as exc:
         raise StatementError("PDF de extracto ilegible.") from exc
 
 
