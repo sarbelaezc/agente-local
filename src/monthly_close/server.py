@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+import sqlite3
 from datetime import datetime
 from http.server import HTTPServer, ThreadingHTTPServer
 from importlib.resources import files
@@ -12,6 +13,8 @@ from monthly_close.rule_suggestions import CategoryModel, suggest_pending_catego
 from monthly_close.store import Store
 
 # Changes that can complete or reopen a month, so its reconciliation is checked again.
+# A change and the reconciliation after it are separate transactions: the page reloads to show what was kept.
+DATABASE_BUSY = "La base de datos local no respondió (otra ejecución puede estar usándola). Recarga el panel y vuelve a intentarlo."
 RECONCILE_AFTER = {"/api/decision", "/api/decision-group", "/api/failure/dismiss", "/api/card-series"}
 
 
@@ -56,7 +59,12 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     "text/html; charset=utf-8",
                 )
             elif path == "/api/state":
-                self.json_response(200, {**store.state(), "csrf": token})
+                try:
+                    state = store.state()
+                except sqlite3.Error:
+                    self.json_response(503, {"error": DATABASE_BUSY})
+                    return
+                self.json_response(200, {**state, "csrf": token})
             else:
                 self.json_response(404, {"error": "Ruta inexistente."})
 
@@ -127,6 +135,9 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     )
             except (ValueError, TypeError, ZoneInfoNotFoundError, LocalModelError) as exc:
                 self.json_response(400, {"error": str(exc)})
+                return
+            except sqlite3.Error:
+                self.json_response(503, {"error": DATABASE_BUSY})
                 return
             self.json_response(200, {"ok": True})
 
