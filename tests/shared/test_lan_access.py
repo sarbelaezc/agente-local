@@ -8,11 +8,13 @@ import threading
 import httpx
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.x509.verification import PolicyBuilder, Store as TrustStore, VerificationError
 
 from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
+from shared import lan_access
 from shared.lan_access import (
     MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
     ensure_authority, issue_server_certificate, require_private,
@@ -44,6 +46,28 @@ def test_the_home_authority_vouches_only_for_private_addresses(tmp_path):
     cert_path, _ = issue_server_certificate(tmp_path, "8.8.8.8")
     with pytest.raises(VerificationError, match="constraint"):
         _verify(authority, x509.load_pem_x509_certificate(cert_path.read_bytes()), "8.8.8.8")
+
+
+@pytest.mark.parametrize("kind", ["private", "public"])
+def test_an_unsupported_issuer_key_stops_before_writing_a_certificate(tmp_path, monkeypatch, kind):
+    authority = ensure_authority(tmp_path)
+    key = x25519.X25519PrivateKey.generate()
+    if kind == "private":
+        (tmp_path / "ca.key").write_bytes(key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ))
+    else:
+        class UnsupportedAuthority:
+            subject = authority.subject
+
+            def public_key(self):
+                return key.public_key()
+
+        monkeypatch.setattr(lan_access, "ensure_authority", lambda folder: UnsupportedAuthority())
+    with pytest.raises(LanError, match="autoridad"):
+        issue_server_certificate(tmp_path, "192.168.1.20")
+    assert not (tmp_path / "servidor.crt").exists()
+    assert not (tmp_path / "servidor.key").exists()
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "100.64.0.1", "169.254.1.1", "127.0.0.1"])
