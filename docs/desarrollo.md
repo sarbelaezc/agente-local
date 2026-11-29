@@ -134,6 +134,10 @@ va en `src/shared/`.
   `pyproject.toml`). Para depurar una prueba en un solo proceso, añade `-n 0`.
   Por eso ninguna prueba puede usar un puerto fijo ni una carpeta compartida:
   usan el puerto 0 y la carpeta temporal de cada prueba.
+- La cobertura con `--cov=src --cov-branch` está cerca del 100 %. `pyproject.toml`
+  excluye solo los bloques `if __name__ == "__main__":` y los `raise
+  AssertionError` que el verificador de tipos necesita pero ninguna entrada alcanza.
+  Un cambio nuevo llega con pruebas de cada rechazo y cada rama que añade.
 - `tests/conftest.py` hace que los paneles comprueben cada 0,05 s si deben
   detenerse (0,5 s fuera de las pruebas), para que detener uno no sume medio segundo.
 

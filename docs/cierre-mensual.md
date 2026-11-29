@@ -79,7 +79,8 @@ Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 Con la [configuración](configuracion.md#4-cierre-mensual-runtimejson-y-paso-0)
 completa (paso 0, `runtime.json`, sesión y recorrido validado):
 
-1. Aprueba en el panel las direcciones exactas de los avisos de tu banco.
+1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
+   dirección con comodín (`*`) se rechaza.
 2. Importa: `.\scripts\agente-local.ps1 import`. La primera vez lee desde el 1 de
    enero del año en curso; después, solo lo nuevo.
 3. En la pestaña **Decisión**, decide los pendientes.
@@ -532,7 +533,8 @@ Fiducuenta, crédito de consumo e hipotecario):
   Cualquier otro texto, aunque se parezca (por ejemplo «PAGO AUTOM TC…»), sigue
   pendiente. Nunca cambia una decisión tomada y se puede corregir en el historial.
 - Se guarda el saldo de cada inversión de Fiducuenta y el saldo de capital de cada
-  crédito.
+  crédito. Un extracto de Fiducuenta sin la fila de su nuevo saldo se detiene; nunca
+  toma el saldo de una línea de movimiento.
 - Las cuotas de crédito cuentan como gasto si se deciden Personal o Familiar.
 - Las recargas de tarjetas prepagadas (por ejemplo, «RECARGA DE TARJETA CIVICA»,
   el pase del metro de Medellín) entran como compra, no como pago de tarjeta.
