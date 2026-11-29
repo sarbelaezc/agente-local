@@ -194,3 +194,18 @@ def test_historical_link_cannot_ignore_approved_company(store):
     with pytest.raises(WorkbookError, match="company"):
         store.record([invoice(legacy_row=3)])
     assert store.path.read_bytes() == before
+
+
+def test_a_text_amount_in_a_matching_row_stops_with_a_workbook_error(store):
+    workbook = load_workbook(store.path)
+    workbook["Hoja1"].append([None, "Example", "Example SAS", datetime(2024, 1, 2), "Pendiente"])
+    workbook.save(store.path)
+    before = store.path.read_bytes()
+    for read in (
+        lambda: store.legacy_matches(invoice()),
+        lambda: store.registration_status("TEST-001", "Example SAS", date(2024, 1, 2), Decimal("1234.56"), "COP"),
+        lambda: store.record([invoice()]),
+    ):
+        with pytest.raises(WorkbookError, match="non-numeric amount"):
+            read()
+    assert store.path.read_bytes() == before

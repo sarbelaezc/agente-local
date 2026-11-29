@@ -66,13 +66,18 @@ def _cell_date(value: object) -> date | None:
 
 
 def _matches_row(sheet: Worksheet, row: int, invoice: ReviewedInvoice) -> bool:
+    if (
+        _normalized(sheet.cell(row, 3).value) != _normalized(invoice.legal_name)
+        or _cell_date(sheet.cell(row, 4).value) != invoice.issued
+    ):
+        return False
     amount = sheet.cell(row, 5).value
-    return (
-        _normalized(sheet.cell(row, 3).value) == _normalized(invoice.legal_name)
-        and _cell_date(sheet.cell(row, 4).value) == invoice.issued
-        and amount is not None
-        and Decimal(str(amount)) == invoice.amount
-    )
+    if amount is None:
+        return False
+    if isinstance(amount, bool) or not isinstance(amount, (int, float, Decimal)):
+        # Same supplier and date with an unreadable amount: a person must decide, not the agent.
+        raise WorkbookError(f"Row {row} of the workbook has a non-numeric amount; fix it before continuing")
+    return Decimal(str(amount)) == invoice.amount
 
 
 def _previous_amount_format(sheet: Worksheet, row: int) -> str:
