@@ -74,6 +74,7 @@ src/
   shared/             helpers every feature uses: storage.py (local data folder),
                       local_model.py (Ollama client), run_log.py (per-run logs),
                       local_panel.py (security checks every local web panel inherits),
+                      pdf_errors.py (what pypdf raises on a damaged PDF),
                       lan_access.py (opt-in HTTPS access for paired devices of the home network)
   mail_invoices/      Hotmail invoices
   monthly_close/      monthly close through Microsoft Graph (Outlook) and the Gmail API

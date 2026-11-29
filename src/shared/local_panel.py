@@ -16,7 +16,7 @@ import json
 import secrets
 from contextvars import ContextVar
 from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from urllib.parse import urlsplit
 
@@ -54,19 +54,29 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         return getattr(self.server, "lan_access", None)
 
     def valid_host(self) -> bool:
-        return self.headers.get("Host") == f"{self.server.server_address[0]}:{self.server.server_port}"
+        server = self.server
+        if not isinstance(server, HTTPServer):
+            return False
+        address = server.server_address
+        return isinstance(address, tuple) and self.headers.get("Host") == f"{address[0]}:{server.server_port}"
 
     def valid_origin(self) -> bool:
         scheme = "https" if self.lan else "http"
-        return self.headers.get("Origin") == f"{scheme}://{self.server.server_address[0]}:{self.server.server_port}"
+        server = self.server
+        if not isinstance(server, HTTPServer):
+            return False
+        address = server.server_address
+        return isinstance(address, tuple) and self.headers.get("Origin") == f"{scheme}://{address[0]}:{server.server_port}"
 
     def paired_device(self) -> str | None:
         """The device whose unexpired session cookie this request carries."""
+        lan = self.lan
+        assert lan is not None
         try:
-            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(self.lan.cookie)
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get(lan.cookie)
         except CookieError:
             return None
-        return self.lan.devices.device_for(morsel.value if morsel else "")
+        return lan.devices.device_for(morsel.value if morsel else "")
 
     def respond(
         self, status: int, payload: bytes, content_type: str,
@@ -152,7 +162,10 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= self.max_body:
             raise ValueError("Tamaño de solicitud inválido.")
-        raw = json.loads(self.rfile.read(length))
+        try:
+            raw = json.loads(self.rfile.read(length))
+        except RecursionError as error:
+            raise ValueError("Solicitud JSON demasiado anidada.") from error
         if not isinstance(raw, dict):
             raise ValueError("Solicitud JSON inválida.")
         return raw
@@ -160,30 +173,34 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
     # -------------------------------------------------------------- pairing (network server)
 
     def pairing_get(self) -> None:
+        lan = self.lan
+        assert lan is not None
         if self.route == "/emparejar":
             self.respond(200, files("shared").joinpath("pairing.html").read_bytes(), "text/html; charset=utf-8")
         elif self.route == AUTHORITY_PATH:
             self.respond(
-                200, self.lan.authority_pem, "application/x-x509-ca-cert",
+                200, lan.authority_pem, "application/x-x509-ca-cert",
                 extra={"Content-Disposition": "attachment; filename=red-de-casa.crt"},
             )
         else:
-            self.json_response(200, {"panel": self.lan.panel, "fingerprint": fingerprint(self.lan.authority)})
+            self.json_response(200, {"panel": lan.panel, "fingerprint": fingerprint(lan.authority)})
 
     def pairing_post(self) -> None:
         """Ask for a code shown in this computer's terminal, or trade it for a session."""
+        lan = self.lan
+        assert lan is not None
         client = self.client_address[0]
         try:
             raw = self.read_json()
             if self.route == "/api/pairing/request":
-                self.lan.pairing.request(clean_device_name(raw.get("name")), client, self.lan.panel)
+                lan.pairing.request(clean_device_name(raw.get("name")), client, lan.panel)
                 self.json_response(200, {"ok": True})
                 return
-            token = self.lan.devices.pair(self.lan.pairing.confirm(raw.get("code"), client))
+            token = lan.devices.pair(lan.pairing.confirm(raw.get("code"), client))
         except (LanError, ValueError) as error:
             self.json_response(400, {"error": str(error)})
             return
         self.respond(
             200, json.dumps({"ok": True}).encode(), "application/json; charset=utf-8",
-            extra={"Set-Cookie": self.lan.session_cookie(token)},
+            extra={"Set-Cookie": lan.session_cookie(token)},
         )

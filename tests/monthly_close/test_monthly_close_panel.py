@@ -75,3 +75,54 @@ def test_decision_api_requires_decimal_text_rate_and_saves_estimate(panel, prefe
     assert row["currency"] == "USD"
     assert row["exchange_rate"] == "4200.5"
     assert row["cop_amount_minor"] == 518576928
+
+
+# ---------------------------------------------------------------- every request the dashboard sends
+
+
+@pytest.fixture
+def configured(tmp_path, start_panel, preferences):
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    url = start_panel(store, Categories())
+    with httpx.Client(base_url=url, trust_env=False) as client:
+        headers = {"Origin": url, "X-CSRF-Token": client.get("/api/state").json()["csrf"]}
+        yield store, lambda path, body: client.post(path, headers=headers, json=body), client
+
+
+class Categories:
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": [{"merchant": merchants[0], "category": categories[0]}] if merchants else []}
+
+
+@pytest.mark.parametrize("path,body,error", [
+    ("/api/decision", {"id": 5, "decision": "personal"}, "Decision invalida"),
+    ("/api/decision-group", {"owner": "santiago", "group": "g", "decision": "personal", "scope": "todo"}, "Alcance"),
+    ("/api/between-owners", {"owner": "santiago", "group": "g", "value": "si"}, "entre titulares"),
+    ("/api/rules/delete", {"id": "1"}, "Regla invalida"),
+    ("/api/coverage", {"month": "2026-10", "status": "partial"}, "revision manual"),
+])
+def test_malformed_dashboard_requests_change_nothing(configured, path, body, error):
+    store, post, _ = configured
+    answer = post(path, body)
+    assert answer.status_code == 400 and error in answer.json()["error"]
+    assert store.state()["coverage"] == []
+
+
+def test_a_month_can_be_confirmed_as_reviewed_and_a_destination_rule_forgotten(configured):
+    store, post, _ = configured
+    assert post("/api/coverage", {"month": "2026-10", "status": "reviewed", "note": "Revisado a mano"}).json() == {"ok": True}
+    assert [(row["month"], row["status"]) for row in store.state()["coverage"]] == [("2026-10", "reviewed")]
+    answer = post("/api/group-rules/delete", {"owner": "santiago", "group": "tr:1234"})
+    assert answer.status_code == 400  # no rule for that destination
+    assert post("/api/nada", {}).status_code == 404
+
+
+def test_category_suggestions_are_saved_and_returned(configured):
+    from builders import movement
+
+    store, post, client = configured
+    store.import_message("m1", [movement("a", "FLYPASS PEAJE")])
+    answer = post("/api/category-suggestions", {}).json()
+    assert list(answer["by_id"]) == ["a"]
+    assert client.get("/api/otra").status_code == 404

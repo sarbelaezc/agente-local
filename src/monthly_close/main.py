@@ -739,8 +739,9 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
         with store.connect() as db:
             periods = [
                 (row["period_end"], row[column]) for row in db.execute(
-                    f"""SELECT period_end, {column} FROM statement_checks WHERE product=?
-                    AND suffix=? AND {column} IS NOT NULL ORDER BY period_end""", (config.product, config.suffix),
+                    f"""SELECT period_end, {column} FROM statement_checks WHERE owner=? AND product=?
+                    AND suffix=? AND {column} IS NOT NULL ORDER BY period_end""",
+                    (config.owner, config.product, config.suffix),
                 )
             ]
         if len(periods) < 2:

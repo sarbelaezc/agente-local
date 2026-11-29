@@ -91,7 +91,7 @@ class GraphSourceReader:
     def _folder_url(folder_id: str, tail: str) -> str:
         return f"{GRAPH_ROOT}/me/mailFolders/{quote(folder_id, safe='')}/{tail}"
 
-    def _pages(self, url: str, params: dict | None) -> Iterator[dict]:
+    def _pages(self, url: str | None, params: dict | None) -> Iterator[dict]:
         while url:
             data = self.client.get_json(url, params)
             values = data.get("value")
@@ -201,16 +201,18 @@ class GraphSourceReader:
         Reading everything before the slow extraction starts means mail arriving later
         cannot shift pages mid-scan; the next run picks it up.
         """
-        for _ in range(SNAPSHOT_ATTEMPTS):
+        for attempt in range(SNAPSHOT_ATTEMPTS):
             before = self._total(folder)
             rows = list(self._messages(folder))
             after = self._total(folder)
             if len(rows) == before == after:
                 return rows
-        raise OutlookError(
-            f"Cobertura no demostrada en {folder.label}: Graph listo {len(rows)} mensajes "
-            f"y la carpeta anuncia {before} antes y {after} despues. Repite el recorrido."
-        )
+            if attempt == SNAPSHOT_ATTEMPTS - 1:
+                raise OutlookError(
+                    f"Cobertura no demostrada en {folder.label}: Graph listo {len(rows)} mensajes "
+                    f"y la carpeta anuncia {before} antes y {after} despues. Repite el recorrido."
+                )
+        raise OutlookError("La cantidad de intentos de captura de Graph debe ser positiva.")
 
     def walk_folders(
         self, limit: int, visit: Callable[[Candidate], bool | None],

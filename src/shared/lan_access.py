@@ -34,6 +34,9 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.types import (
+    CertificateIssuerPrivateKeyTypes, CertificateIssuerPublicKeyTypes,
+)
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from shared.storage import data_root
@@ -49,6 +52,10 @@ CODE_SECONDS = 5 * 60
 MAX_FAILURES = 5
 SOCKET_TIMEOUT = 30
 CA_NAME = "agente-local red de casa"
+
+
+# How often the network server checks whether to stop; a stop waits up to this long.
+SERVE_POLL_SECONDS = 0.5
 
 
 class LanError(ValueError):
@@ -139,6 +146,9 @@ def issue_server_certificate(folder: Path, address: str) -> tuple[Path, Path]:
     """A fresh 30-day certificate for this address, signed by the local authority."""
     authority = ensure_authority(folder)
     ca_key = serialization.load_pem_private_key((folder / "ca.key").read_bytes(), password=None)
+    public_key = authority.public_key()
+    if not isinstance(ca_key, CertificateIssuerPrivateKeyTypes) or not isinstance(public_key, CertificateIssuerPublicKeyTypes):
+        raise LanError("La clave de la autoridad local no permite emitir certificados.")
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(timezone.utc)
     cert = (
@@ -151,7 +161,7 @@ def issue_server_certificate(folder: Path, address: str) -> tuple[Path, Path]:
         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address))]), critical=False)
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .add_extension(
-            x509.AuthorityKeyIdentifier.from_issuer_public_key(authority.public_key()), critical=False,
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(public_key), critical=False,
         )
         .sign(ca_key, hashes.SHA256())
     )
@@ -305,6 +315,7 @@ class _TlsServer(ThreadingHTTPServer):
     """HTTPS server whose TLS handshake runs in each request's thread, with a timeout."""
 
     daemon_threads = True
+    server_name: str
 
     def __init__(self, address: tuple[str, int], handler, context: ssl.SSLContext, lan: LanAccess) -> None:
         self.context, self.lan_access = context, lan
@@ -313,9 +324,15 @@ class _TlsServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
         # HTTPServer would look up the address's DNS name, which stalls for seconds on Windows.
         socketserver.TCPServer.server_bind(self)
-        self.server_name, self.server_port = self.server_address[:2]
+        address = self.server_address
+        if not isinstance(address, tuple) or not isinstance(address[0], str):
+            raise LanError("La dirección del servidor HTTPS no es válida.")
+        self.server_name = address[0]
+        self.server_port = address[1]
 
     def finish_request(self, request, client_address) -> None:
+        if not isinstance(request, socket.socket):
+            raise LanError("La solicitud HTTPS no contiene una conexión TCP.")
         request.settimeout(SOCKET_TIMEOUT)
         try:
             tls = self.context.wrap_socket(request, server_side=True)
@@ -369,7 +386,7 @@ class LanAccess:
 
 
 def start_in_background(server: ThreadingHTTPServer) -> threading.Thread:
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": SERVE_POLL_SECONDS}, daemon=True)
     thread.start()
     return thread
 

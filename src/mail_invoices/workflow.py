@@ -116,7 +116,7 @@ def _build_ocr(settings: MailSettings) -> TesseractOcr:
 def analyze_file(settings: MailSettings, path: Path, use_model: bool) -> int:
     """Read-only analysis of a local attachment: never writes Excel or touches mail."""
     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
-        raise SystemExit("The attachment must be an existing file of at most 10 MB")
+        raise SystemExit("El adjunto debe ser un archivo existente de hasta 10 MB.")
     model = OllamaJsonModel(settings.ollama_url, settings.ollama_model) if use_model else None
     results = _summarize_file(path, _build_ocr(settings), model)
     print(to_json(results))

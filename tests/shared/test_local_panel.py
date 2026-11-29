@@ -44,8 +44,8 @@ def echo():
             except ValueError as error:
                 self.json_response(400, {"error": str(error)})
 
-    def start(csrf: str = "token-de-prueba"):
-        handler = type("Panel", (Handler,), {"csrf": csrf})
+    def start(csrf: str = "token-de-prueba", max_body: int = 100):
+        handler = type("Panel", (Handler,), {"csrf": csrf, "max_body": max_body})
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
@@ -74,6 +74,51 @@ def test_routes_ignore_the_query_and_bodies_respect_the_panel_limit(echo):
     assert post(url, "[1]").json()["error"] == "Solicitud JSON inválida."
 
 
+def test_a_deeply_nested_body_is_refused_with_an_answer(echo):
+    url = echo(max_body=200_000)
+    answer = post(url, "[" * 100_000 + "]" * 100_000)
+    assert answer.status_code == 400 and answer.json()["error"] == "Solicitud JSON demasiado anidada."
+
+
 def test_a_panel_without_its_token_refuses_every_post(echo):
     url = echo(csrf="")
     assert post(url, "{}", token="").status_code == 403
+
+
+def _handler(server, headers):
+    handler = LocalPanelHandler.__new__(LocalPanelHandler)
+    handler.server, handler.headers = server, headers
+    return handler
+
+
+def test_a_handler_outside_an_http_server_accepts_no_host_or_origin():
+    handler = _handler(object(), {"Host": "127.0.0.1:1", "Origin": "http://127.0.0.1:1"})
+    assert handler.valid_host() is False and handler.valid_origin() is False
+
+
+def test_a_malformed_cookie_is_no_session(monkeypatch):
+    import http.cookies
+    from types import SimpleNamespace
+
+    def broken(self, rawdata):
+        raise http.cookies.CookieError("malformed")
+    monkeypatch.setattr(http.cookies.SimpleCookie, "load", broken)
+    lan = SimpleNamespace(cookie="__Host-sesion-cierre", devices=SimpleNamespace(device_for=lambda token: "x"))
+    assert _handler(SimpleNamespace(lan_access=lan), {"Cookie": "sesion=x"}).paired_device() is None
+
+
+def test_a_refused_post_with_an_unreadable_length_is_still_answered(echo):
+    import socket
+    from urllib.parse import urlsplit
+
+    url = echo()
+    port = urlsplit(url).port
+    lines = [
+        "POST /api/eco HTTP/1.1", f"Host: 127.0.0.1:{port}", "Origin: http://evil.example",
+        "Content-Type: application/json", "Content-Length: x", "", "",
+    ]
+    request = "\r\n".join(lines).encode()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+        connection.sendall(request)
+        answer = connection.recv(1024)
+    assert answer.startswith(b"HTTP/1.0 403")

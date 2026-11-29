@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+import sqlite3
 from datetime import datetime
 from http.server import HTTPServer, ThreadingHTTPServer
 from importlib.resources import files
@@ -12,6 +13,8 @@ from monthly_close.rule_suggestions import CategoryModel, suggest_pending_catego
 from monthly_close.store import Store
 
 # Changes that can complete or reopen a month, so its reconciliation is checked again.
+# A change and the reconciliation after it are separate transactions: the page reloads to show what was kept.
+DATABASE_BUSY = "La base de datos local no respondió (otra ejecución puede estar usándola). Recarga el panel y vuelve a intentarlo."
 RECONCILE_AFTER = {"/api/decision", "/api/decision-group", "/api/failure/dismiss", "/api/card-series"}
 
 
@@ -56,7 +59,12 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     "text/html; charset=utf-8",
                 )
             elif path == "/api/state":
-                self.json_response(200, {**store.state(), "csrf": token})
+                try:
+                    state = store.state()
+                except sqlite3.Error:
+                    self.json_response(503, {"error": DATABASE_BUSY})
+                    return
+                self.json_response(200, {**state, "csrf": token})
             else:
                 self.json_response(404, {"error": "Ruta inexistente."})
 
@@ -88,10 +96,10 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     )
                 elif self.route == "/api/between-owners":
                     owner, group = required_texts(raw, "owner", "group", error="Marca entre titulares invalida.")
-                    remember = raw.get("remember", False)
-                    if type(remember) is not bool:
+                    remember, value = raw.get("remember", False), raw.get("value")
+                    if type(remember) is not bool or type(value) is not bool:
                         raise ValueError("Marca entre titulares invalida.")
-                    store.mark_between_owners(owner, group, raw.get("value"), remember=remember)
+                    store.mark_between_owners(owner, group, value, remember=remember)
                 elif self.route == "/api/group-rules/delete":
                     store.delete_group_rule(*required_texts(raw, "owner", "group", error="Regla de destino invalida."))
                 elif self.route == "/api/rules":
@@ -127,6 +135,9 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     )
             except (ValueError, TypeError, ZoneInfoNotFoundError, LocalModelError) as exc:
                 self.json_response(400, {"error": str(exc)})
+                return
+            except sqlite3.Error:
+                self.json_response(503, {"error": DATABASE_BUSY})
                 return
             self.json_response(200, {"ok": True})
 

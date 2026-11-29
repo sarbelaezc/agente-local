@@ -306,3 +306,10 @@ def test_destination_rule_remembers_its_category_and_decides_statement_lines(mak
     assert rows["stmt:usd"][0] is None  # USD without a rate still waits for a person
     rule = store.state()["group_rules"][0]
     assert (rule["decision"], rule["category"]) == ("personal", "Retiro en efectivo")
+
+
+
+def test_a_payment_whose_amount_is_no_plausible_rate_is_not_taken(store):
+    pay_card(store, "tiny", 1000)  # 10 pesos for a 330 dollar payment
+    store.record_statements([], [card_abono("tiny", 33000)])
+    assert {row["id"]: row for row in store.state()["transactions"]}["stmt:tiny"]["decision"] != "third_party_payment"

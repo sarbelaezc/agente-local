@@ -5,7 +5,7 @@ import re
 import time
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -41,10 +41,15 @@ def validate_graph_url(url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/v1.0/")
+        or not parsed.path.startswith("/v1.0/") or has_dot_segments(parsed.path)
     ):
         raise GraphError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     return url
+
+
+def has_dot_segments(path: str) -> bool:
+    """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
+    return any(part in {".", ".."} for part in unquote(path).split("/"))
 
 
 def retry_after(response) -> float:
@@ -115,15 +120,15 @@ class GraphClient:
                     self.on_wait(wait)
                 self._sleep(wait)
                 continue
-            break
-        if response.status_code != 200:
-            code, text = _error_fields(response)
-            raise self.error(
-                f"{self.service} respondio {response.status_code}"
-                + (f" ({code}: {text[:200]})" if code or text else "."),
-                response.status_code, code,
-            )
-        return response
+            if response.status_code != 200:
+                code, text = _error_fields(response)
+                raise self.error(
+                    f"{self.service} respondio {response.status_code}"
+                    + (f" ({code}: {text[:200]})" if code or text else "."),
+                    response.status_code, code,
+                )
+            return response
+        raise self.error(f"La cantidad de reintentos de {self.service} no puede ser negativa.")
 
     def get_json(self, url: str, params: dict | None = None) -> dict:
         try:

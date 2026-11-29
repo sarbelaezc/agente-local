@@ -260,3 +260,23 @@ def test_rules_and_consistent_past_decisions_answer_without_the_model(store):
     assert {"merchant": "TIENDA LUNA 123", "category": "Salud y farmacia"} in model.examples
     assert {"merchant": "DROGUERIA SOL", "category": "Compras"} in model.examples
     assert all(row["decision"] is None for key, row in rows(store).items() if key in {"stmt:2", "stmt:3", "stmt:4"})
+
+
+def test_malformed_model_answers_and_short_merchants_give_no_suggestion(store):
+    from monthly_close import rule_suggestions
+
+    assert rule_suggestions._ask(FakeCategoryModel("no es lista"), ["TIENDA"], [TRANSPORT], []) == {}
+    answer = [{"merchant": 5, "category": TRANSPORT}, {"merchant": "TIENDA", "category": None}]
+    assert rule_suggestions._ask(FakeCategoryModel(answer), ["TIENDA"], [TRANSPORT], []) == {}
+    assert rule_suggestions._categorize(store, None, {}, 5) == {}
+    assert rule_suggestions._group_by_merchant([{"id": "a", "merchant": "AB"}]) == {}
+
+
+def test_past_decisions_outside_the_categories_or_without_words_teach_nothing(store):
+    from monthly_close.rule_suggestions import CategoryHistory
+
+    store.import_message("m1", [movement("a", "***"), movement("b", "TIENDA LUNA")])
+    store.decide("a", "personal", TRANSPORT)
+    store.decide("b", "personal", TRANSPORT)
+    history = CategoryHistory(store, ["Otra categoria"])
+    assert history.exact == {}

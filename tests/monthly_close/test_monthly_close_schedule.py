@@ -403,6 +403,22 @@ def test_an_expired_access_token_is_renewed_and_saved(tmp_path, monkeypatch):
     assert json.loads(path.read_text(encoding="utf-8")) == {"token": "renovado"}
 
 
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.parametrize("value", [None, ""])
+def test_a_missing_access_token_is_never_returned_or_saved(tmp_path, monkeypatch, valid, value):
+    class MissingToken(StoredCredentials):
+        def refresh(self, request):
+            self.token = value
+
+    credentials = MissingToken(valid=valid)
+    credentials.token = value
+    path = saved_session(tmp_path, monkeypatch, credentials)
+    before = path.read_bytes()
+    with pytest.raises(gmail_client.GmailSessionError, match="token"):
+        gmail_client.silent_token(path)()
+    assert path.read_bytes() == before
+
+
 @pytest.mark.parametrize("outcome,refresh_token,error,message", [
     ("revoked", "r", gmail_client.GmailSessionError, "vencida o revocada"),
     ("ok", None, gmail_client.GmailSessionError, "vencida"),

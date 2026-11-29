@@ -8,11 +8,13 @@ import threading
 import httpx
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.x509.verification import PolicyBuilder, Store as TrustStore, VerificationError
 
 from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
+from shared import lan_access
 from shared.lan_access import (
     MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
     ensure_authority, issue_server_certificate, require_private,
@@ -44,6 +46,28 @@ def test_the_home_authority_vouches_only_for_private_addresses(tmp_path):
     cert_path, _ = issue_server_certificate(tmp_path, "8.8.8.8")
     with pytest.raises(VerificationError, match="constraint"):
         _verify(authority, x509.load_pem_x509_certificate(cert_path.read_bytes()), "8.8.8.8")
+
+
+@pytest.mark.parametrize("kind", ["private", "public"])
+def test_an_unsupported_issuer_key_stops_before_writing_a_certificate(tmp_path, monkeypatch, kind):
+    authority = ensure_authority(tmp_path)
+    key = x25519.X25519PrivateKey.generate()
+    if kind == "private":
+        (tmp_path / "ca.key").write_bytes(key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ))
+    else:
+        class UnsupportedAuthority:
+            subject = authority.subject
+
+            def public_key(self):
+                return key.public_key()
+
+        monkeypatch.setattr(lan_access, "ensure_authority", lambda folder: UnsupportedAuthority())
+    with pytest.raises(LanError, match="autoridad"):
+        issue_server_certificate(tmp_path, "192.168.1.20")
+    assert not (tmp_path / "servidor.crt").exists()
+    assert not (tmp_path / "servidor.key").exists()
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "100.64.0.1", "169.254.1.1", "127.0.0.1"])
@@ -219,3 +243,99 @@ def test_the_monthly_audit_records_the_device_behind_a_change(tmp_path):
     with sqlite3.connect(store.path) as db:
         rows = db.execute("SELECT target, device FROM audit ORDER BY id").fetchall()
     assert rows == [("movimiento-1", "Celular"), ("movimiento-2", None)]
+
+
+# ------------------------------------------------------------------ remaining refusals and the command
+
+
+class Probe:
+    """A UDP socket stand-in: no packet leaves this computer."""
+
+    def __init__(self, address: str | None) -> None:
+        self.address = address
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def connect(self, target):
+        if self.address is None:
+            raise OSError("Sin red")
+
+    def getsockname(self):
+        return (self.address, 50000)
+
+
+@pytest.mark.parametrize("address,result", [
+    ("192.168.1.20", "192.168.1.20"), ("8.8.8.8", "no es de una red privada"), (None, "No se encontró"),
+])
+def test_the_home_address_is_found_only_on_a_private_network(monkeypatch, address, result):
+    monkeypatch.setattr(lan_access.socket, "socket", lambda *args: Probe(address))
+    if address == result:
+        assert lan_access.private_address() == result
+    else:
+        with pytest.raises(LanError, match=result):
+            lan_access.private_address()
+
+
+@pytest.mark.parametrize("name", [None, "", " ", "x" * 41, "Celular\u0007"])
+def test_a_device_name_must_be_short_printable_text(name):
+    with pytest.raises(LanError):
+        lan_access.clean_device_name(name)
+
+
+def test_a_damaged_device_list_stops_instead_of_admitting_anyone(tmp_path):
+    path = tmp_path / "dispositivos.json"
+    path.write_text("{roto", encoding="utf-8")
+    with pytest.raises(LanError, match="No se pudo leer"):
+        DeviceRegistry(path).device_for("token")
+
+
+def test_revoking_an_unknown_device_leaves_the_list_untouched(tmp_path):
+    registry = DeviceRegistry(tmp_path / "dispositivos.json")
+    registry.pair("Celular")
+    before = (tmp_path / "dispositivos.json").read_bytes()
+    assert registry.revoke("Tableta") == 0
+    assert (tmp_path / "dispositivos.json").read_bytes() == before
+
+
+def test_an_unknown_panel_cannot_be_opened_to_the_network(tmp_path):
+    with pytest.raises(LanError, match="Panel desconocido"):
+        LanAccess("otro", folder=tmp_path, address=NETWORK_ADDRESS)
+
+
+def test_the_https_server_refuses_what_is_not_a_tcp_connection(tmp_path, monkeypatch):
+    lan = LanAccess("cierre", announce=lambda text: None, folder=tmp_path, address=NETWORK_ADDRESS, port=0)
+    server = lan.serve(LocalPanelHandler)
+    try:
+        with pytest.raises(LanError, match="conexión TCP"):
+            server.finish_request(object(), ("127.0.0.1", 1))
+        monkeypatch.setattr(lan_access.socketserver.TCPServer, "server_bind", lambda self: setattr(self, "server_address", "x"))
+        with pytest.raises(LanError, match="no es válida"):
+            server.server_bind()
+    finally:
+        server.server_close()
+
+
+def test_the_devices_command_lists_and_revokes_paired_devices(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lan_access, "lan_folder", lambda: tmp_path)
+    DeviceRegistry(tmp_path / "dispositivos-cierre.json").pair("Celular")
+    assert lan_access.main([]) == 0
+    listed = capsys.readouterr().out
+    assert "Panel de cierre: 1 dispositivo(s) con sesión vigente." in listed and "- Celular (vence " in listed
+    assert "Panel de facturas: ningún dispositivo(s)" in listed
+    assert lan_access.main(["--revoke", "Celular"]) == 0
+    assert "Panel de cierre: 1 dispositivo(s) revocado(s)." in capsys.readouterr().out
+    DeviceRegistry(tmp_path / "dispositivos-facturas.json").pair("Tableta")
+    assert lan_access.main(["--revoke-all"]) == 0
+    assert DeviceRegistry(tmp_path / "dispositivos-facturas.json").active() == []
+    (tmp_path / "dispositivos-cierre.json").write_text("{roto", encoding="utf-8")
+    assert lan_access.main([]) == 1
+    assert capsys.readouterr().err.startswith("Detenido: No se pudo leer")
+
+
+def test_the_network_folder_is_inside_the_local_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path))
+    assert lan_access.lan_folder() == tmp_path / "red-local"

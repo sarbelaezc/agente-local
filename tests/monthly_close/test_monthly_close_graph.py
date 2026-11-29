@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from argparse import Namespace
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -11,9 +11,10 @@ import httpx
 import pytest
 
 from monthly_close import main as app
-from monthly_close import graph_client
+from monthly_close import graph_client, graph_reader
+from monthly_close.gmail_client import GmailClient, GmailError
 from monthly_close.graph_client import GraphClient, GraphError, validate_graph_url
-from monthly_close.graph_reader import GraphSourceReader
+from monthly_close.graph_reader import Folder, GraphSourceReader
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
@@ -326,6 +327,14 @@ def test_pilot_candidate_is_the_newest_authorized_notice_and_reports_its_folder(
         reader(mailbox(), senders=["nadie@example.test"]).candidate()
 
 
+def test_zero_snapshot_attempts_stop_without_reading_the_folder(monkeypatch):
+    graph = reader(mailbox())
+    monkeypatch.setattr(graph_reader, "SNAPSHOT_ATTEMPTS", 0)
+    monkeypatch.setattr(graph, "_total", lambda folder: pytest.fail("No attempt should read the folder"))
+    with pytest.raises(OutlookError, match="intentos"):
+        graph._snapshot(Folder(("inbox",), "Bandeja de entrada", "inbox"))
+
+
 # --- Graph HTTP client -----------------------------------------------------------------
 
 class Response:
@@ -361,6 +370,8 @@ class Http:
     "https://graph.microsoft.com:8443/v1.0/me/messages",
     "https://user:pass@graph.microsoft.com/v1.0/me/messages",
     "https://graph.microsoft.com/beta/me/messages",
+    "https://graph.microsoft.com/v1.0/../beta/me/messages",
+    "https://graph.microsoft.com/v1.0/me/%2e%2e/%2E%2E/beta/me",
 ])
 def test_token_is_never_sent_outside_graph_v1(url):
     http = Http(Response(payload={"value": []}))
@@ -378,6 +389,17 @@ def test_client_sends_bearer_token_and_returns_json_or_bytes():
     assert http.requests[0][1] == {"$top": 1}
     client.close()
     assert http.closed
+
+
+@pytest.mark.parametrize("client_type,url,error", [
+    (GraphClient, ROOT + "/me/messages", GraphError),
+    (GmailClient, "https://gmail.googleapis.com/gmail/v1/users/me/profile", GmailError),
+])
+def test_negative_retries_stop_without_sending(client_type, url, error):
+    http = Http()
+    with pytest.raises(error, match="reintentos"):
+        client_type(lambda: "token", http=http, retries=-1).get_json(url)
+    assert http.requests == []
 
 
 def test_throttling_is_retried_with_a_capped_wait_and_then_reported():
@@ -661,3 +683,155 @@ def test_the_monthly_close_client_can_only_read():
     http = Http(Response(payload={"value": []}))
     GraphClient(lambda: "token", http=http, sleep=lambda seconds: None).get_json(f"{ROOT}/me/mailFolders")
     assert len(http.requests) == 1  # Http only implements get: any other verb would fail
+
+
+def test_an_unreadable_wait_header_waits_five_seconds():
+    response = httpx.Response(429, headers={"Retry-After": "pronto"})
+    assert graph_client.retry_after(response) == 5.0
+
+
+def test_a_saved_session_is_loaded_and_an_unchanged_one_is_not_rewritten(tmp_path):
+    from types import SimpleNamespace
+
+    cache_path = tmp_path / "cache.bin"
+    cache_path.write_text("{}", encoding="utf-8")
+    app, cache = graph_client._msal_app("11111111-2222-3333-4444-555555555555", "consumers", cache_path)
+    assert app.get_accounts() == []
+    graph_client._save(SimpleNamespace(has_state_changed=False, serialize=lambda: pytest.fail("Saved")), cache_path)
+    assert cache_path.read_text(encoding="utf-8") == "{}"
+
+
+def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch):
+    from monthly_close import gmail_client
+
+    assert gmail_client._rate_limited(httpx.Response(403, text="no json")) is False
+    monkeypatch.setitem(sys.modules, "google_auth_oauthlib.flow", None)
+    with pytest.raises(GmailError, match="google-auth-oauthlib"):
+        gmail_client._google()
+
+
+# ---------------------------------------------------------------- every unexpected Graph answer stops
+
+FOLDER = {"displayName": "Carpeta", "childFolderCount": 0}
+
+
+class ScriptedGraph:
+    """Answers each Graph path with what the test scripted, over a minimal valid folder tree."""
+
+    def __init__(self, **routes) -> None:
+        self.routes = {
+            "mailFolders/inbox": {"id": "inbox", **FOLDER}, "mailFolders/junkemail": {"id": "junk", **FOLDER},
+            "mailFolders/deleteditems": {"id": "deleted", **FOLDER},
+            "mailFolders": {"value": [{"id": "din", "displayName": "Dinero", "childFolderCount": 0}]},
+            **routes,
+        }
+
+    def get_json(self, url, params=None):
+        validate_graph_url(url)
+        path = unquote(urlparse(url).path).removeprefix("/v1.0/me/")
+        answer = self.routes.get(path, {"value": []})
+        return answer(params or {}) if callable(answer) else answer
+
+
+def scripted(**routes) -> GraphSourceReader:
+    return GraphSourceReader(ScriptedGraph(**routes), [SENDER])
+
+
+ZONED = datetime(2026, 11, 1, tzinfo=timezone.utc)
+
+
+def changes(reader, limit=10):
+    return reader.walk_changes({}, ZONED, limit, lambda candidate: None, lambda key, value: None)
+
+
+@pytest.mark.parametrize("routes,error", [
+    ({"mailFolders/inbox": {"id": "", **FOLDER}}, "carpeta no reconocida"),
+    ({"mailFolders": {"value": "x"}}, "lista no reconocida"),
+    ({"mailFolders": {"value": [], "@odata.nextLink": 5}}, "Enlace de pagina"),
+    ({"mailFolders": {"value": [{"id": "din", "displayName": "Dinero", "childFolderCount": 2}]},
+      "mailFolders/din/childFolders": {"value": [{"id": "a", **FOLDER}]}}, "no coincide con la anunciada"),
+])
+def test_an_unexpected_folder_tree_stops(routes, error):
+    with pytest.raises(OutlookError, match=error):
+        scripted(**routes).folders()
+
+
+@pytest.mark.parametrize("delta,error", [
+    ({"value": "x", "@odata.deltaLink": "d"}, "delta no reconocida"),
+    ({"value": [{"id": ""}], "@odata.deltaLink": "d"}, "Falta identificador"),
+    ({"value": [{"id": "m1", "receivedDateTime": "2026-11-02T10:00:00"}], "@odata.deltaLink": "d"}, "zona horaria"),
+])
+def test_an_unexpected_delta_answer_stops(delta, error):
+    with pytest.raises(OutlookError, match=error):
+        changes(scripted(**{"mailFolders/inbox/messages/delta": delta}))
+
+
+def test_incremental_walk_limits_and_a_changing_tree_stop():
+    reader = scripted()
+    for limit, since in ((0, ZONED), (10, datetime(2026, 11, 1))):
+        with pytest.raises(ValueError):
+            reader.walk_changes({}, since, limit, lambda c: None, lambda k, v: None)
+    trees = iter([
+        {"value": [{"id": "din", "displayName": "Dinero", "childFolderCount": 0}]},
+        {"value": [{"id": "otro", "displayName": "Dinero", "childFolderCount": 0}]},
+    ])
+    delta = {"value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/delta-next"}
+    reader = scripted(**{"mailFolders": lambda params: next(trees), "mailFolders/inbox/messages/delta": delta,
+                         "mailFolders/junk/messages/delta": delta, "mailFolders/deleted/messages/delta": delta,
+                         "mailFolders/din/messages/delta": delta})
+    with pytest.raises(OutlookError, match="cambio durante el recorrido"):
+        changes(reader)
+
+
+def test_a_folder_total_that_cannot_be_verified_stops():
+    reader = scripted(**{"mailFolders/inbox": {"id": "inbox", **FOLDER, "totalItemCount": "muchos"}})
+    with pytest.raises(OutlookError, match="no verificable"):
+        reader.walk_folders(10, lambda candidate: None)
+
+
+@pytest.mark.parametrize("sender,received,error", [
+    ("otro@example.test", ZONED, "Remitente invalido"),
+    (SENDER, datetime(2026, 11, 1), "zona horaria"),
+])
+def test_a_queued_notice_is_searched_only_for_an_approved_sender_and_a_zoned_date(sender, received, error):
+    with pytest.raises(ValueError, match=error):
+        scripted().locate(sender, received, timedelta(hours=1))
+
+
+def test_a_search_answer_without_an_identifier_stops():
+    reader = scripted(messages={"value": [{"id": ""}]})
+    with pytest.raises(OutlookError, match="Falta identificador"):
+        reader.locate(SENDER, ZONED, timedelta(hours=1))
+
+
+@pytest.mark.parametrize("listing,error", [
+    ({"value": "x"}, "lista no reconocida"),
+    ({"value": ["x"]}, "Falta identificador"),
+])
+def test_an_unexpected_pilot_listing_stops(listing, error):
+    with pytest.raises(OutlookError, match=error):
+        scripted(**{"mailFolders/inbox/messages": listing}).candidate()
+
+
+STATEMENT = {"id": "m1", "from": {"emailAddress": {"address": SENDER}}, "receivedDateTime": "2026-11-02T10:00:00Z"}
+
+
+@pytest.mark.parametrize("attachment,detail,error", [
+    ({"id": "a1", "name": "Extracto.pdf", "size": "10"}, {}, "tamano no verificable"),
+    ({"id": "a1", "name": "Extracto.pdf", "size": 10}, {"@odata.type": "#microsoft.graph.itemAttachment"}, "no reconocido"),
+    ({"id": "a1", "name": "Extracto.pdf", "size": 10},
+     {"@odata.type": "#microsoft.graph.fileAttachment", "contentBytes": "@@"}, "no valido"),
+])
+def test_an_unverifiable_statement_attachment_stops(attachment, detail, error):
+    import re
+
+    reader = scripted(**{
+        "messages": {"value": [STATEMENT]},
+        "messages/m1/attachments": {"value": [{"id": "x", "name": "otro.pdf", "size": 1}, attachment]},
+        "messages/m1/attachments/a1": detail,
+    })
+    with pytest.raises(OutlookError, match=error):
+        list(reader.statement_files(SENDER, ZONED, re.compile(r"Extracto\.pdf"), 100))
+    for sender, since in (("a'b@example.test", ZONED), (SENDER, datetime(2026, 11, 1))):
+        with pytest.raises(ValueError):
+            list(reader.statement_files(sender, since, re.compile("x"), 100))

@@ -16,7 +16,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 | Persistencia | SQLite de la biblioteca estándar |
 | Zonas horarias | `zoneinfo` con `tzdata`, necesario en Windows para las zonas IANA y el horario de verano |
 | Paneles | Servidores web locales en `127.0.0.1`, HTML y JS en línea sin recursos externos. Los dos heredan sus validaciones de `shared/local_panel.py`; un panel nuevo debe heredar de `LocalPanelHandler` y no redefinirlas. Con `-Red`, `shared/lan_access.py` sirve el mismo manejador por HTTPS en la dirección privada, con `cryptography` para el certificado |
-| Pruebas | pytest, `pytest-cov` y Playwright para Python (solo pruebas del panel; ninguna funcionalidad controla un navegador) |
+| Pruebas | pytest, `pytest-cov`, `pytest-xdist` y Playwright para Python (solo pruebas del panel; ninguna funcionalidad controla un navegador) |
 | Lanzador | Windows PowerShell 5.1 (`scripts\agente-local.ps1`) |
 
 ## Organización del código
@@ -27,6 +27,7 @@ src/
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA)
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes
+    pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
                      CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
                      en la red, sesión de un dispositivo emparejado
@@ -129,6 +130,16 @@ va en `src/shared/`.
   coincide con lo escrito, que el agente se detiene ante errores de sesión o de
   buzón y que nunca ejecuta código del modelo.
 - La configuración de pytest usa captura `sys`; no la cambies a `fd`.
+- `pytest-xdist` reparte las pruebas entre todos los núcleos (`-n auto` en
+  `pyproject.toml`). Para depurar una prueba en un solo proceso, añade `-n 0`.
+  Por eso ninguna prueba puede usar un puerto fijo ni una carpeta compartida:
+  usan el puerto 0 y la carpeta temporal de cada prueba.
+- La cobertura con `--cov=src --cov-branch` está cerca del 100 %. `pyproject.toml`
+  excluye solo los bloques `if __name__ == "__main__":` y los `raise
+  AssertionError` que el verificador de tipos necesita pero ninguna entrada alcanza.
+  Un cambio nuevo llega con pruebas de cada rechazo y cada rama que añade.
+- `tests/conftest.py` hace que los paneles comprueben cada 0,05 s si deben
+  detenerse (0,5 s fuera de las pruebas), para que detener uno no sume medio segundo.
 
 ## Registro de ejecuciones
 
