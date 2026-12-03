@@ -451,7 +451,8 @@ def test_phone_controls_are_easy_to_tap_and_the_year_table_note_fits(dashboard):
         font: e.matches('select, input') ? parseFloat(getComputedStyle(e).fontSize) : 16,
       }))""")
     assert sizes
-    assert [item for item in sizes if item["height"] < 44 or item["font"] < 16] == []
+    # Layout works in 1/64 px, so a 44 px control can measure 43.9998: compare to the hundredth.
+    assert [item for item in sizes if round(item["height"], 2) < 44 or item["font"] < 16] == []
     page.locator("#tab-year").click()
     note = page.locator("#year-table .table-note")
     expect(note).to_be_visible()
@@ -1155,7 +1156,10 @@ def test_group_category_can_be_set_without_suggestions_or_kept_per_movement(dash
     same.get_by_role("button", name=re.compile("^Gasto personal: 2 movimientos")).click()
     expect(page.get_by_role("status").filter(has_text="2 movimientos")).to_be_visible()
     mixed = page.locator(".group-card").filter(has_text="TIENDA SOL")
-    mixed.get_by_role("button", name=re.compile("^Familiar: 2 movimientos")).click()
+    # The card is there before and after the save, so wait for the save itself.
+    with page.expect_response(lambda response: response.url.endswith("/api/decision-group")) as saved_group:
+        mixed.get_by_role("button", name=re.compile("^Familiar: 2 movimientos")).click()
+    assert saved_group.value.ok
     expect(page.locator(".group-card").filter(has_text="TIENDA SOL")).to_have_count(1)
 
     saved = {row["id"]: (row["decision"], row["category"]) for row in store.state()["transactions"]}
