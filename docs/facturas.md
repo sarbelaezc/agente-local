@@ -377,6 +377,8 @@ Excel con libros sintéticos.
   registrados y archivados con verificación; el cuarto, un recibo de cobro de Sura
   sin la palabra «factura», quedó pendiente como se espera. El texto de ese PDF es
   idéntico con y sin `fontTools`.
+- Pendiente movido en Outlook (2026-12-03): en el lote siguiente salió de la base
+  de lotes («1 pendiente quitado») y la ejecución terminó sin errores.
 
 - Cambios de presentación del panel (vista previa del valor, carpeta sugerida,
   barra compacta en el móvil) y aprobación desde el celular (2026-11-25): usados
@@ -384,8 +386,6 @@ Excel con libros sintéticos.
 
 **Pendiente**
 
-- Quitar del lote, con datos reales, un pendiente que se movió en Outlook (probado
-  con un buzón simulado).
 - Los nombres de archivo que usan los proveedores reales para emparejar XML y PDF
   sueltos (probado con archivos sintéticos). No se han visto en datos reales: las
   facturas llegan en ZIP.
