@@ -349,8 +349,8 @@ def test_model_rejection_is_correctable_without_bypassing_other_errors(tmp_path)
     raw = {
         "conversation": "TEST", "sender": message.sender, "subject": message.subject,
         "errors": [
-            "Rejected model fields: number",
-            "Invoice number differs between subject and attachment: TEST-1",
+            "Campos de Ollama rechazados: number",
+            "El número del asunto no coincide con el del documento: TEST-1",
         ], "review_items": [item],
         "classification_context": asdict(message.context),
     }
@@ -358,7 +358,7 @@ def test_model_rejection_is_correctable_without_bypassing_other_errors(tmp_path)
     prepared = BatchMessage.from_report(raw)
     assert prepared.errors == []
     assert prepared.warnings == [
-        "Invoice number differs between subject and attachment: TEST-1",
+        "El número del asunto no coincide con el del documento: TEST-1",
     ]
     assert prepared.items[0].rejected_model_fields == ("number",)
     journal = BatchStateStore(tmp_path / "state.sqlite3", "test")

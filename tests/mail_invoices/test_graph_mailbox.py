@@ -332,7 +332,7 @@ def test_only_safe_supported_file_attachments_are_saved(mailbox, tmp_path):
     paths, errors = mailbox.download_attachments("m1", tmp_path / "run")
     assert sorted(path.name for path in paths) == ["FE-1.pdf", "FE-1.xml"]
     assert all(path.parent == tmp_path / "run" for path in paths)  # "..\\" never escapes
-    assert errors == ["enorme.zip: larger than 10 MB"]
+    assert errors == ["enorme.zip: supera los 10 MB"]
 
 
 def test_attachment_names_are_cleaned_and_unique():
@@ -526,7 +526,7 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     assert seen == ["FE-1.xml"]  # the loose PDF with the same name is the XML's rendering
     assert (result["conversation"], result["sender"], result["subject"]) == ("m1", SENDER, "Factura FE-1")
     # Sender rules never impose an invoice destination and the model is off: no suggestion.
-    assert result["folder"] is None and result["errors"] == ["enorme.zip: larger than 10 MB"]
+    assert result["folder"] is None and result["errors"] == ["enorme.zip: supera los 10 MB"]
     assert result["body_digest"] == sha256("Cuerpo de la factura FE-1".encode()).hexdigest()
     assert [invoice["status"] for invoice in result["invoices"]] == ["not_registered"]
     assert not (tmp_path / "tmp").exists() or list((tmp_path / "tmp").iterdir()) == []
@@ -756,7 +756,7 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE.pdf", "size": 10}]
     graph.files = {"a1": b"x" * (MAX_FILE_BYTES + 1)}  # Graph announced 10 bytes and sent more
     saved, errors = mailbox.download_attachments("m1", tmp_path / "b")
-    assert saved == [] and errors == ["FE.pdf: larger than 10 MB"]
+    assert saved == [] and errors == ["FE.pdf: supera los 10 MB"]
 
 
 def test_history_is_limited_to_five_messages_per_folder(mailbox):
@@ -823,8 +823,8 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
     report = classify(extracted=(("amount",), "Ollama no respondio"), attachment_dir=tmp_path / "run")
     [result] = report["messages"]
     assert result["errors"] == [
-        "Invoice number differs between subject and attachment: FE-1",
-        "Ollama no respondio", "Rejected model fields: amount",
+        "El número del asunto no coincide con el del documento: FE-1",
+        "Ollama no respondio", "Campos de Ollama rechazados: amount",
     ]
     assert (tmp_path / "run").is_dir()  # the caller's folder is used and kept
 
@@ -832,7 +832,7 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
 def test_classification_filters_by_text_and_flags_messages_without_attachments(classify, graph):
     graph.attachments["m1"] = []
     report = classify(candidate_text="FE-1")
-    assert report["messages"][0]["errors"] == ["No supported attachments downloaded"]
+    assert report["messages"][0]["errors"] == ["El correo no trae adjuntos PDF, XML o ZIP."]
     assert classify(candidate_text="no aparece")["messages"] == []
 
 
@@ -847,4 +847,4 @@ def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatc
 
     monkeypatch.setattr(classification, "MAX_FILE_BYTES", 1)
     report = classify()
-    assert report["messages"][0]["errors"][0] == "FE-1.xml: larger than 10 MB"
+    assert report["messages"][0]["errors"][0] == "FE-1.xml: supera los 10 MB"

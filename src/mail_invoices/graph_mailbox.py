@@ -23,7 +23,7 @@ from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
-from mail_invoices.documents import MAX_FILE_BYTES
+from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
 from shared.storage import data_root
 
@@ -431,11 +431,11 @@ class GraphMailbox:
             if not isinstance(attachment, str) or type(size) is not int:
                 raise MailboxError("Adjunto sin identificador o tamano reconocibles.")
             if size > 2 * MAX_FILE_BYTES:
-                errors.append(f"{Path(name).name}: larger than 10 MB")
+                errors.append(f"{Path(name).name}: {TOO_LARGE}")
                 continue
             data = self.client.get_bytes(f"{base}/{quote(attachment, safe='')}/$value")
             if len(data) > MAX_FILE_BYTES:
-                errors.append(f"{Path(name).name}: larger than 10 MB")
+                errors.append(f"{Path(name).name}: {TOO_LARGE}")
                 continue
             path = target_dir / safe_file_name(name, taken)
             path.write_bytes(data)

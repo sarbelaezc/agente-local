@@ -682,11 +682,11 @@ def test_review_texts_and_controls_are_readable_in_both_themes(tmp_path, book, n
 # ---------------------------------------------------------------- batch view and approval refusals
 
 def test_extraction_notices_are_shown_in_spanish():
-    assert br.readable("Invoice number differs between subject and attachment: FE-9").startswith(
+    assert br.readable("El número del asunto no coincide con el del documento: FE-9").startswith(
         "El número del asunto no coincide con el del documento (FE-9)",
     )
-    assert br.readable("No supported attachments downloaded") == "El correo no trae adjuntos PDF, XML o ZIP."
-    assert br.readable("factura.zip: larger than 10 MB") == "factura.zip: supera 10\u00a0MB"
+    assert br.readable("El correo no trae adjuntos PDF, XML o ZIP.") == "El correo no trae adjuntos PDF, XML o ZIP."
+    assert br.readable("factura.zip: supera los 10 MB") == "factura.zip: supera los 10 MB"
 
 
 def _archive(path, *members):

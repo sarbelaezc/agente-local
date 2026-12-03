@@ -18,6 +18,12 @@ from xml.etree.ElementTree import ParseError
 from shared.pdf_errors import PDF_READ_ERRORS
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+# Notices of a message's review, written after the attachment's name or alone.
+TOO_LARGE = "supera los 10 MB"
+NO_ATTACHMENTS = "El correo no trae adjuntos PDF, XML o ZIP."
+# Prefixes the batch looks for: a number mismatch is a warning, rejected fields are shown per field.
+NUMBER_MISMATCH = "El número del asunto no coincide con el del documento: "
+REJECTED_FIELDS = "Campos de Ollama rechazados: "
 MAX_ZIP_BYTES = 30 * 1024 * 1024
 MAX_PDF_TEXT = 60000
 EVIDENCE_CHARS = 8000

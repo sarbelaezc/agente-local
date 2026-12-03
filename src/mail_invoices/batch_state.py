@@ -13,7 +13,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from mail_invoices.classification_decisions import decisions_path
-from mail_invoices.documents import InvoiceCandidate
+from mail_invoices.documents import NUMBER_MISMATCH, REJECTED_FIELDS, InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
@@ -98,12 +98,12 @@ class BatchMessage:
         model_errors = {item.model_error for item in review_items if item.model_error}
         warnings = [
             error for error in message["errors"]
-            if error.startswith("Invoice number differs between subject and attachment:")
+            if error.startswith(NUMBER_MISMATCH)
         ]
         errors = [
             error for error in message["errors"]
             if error not in warnings
-            and not error.startswith("Rejected model fields:")
+            and not error.startswith(REJECTED_FIELDS)
             and error not in model_errors
         ]
         if len(review_items) > 10:
