@@ -39,15 +39,15 @@ class ReviewedInvoice:
     def validate(self) -> None:
         for value in (self.company, self.legal_name, self.number):
             if not value.strip() or len(value) > 500 or any(ord(c) < 32 for c in value):
-                raise WorkbookError("Company, legal name and invoice number must be valid text")
+                raise WorkbookError("La empresa, la razón social y el número de factura deben ser texto válido")
         if self.currency != "COP":
-            raise WorkbookError("Only confirmed COP amounts can be stored in the existing Valor column")
+            raise WorkbookError("Solo se pueden guardar valores confirmados en COP en la columna Valor")
         if not self.amount.is_finite() or self.amount <= 0:
-            raise WorkbookError("Invoice amount must be positive and finite")
+            raise WorkbookError("El valor de la factura debe ser positivo y finito")
         if self.amount != self.amount.quantize(Decimal("0.01")):
-            raise WorkbookError("Invoice amount has more than two decimal places")
+            raise WorkbookError("El valor de la factura tiene más de dos decimales")
         if not isinstance(self.issued, date):
-            raise WorkbookError("An invoice issue date is required")
+            raise WorkbookError("Falta la fecha de emisión de la factura")
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ def _open(path: Path) -> Workbook:
     try:
         return load_workbook(path)
     except (BadZipFile, InvalidFileException) as exc:
-        raise WorkbookError("The invoice workbook is damaged or is not an XLSX file") from exc
+        raise WorkbookError("El libro de facturas está dañado o no es un archivo XLSX") from exc
 
 
 def _normalized(text: object) -> str:
@@ -86,7 +86,7 @@ def _matches_row(sheet: Worksheet, row: int, invoice: ReviewedInvoice) -> bool:
         return False
     if isinstance(amount, bool) or not isinstance(amount, (int, float, Decimal)):
         # Same supplier and date with an unreadable amount: a person must decide, not the agent.
-        raise WorkbookError(f"Row {row} of the workbook has a non-numeric amount; fix it before continuing")
+        raise WorkbookError(f"La fila {row} del libro tiene un valor no numérico; corrígelo antes de continuar")
     return Decimal(str(amount)) == invoice.amount
 
 
@@ -106,20 +106,20 @@ class InvoiceWorkbook:
 
     def _sheet(self, workbook: Workbook) -> Worksheet:
         if self.sheet_name not in workbook.sheetnames:
-            raise WorkbookError("Configured invoice sheet is missing")
+            raise WorkbookError("No existe la hoja de facturas configurada")
         sheet = workbook[self.sheet_name]
         if not isinstance(sheet, Worksheet):
-            raise WorkbookError("Configured invoice sheet is not a worksheet")
+            raise WorkbookError("La hoja de facturas configurada no es una hoja de cálculo")
         headers = [sheet.cell(2, column).value for column in range(2, 6)]
         if headers != ["Empresa", "Raz\u00f3n Social", "Fecha", "Valor"]:
-            raise WorkbookError("Workbook headers differ from the reviewed B2:E2 schema")
+            raise WorkbookError("Los encabezados del libro no coinciden con el esquema revisado B2:E2")
         number_header = sheet.cell(2, 6).value
         if number_header not in (None, "N\u00famero de factura"):
-            raise WorkbookError("Column F is occupied; refusing to overwrite it")
+            raise WorkbookError("La columna F está ocupada; no se sobrescribe")
         if number_header is None and any(
             sheet.cell(row, 6).value is not None for row in range(3, sheet.max_row + 1)
         ):
-            raise WorkbookError("Column F contains data without the expected header")
+            raise WorkbookError("La columna F tiene datos sin el encabezado esperado")
         return sheet
 
     def legacy_matches(self, invoice: ReviewedInvoice) -> tuple[int, ...]:
@@ -213,10 +213,10 @@ class InvoiceWorkbook:
         for invoice in invoices:
             invoice.validate()
         if self.path.suffix.lower() != ".xlsx":
-            raise WorkbookError("Only the reviewed XLSX workbook format is supported")
+            raise WorkbookError("Solo se admite el formato de libro XLSX revisado")
         if self.path.with_name("~$" + self.path.name).exists():
             # Transient, not a conflict: batch approvals stay retryable instead of blocked.
-            raise PermissionError("Close the workbook in Excel before approving a batch")
+            raise PermissionError("Cierra el libro en Excel antes de aprobar un lote")
         original_hash = hashlib.sha256(self.path.read_bytes()).hexdigest()
         workbook = _open(self.path)
         temporary: Path | None = None
@@ -240,13 +240,13 @@ class InvoiceWorkbook:
                     and _normalized(sheet.cell(row, 6).value) == _normalized(invoice.number)
                 ]
                 if len(exact) > 1:
-                    raise WorkbookError("Existing invoice number is duplicated in the workbook")
+                    raise WorkbookError("El número de factura está repetido en el libro")
                 if exact:
                     row = exact[0]
                     if not _matches_row(sheet, row, invoice):
-                        raise WorkbookError("Invoice number matches but its date or amount conflicts")
+                        raise WorkbookError("El número de factura coincide, pero su fecha o valor no")
                     if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
-                        raise WorkbookError("Invoice number matches but its approved company conflicts")
+                        raise WorkbookError("El número de factura coincide, pero su empresa aprobada no")
                     if restore_amount_format:
                         previous_format = _previous_amount_format(sheet, row)
                         sheet.cell(row, 5).number_format = previous_format
@@ -254,17 +254,17 @@ class InvoiceWorkbook:
                     results.append(RecordResult(invoice.number, row, False))
                     continue
                 if restore_amount_format:
-                    raise WorkbookError("Format restoration requires an existing exact invoice match")
+                    raise WorkbookError("Restaurar el formato requiere una factura existente que coincida exactamente")
                 legacy = [
                     row for row in range(3, sheet.max_row + 1)
                     if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
                 ]
                 if invoice.legacy_row is not None:
                     if invoice.legacy_row not in legacy:
-                        raise WorkbookError("Confirmed historical row no longer matches the invoice")
+                        raise WorkbookError("La fila histórica confirmada ya no coincide con la factura")
                     row = invoice.legacy_row
                     if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
-                        raise WorkbookError("Historical row matches but its approved company conflicts")
+                        raise WorkbookError("La fila histórica coincide, pero su empresa aprobada no")
                     sheet.cell(row, 6, invoice.number).data_type = "s"
                     results.append(RecordResult(invoice.number, row, False))
                     continue
@@ -298,32 +298,32 @@ class InvoiceWorkbook:
                 verified_sheet = self._sheet(verification)
                 for (name, coordinate), value in original_values.items():
                     if verification[name][coordinate].value != value:
-                        raise WorkbookError("Save verification failed: an existing value changed")
+                        raise WorkbookError("Falló la verificación al guardar: cambió un valor existente")
                 for invoice, result in zip(invoices, results, strict=True):
                     if (
                         not _matches_row(verified_sheet, result.row, invoice)
                         or _normalized(verified_sheet.cell(result.row, 6).value)
                         != _normalized(invoice.number)
                     ):
-                        raise WorkbookError("Save verification failed for an approved invoice")
+                        raise WorkbookError("Falló la verificación al guardar una factura aprobada")
                     if (
                         _normalized(verified_sheet.cell(result.row, 2).value) != _normalized(invoice.company)
                     ):
-                        raise WorkbookError("Save verification failed for the approved company")
+                        raise WorkbookError("Falló la verificación al guardar la empresa aprobada")
                 for row, number_format in expected_formats.items():
                     if verified_sheet.cell(row, 5).number_format != number_format:
-                        raise WorkbookError("Save verification failed for the amount format")
+                        raise WorkbookError("Falló la verificación al guardar el formato del valor")
             finally:
                 verification.close()
             if hashlib.sha256(self.path.read_bytes()).hexdigest() != original_hash:
-                raise WorkbookError("Workbook changed during review; nothing was overwritten")
+                raise WorkbookError("El libro cambió durante la revisión; no se sobrescribió nada")
             self.backup_dir.mkdir(parents=True, exist_ok=True)
             backup = self.backup_dir / (
                 f"{self.path.stem}-{datetime.now():%Y%m%d-%H%M%S-%f}.xlsx"
             )
             shutil.copy2(self.path, backup)
             if hashlib.sha256(backup.read_bytes()).hexdigest() != original_hash:
-                raise WorkbookError("Backup verification failed; workbook was not overwritten")
+                raise WorkbookError("Falló la verificación de la copia; el libro no se sobrescribió")
             os.replace(temporary, self.path)
             temporary = None
             self._prune_backups()

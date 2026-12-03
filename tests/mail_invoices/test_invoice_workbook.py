@@ -69,7 +69,7 @@ def test_number_plus_supplier_prevents_duplicate_rows(store):
 def test_conflicting_duplicate_does_not_modify_the_workbook(store):
     store.record([invoice()])
     original = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="conflicts"):
+    with pytest.raises(WorkbookError, match="fecha o valor no"):
         store.record([invoice(amount=Decimal("12"))])
     assert store.path.read_bytes() == original
 
@@ -163,7 +163,7 @@ def test_explicit_format_restoration_keeps_values_and_creates_backup(store):
 
 def test_restoration_does_not_insert_an_unknown_invoice(store):
     before = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="existing exact"):
+    with pytest.raises(WorkbookError, match="coincida exactamente"):
         store.record([invoice()], restore_amount_format=True)
     assert store.path.read_bytes() == before
 
@@ -171,7 +171,7 @@ def test_restoration_does_not_insert_an_unknown_invoice(store):
 def test_existing_invoice_cannot_silently_ignore_approved_company(store):
     store.record([invoice()])
     before = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="company"):
+    with pytest.raises(WorkbookError, match="empresa"):
         store.record([invoice(company="Different company")])
     assert store.path.read_bytes() == before
 
@@ -191,7 +191,7 @@ def test_historical_link_cannot_ignore_approved_company(store):
     workbook.save(store.path)
     workbook.close()
     before = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="company"):
+    with pytest.raises(WorkbookError, match="empresa"):
         store.record([invoice(legacy_row=3)])
     assert store.path.read_bytes() == before
 
@@ -206,7 +206,7 @@ def test_a_text_amount_in_a_matching_row_stops_with_a_workbook_error(store):
         lambda: store.registration_status("TEST-001", "Example SAS", date(2024, 1, 2), Decimal("1234.56"), "COP"),
         lambda: store.record([invoice()]),
     ):
-        with pytest.raises(WorkbookError, match="non-numeric amount"):
+        with pytest.raises(WorkbookError, match="valor no numérico"):
             read()
     assert store.path.read_bytes() == before
 
@@ -214,13 +214,13 @@ def test_a_text_amount_in_a_matching_row_stops_with_a_workbook_error(store):
 # ---------------------------------------------------------------- every refusal of the workbook
 
 @pytest.mark.parametrize("changes,error", [
-    ({"company": " "}, "valid text"),
-    ({"number": "A\tB"}, "valid text"),
-    ({"legal_name": "x" * 501}, "valid text"),
-    ({"amount": Decimal("0")}, "positive and finite"),
-    ({"amount": Decimal("NaN")}, "positive and finite"),
-    ({"amount": Decimal("1.234")}, "two decimal places"),
-    ({"issued": None}, "issue date"),
+    ({"company": " "}, "texto válido"),
+    ({"number": "A\tB"}, "texto válido"),
+    ({"legal_name": "x" * 501}, "texto válido"),
+    ({"amount": Decimal("0")}, "positivo y finito"),
+    ({"amount": Decimal("NaN")}, "positivo y finito"),
+    ({"amount": Decimal("1.234")}, "más de dos decimales"),
+    ({"issued": None}, "fecha de emisión"),
 ])
 def test_an_invalid_reviewed_invoice_is_refused_before_opening_the_workbook(store, changes, error):
     before = store.path.read_bytes()
@@ -236,10 +236,10 @@ def _edit(store, change):
 
 
 @pytest.mark.parametrize("change,error", [
-    (lambda wb: setattr(wb["Hoja1"], "title", "Otra"), "sheet is missing"),
-    (lambda wb: wb["Hoja1"].cell(2, 3, "Proveedor"), "headers differ"),
-    (lambda wb: wb["Hoja1"].cell(2, 6, "Notas"), "Column F is occupied"),
-    (lambda wb: wb["Hoja1"].cell(5, 6, "dato"), "Column F contains data"),
+    (lambda wb: setattr(wb["Hoja1"], "title", "Otra"), "No existe la hoja"),
+    (lambda wb: wb["Hoja1"].cell(2, 3, "Proveedor"), "encabezados del libro no coinciden"),
+    (lambda wb: wb["Hoja1"].cell(2, 6, "Notas"), "La columna F está ocupada"),
+    (lambda wb: wb["Hoja1"].cell(5, 6, "dato"), "La columna F tiene datos"),
 ])
 def test_a_workbook_with_another_layout_is_never_written(store, change, error):
     _edit(store, change)
@@ -256,7 +256,7 @@ def test_a_chartsheet_with_the_configured_name_is_refused(store):
         workbook["Hoja1"].title = "Datos"
         workbook.create_chartsheet("Hoja1").add_chart(BarChart())
     _edit(store, chart)
-    with pytest.raises(WorkbookError, match="not a worksheet"):
+    with pytest.raises(WorkbookError, match="no es una hoja de cálculo"):
         store.record([invoice()])
 
 
@@ -281,7 +281,7 @@ def test_registration_status_reads_incomplete_conflicting_and_dated_rows(store):
     _edit(store, duplicated)
     status = store.registration_status("TEST-001", "Example SAS", date(2024, 1, 2), Decimal("1234.56"), "COP")
     assert status == "conflict"
-    with pytest.raises(WorkbookError, match="duplicated"):
+    with pytest.raises(WorkbookError, match="repetido"):
         store.record([invoice()])
 
 
@@ -294,7 +294,7 @@ def test_a_date_cell_without_time_matches_and_an_empty_amount_does_not(store):
 
 
 def test_a_historical_row_that_changed_since_the_review_is_not_linked(store):
-    with pytest.raises(WorkbookError, match="no longer matches"):
+    with pytest.raises(WorkbookError, match="ya no coincide"):
         store.record([invoice(legacy_row=3)])
 
 
@@ -315,11 +315,11 @@ def _broken_save(monkeypatch, change):
 
 
 @pytest.mark.parametrize("change,error", [
-    (lambda sheet: sheet.cell(2, 2, "Otra"), "headers differ"),
-    (lambda sheet: setattr(sheet["A1"], "value", "cambiado"), "an existing value changed"),
-    (lambda sheet: sheet.cell(3, 6, "OTRO"), "approved invoice"),
-    (lambda sheet: sheet.cell(3, 2, "Otra empresa"), "approved company"),
-    (lambda sheet: setattr(sheet.cell(3, 5), "number_format", "0"), "amount format"),
+    (lambda sheet: sheet.cell(2, 2, "Otra"), "encabezados del libro no coinciden"),
+    (lambda sheet: setattr(sheet["A1"], "value", "cambiado"), "cambió un valor existente"),
+    (lambda sheet: sheet.cell(3, 6, "OTRO"), "factura aprobada"),
+    (lambda sheet: sheet.cell(3, 2, "Otra empresa"), "empresa aprobada"),
+    (lambda sheet: setattr(sheet.cell(3, 5), "number_format", "0"), "formato del valor"),
 ])
 def test_a_save_that_does_not_verify_leaves_the_workbook_untouched(store, monkeypatch, change, error):
     _broken_save(monkeypatch, change)
@@ -342,7 +342,7 @@ def test_a_workbook_changed_during_the_review_is_not_overwritten(store, monkeypa
             store.path.write_bytes(store.path.read_bytes() + b"\0")
         return original(self, workbook)
     monkeypatch.setattr(module.InvoiceWorkbook, "_sheet", sheet)
-    with pytest.raises(WorkbookError, match="changed during review"):
+    with pytest.raises(WorkbookError, match="cambió durante la revisión"):
         store.record([invoice()])
 
 
@@ -351,7 +351,7 @@ def test_a_backup_that_does_not_match_stops_before_overwriting(store, monkeypatc
 
     monkeypatch.setattr(module.shutil, "copy2", lambda source, target: target.write_bytes(b"incompleta"))
     before = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="Backup verification"):
+    with pytest.raises(WorkbookError, match="verificación de la copia"):
         store.record([invoice()])
     assert store.path.read_bytes() == before
 
@@ -382,5 +382,5 @@ def test_the_same_invoice_twice_in_one_batch_is_written_once(store):
 def test_a_damaged_workbook_is_a_workbook_error(store):
     store.path.write_bytes(b"no es un libro")
     for read in (lambda: store.company_suggestions(), lambda: store.record([invoice()])):
-        with pytest.raises(WorkbookError, match="damaged"):
+        with pytest.raises(WorkbookError, match="dañado"):
             read()

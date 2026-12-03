@@ -13,7 +13,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from mail_invoices.classification_decisions import decisions_path
-from mail_invoices.documents import InvoiceCandidate
+from mail_invoices.documents import NUMBER_MISMATCH, REJECTED_FIELDS, InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
@@ -55,7 +55,7 @@ def batch_lock(path: Path) -> Generator[None]:
 def _json_default(value: object) -> str:
     if isinstance(value, (date, Decimal)):
         return str(value)
-    raise TypeError(f"Unsupported persisted value: {type(value).__name__}")
+    raise TypeError(f"Valor no admitido para guardar: {type(value).__name__}")
 
 
 def _review_source(source: str) -> str:
@@ -92,18 +92,18 @@ class BatchMessage:
     def from_report(cls, message: dict) -> BatchMessage:
         identity = message.get("conversation")
         if not identity:
-            raise ValueError("Cannot persist a message without a stable conversation identity")
+            raise ValueError("No se puede guardar un correo sin un identificador de conversación estable")
         context = message.get("classification_context", {})
         review_items = message.get("review_items", [])
         model_errors = {item.model_error for item in review_items if item.model_error}
         warnings = [
             error for error in message["errors"]
-            if error.startswith("Invoice number differs between subject and attachment:")
+            if error.startswith(NUMBER_MISMATCH)
         ]
         errors = [
             error for error in message["errors"]
             if error not in warnings
-            and not error.startswith("Rejected model fields:")
+            and not error.startswith(REJECTED_FIELDS)
             and error not in model_errors
         ]
         if len(review_items) > 10:
@@ -162,15 +162,27 @@ class BatchStateStore:
             ).fetchall()
         return [_decode(row[0]) for row in rows]
 
+    def forget_pending(self, conversation: str) -> None:
+        """Remove one message that is still pending; approved or executed work is never removed."""
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute(
+                "SELECT payload FROM messages WHERE scope=? AND conversation=?", (self.scope, conversation),
+            ).fetchone()
+            if row is None:
+                return
+            if _decode(row[0]).state != "pending":
+                raise ValueError("Solo se puede quitar un correo pendiente de aprobación")
+            connection.execute("DELETE FROM messages WHERE scope=? AND conversation=?", (self.scope, conversation))
+
     def save(self, messages: Sequence[BatchMessage]) -> None:
         for message in messages:
             if not message.conversation or message.state not in STATES:
-                raise ValueError("Invalid persisted conversation or state")
+                raise ValueError("Conversación o estado guardado inválido")
             if message.state in {"approved", "registered", "moving", "moved"}:
                 if not message.approver.strip() or not message.folder or not message.invoices:
-                    raise ValueError("Executable state requires approved invoices and destination")
+                    raise ValueError("Para ejecutarlo, el correo necesita facturas aprobadas y una carpeta de destino")
                 if message.errors or len(message.invoices) != len(message.items):
-                    raise ValueError("Executable state requires all invoices and no extraction errors")
+                    raise ValueError("Para ejecutarlo, el correo necesita todas sus facturas y ningún error de lectura")
                 for invoice in message.invoices:
                     invoice.validate()
         rows = [

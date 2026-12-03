@@ -5,7 +5,10 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from mail_invoices.documents import MAX_FILE_BYTES, InvoiceCandidate, rendered_xml
+from mail_invoices.documents import (
+    MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, REJECTED_FIELDS, TOO_LARGE, InvoiceCandidate,
+    rendered_xml,
+)
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.graph_mailbox import (
@@ -99,7 +102,7 @@ def _classify(
             result["errors"].extend(download_errors)
             result["body_digest"] = detail.body_digest
             if not paths:
-                result["errors"].append("No supported attachments downloaded")
+                result["errors"].append(NO_ATTACHMENTS)
             items = _review_items(paths, subject, ocr, model, result["errors"])
             if include_review_items:
                 result["review_items"] = items
@@ -113,13 +116,13 @@ def _classify(
                 fields = subject.split(";")
                 if len(fields) >= 4 and c.number and fields[2].strip() != c.number:
                     result["errors"].append(
-                        f"Invoice number differs between subject and attachment: {c.number}"
+                        NUMBER_MISMATCH + c.number
                     )
                 if item.model_error:
                     result["errors"].append(item.model_error)
                 if item.rejected_model_fields:
                     result["errors"].append(
-                        "Rejected model fields: " + ", ".join(item.rejected_model_fields)
+                        REJECTED_FIELDS + ", ".join(item.rejected_model_fields)
                     )
                 result["invoices"].append({
                     "source": c.source, "number": c.number,
@@ -173,7 +176,7 @@ def _review_items(paths: list[Path], subject: str, ocr, model, errors: list[str]
                 claimed.add(pair)
                 continue
         if path.stat().st_size > MAX_FILE_BYTES:
-            errors.append(f"{path.name}: larger than 10 MB")
+            errors.append(f"{path.name}: {TOO_LARGE}")
             path.unlink()
             continue
         extracted, issues = _extract_file(path, ocr, model)

@@ -35,7 +35,7 @@ def review_fields():
 def test_review_fields_reject_unsupported_currency():
     fields = review_fields()
     fields["currency"] = "USD"
-    with pytest.raises(ValueError, match="Only confirmed COP"):
+    with pytest.raises(ValueError, match="valores confirmados en COP"):
         reviewed_invoice_from_fields(fields)
 
 

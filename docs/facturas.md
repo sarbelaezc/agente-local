@@ -73,6 +73,13 @@ fallan mientras se prepara el lote, todo se detiene sin abrir el panel ni cambia
 los pendientes guardados. No se pueden ejecutar dos lotes a
 la vez.
 
+Un pendiente sin aprobar que muevas o borres en Outlook sale del lote en la
+siguiente ejecución: si la búsqueda no lo devuelve, el agente consulta en Graph (solo
+lectura) dónde está y lo quita de la base de lotes si ya no está en la bandeja de
+entrada. Sigue en el lote mientras esté en la bandeja, aunque quede fuera de los días
+buscados o del tamaño del lote. Nunca quita un correo aprobado, registrado,
+moviéndose o bloqueado, ni toca el Excel o el buzón.
+
 Ollama tarda unos 3 a 10 segundos por correo; el límite de 20 es lo que conviene
 revisar de una vez. Sin PowerShell:
 `.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --process-invoice-batch --batch-size 10 --days 90`.
@@ -236,6 +243,12 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **ZIP con fallos.** Si un archivo del ZIP falla y otro es válido, se conservan
   las facturas válidas y el fallo se informa (`adjunto.zip:archivo.pdf`); el correo
   sigue bloqueado hasta revisarlo, porque ese archivo podría ser otra factura.
+- **PDF que no es factura.** Un PDF cuyo texto no dice «factura» (por ejemplo, un
+  recibo de cobro) se informa como «El PDF no se reconoce como factura»: el correo
+  queda pendiente, sin registrarse en el Excel ni moverse. Para que deje de salir,
+  muévelo tú en Outlook.
+- **Fuentes de los PDF.** `fontTools` permite leer el texto de los PDF con fuentes
+  CFF Type1, como los de Sura, sin advertencias en la terminal.
 - **PDF escaneados.** Si un PDF no tiene texto, se leen hasta 5 páginas con
   Tesseract (`spa+eng`), con límites de tamaño y tiempo. Sin Tesseract, queda para
   revisión manual.
@@ -359,6 +372,13 @@ bloqueo de lotes simultáneos, el panel en
 Chromium (incluido un contraste mínimo de 4,5:1 en ambos temas y que la vista
 previa del valor lee los montos igual que el escritor del Excel) y el escritor de
 Excel con libros sintéticos.
+
+- Lote real (2026-12-03) con las correcciones de la versión 0.7.1: 3 de 4 correos
+  registrados y archivados con verificación; el cuarto, un recibo de cobro de Sura
+  sin la palabra «factura», quedó pendiente como se espera. El texto de ese PDF es
+  idéntico con y sin `fontTools`.
+- Pendiente movido en Outlook (2026-12-03): en el lote siguiente salió de la base
+  de lotes («1 pendiente quitado») y la ejecución terminó sin errores.
 
 - Cambios de presentación del panel (vista previa del valor, carpeta sugerida,
   barra compacta en el móvil) y aprobación desde el celular (2026-11-25): usados
