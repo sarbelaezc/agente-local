@@ -848,3 +848,31 @@ def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatc
     monkeypatch.setattr(classification, "MAX_FILE_BYTES", 1)
     report = classify()
     assert report["messages"][0]["errors"][0] == "FE-1.xml: supera los 10 MB"
+
+
+def test_the_folder_of_a_message_is_read_and_a_deleted_one_is_none(graph, mailbox):
+    graph.details["m-moved"] = {"folder": "id-salud", "body": "", "subject": "Recibo"}
+    assert mailbox.inbox_id() == "id-inbox"
+    assert mailbox.folder_of("m1") == "id-inbox"
+    assert mailbox.folder_of("m-moved") == "id-salud"
+    read = graph.get_json
+
+    def missing(url, params=None):
+        if url.endswith("/m-gone"):
+            raise gm.MailboxError("Graph respondio 404", status=404)
+        if url.endswith("/m-down"):
+            raise gm.MailboxError("Graph respondio 503", status=503)
+        if url.endswith("/m-other"):
+            return {"id": "otro", "parentFolderId": "id-inbox"}
+        if url.endswith("/m-bare"):
+            return {"id": "m-bare"}
+        return read(url, params)
+    graph.get_json = missing
+    assert mailbox.folder_of("m-gone") is None
+    with pytest.raises(gm.MailboxError, match="503"):
+        mailbox.folder_of("m-down")  # any other failure stops the run
+    with pytest.raises(LookupError, match="otro correo"):
+        mailbox.folder_of("m-other")
+    with pytest.raises(gm.MailboxError, match="sin carpeta"):
+        mailbox.folder_of("m-bare")
+    assert all(method == "GET" for method, _ in graph.requests) and graph.moves == []

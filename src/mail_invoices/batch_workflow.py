@@ -103,6 +103,33 @@ def _active_messages(
     )[:limit]
 
 
+def _forget_pending_out_of_inbox(
+    stored: dict[str, BatchMessage], seen: set[str], mailbox, journal: BatchStateStore,
+) -> None:
+    """Drop saved pending messages that someone moved or deleted in Outlook.
+
+    The search returns only part of the inbox (a date range and a batch size), so a
+    pending message it missed is looked up: it stays while it is still in the inbox.
+    Only unapproved messages are dropped; the workbook and the mailbox are not touched.
+    """
+    missing = [
+        message for conversation, message in stored.items()
+        if message.state == "pending" and conversation not in seen
+    ]
+    if not missing:
+        return
+    inbox = mailbox.inbox_id()
+    gone = [message for message in missing if mailbox.folder_of(message.conversation) != inbox]
+    for message in gone:
+        journal.forget_pending(message.conversation)
+        del stored[message.conversation]
+    if gone:
+        progress(
+            f"Ya no están en la bandeja de entrada: {_plural(len(gone), 'pendiente quitado', 'pendientes quitados')}"
+            " del lote (sin tocar el Excel ni el buzón)."
+        )
+
+
 def renewed_message(existing: BatchMessage | None, prepared: BatchMessage) -> BatchMessage | None:
     """What to save for a message just read from the mailbox; None keeps the stored one.
 
@@ -240,6 +267,8 @@ def _process_invoice_batch(
                     if renewed is not None:
                         journal.save([renewed])
                         stored[prepared.conversation] = renewed
+                seen = {raw["conversation"] for raw in report["messages"] if raw.get("conversation")}
+                _forget_pending_out_of_inbox(stored, seen, mailbox, journal)
                 active = _active_messages(list(stored.values()), batch_size, settings.excluded_senders)
                 progress(f"Clasificados {_plural(len(report['messages']), 'correo', 'correos')}.")
                 if missing_identity:

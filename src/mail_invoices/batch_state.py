@@ -162,6 +162,18 @@ class BatchStateStore:
             ).fetchall()
         return [_decode(row[0]) for row in rows]
 
+    def forget_pending(self, conversation: str) -> None:
+        """Remove one message that is still pending; approved or executed work is never removed."""
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute(
+                "SELECT payload FROM messages WHERE scope=? AND conversation=?", (self.scope, conversation),
+            ).fetchone()
+            if row is None:
+                return
+            if _decode(row[0]).state != "pending":
+                raise ValueError("Solo se puede quitar un correo pendiente de aprobación")
+            connection.execute("DELETE FROM messages WHERE scope=? AND conversation=?", (self.scope, conversation))
+
     def save(self, messages: Sequence[BatchMessage]) -> None:
         for message in messages:
             if not message.conversation or message.state not in STATES:

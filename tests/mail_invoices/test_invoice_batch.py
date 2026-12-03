@@ -844,3 +844,65 @@ def test_the_review_window_stops_its_panel_when_nothing_was_approved(stores, tmp
 ])
 def test_progress_names_each_state_in_spanish(state, text):
     assert batch_workflow._state_text(state) == text
+
+
+def test_only_a_pending_message_can_be_forgotten(stores):
+    journal, _, _ = stores
+    journal.save([pending("TEST-1"), approved("TEST-2")])
+    with pytest.raises(ValueError, match="pendiente de aprobación"):
+        journal.forget_pending("TEST-2")
+    journal.forget_pending("TEST-1")
+    journal.forget_pending("TEST-9")  # already gone: nothing to do
+    assert [message.conversation for message in journal.load()] == ["TEST-2"]
+
+
+class WhereIs:
+    """A mailbox that only answers where each message is now; it can move nothing."""
+
+    def __init__(self, folders):
+        self.folders, self.asked = folders, []
+
+    def inbox_id(self):
+        return "id-inbox"
+
+    def folder_of(self, identifier):
+        self.asked.append(identifier)
+        return self.folders[identifier]
+
+
+def test_pending_messages_moved_or_deleted_in_outlook_leave_the_batch(stores, capsys):
+    journal, _, _ = stores
+    saved = [pending("MOVED"), pending("DELETED"), pending("OLD"), pending("SEEN"), approved("APPROVED")]
+    journal.save(saved)
+    stored = {message.conversation: message for message in saved}
+    mailbox = WhereIs({"MOVED": "id-salud", "DELETED": None, "OLD": "id-inbox"})
+    batch_workflow._forget_pending_out_of_inbox(stored, {"SEEN"}, mailbox, journal)
+    # Only pending messages the search missed are looked up; one still in the inbox stays.
+    assert mailbox.asked == ["MOVED", "DELETED", "OLD"]
+    assert set(stored) == {"OLD", "SEEN", "APPROVED"}
+    assert {message.conversation for message in journal.load()} == {"OLD", "SEEN", "APPROVED"}
+    assert "2 pendientes quitados" in capsys.readouterr().err
+
+
+def test_without_missing_pending_messages_the_mailbox_is_not_asked(stores):
+    journal, _, _ = stores
+    stored = {"SEEN": pending("SEEN"), "APPROVED": approved("APPROVED")}
+
+    class NoLookups:
+        def inbox_id(self):
+            pytest.fail("Mailbox asked")
+    batch_workflow._forget_pending_out_of_inbox(stored, {"SEEN"}, NoLookups(), journal)
+    assert set(stored) == {"SEEN", "APPROVED"}
+
+
+def test_a_batch_run_drops_a_pending_message_moved_in_outlook(stores, monkeypatch, tmp_path):
+    journal, workbook, _ = stores
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    journal = BatchStateStore(journal.path, batch_scope(settings))
+    journal.save([pending("RECIBO")])
+    monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
+    monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(WhereIs({"RECIBO": "id-otra"})))
+    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": []})
+    monkeypatch.setattr(batch_workflow, "BatchReviewPanel", lambda *a, **kw: pytest.fail("Panel opened"))
+    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 0
+    assert journal.load() == []

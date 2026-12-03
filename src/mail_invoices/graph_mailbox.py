@@ -417,6 +417,30 @@ class GraphMailbox:
             raise MailboxError("Mensaje sin cuerpo o carpeta reconocibles.")
         return MessageDetail(identifier, _sender(raw), _subject(raw), body[:BODY_LIMIT], folder)
 
+    def inbox_id(self) -> str:
+        folder = self.client.get_json(f"{GRAPH_ROOT}/me/mailFolders/inbox", {"$select": "id"})
+        identifier = folder.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            raise MailboxError("Carpeta del sistema sin identificador reconocible.")
+        return identifier
+
+    def folder_of(self, identifier: str) -> str | None:
+        """The folder that holds the message now, or None when it no longer exists."""
+        try:
+            raw = self.client.get_json(
+                f"{GRAPH_ROOT}/me/messages/{quote(identifier, safe='')}", {"$select": "id,parentFolderId"},
+            )
+        except MailboxError as error:
+            if error.status == 404:
+                return None
+            raise
+        folder = raw.get("parentFolderId")
+        if raw.get("id") != identifier:
+            raise LookupError("Graph devolvió otro correo")
+        if not isinstance(folder, str) or not folder:
+            raise MailboxError("Mensaje sin carpeta reconocible.")
+        return folder
+
     def download_attachments(self, identifier: str, target_dir: Path) -> tuple[list[Path], list[str]]:
         """Save the message's PDF, XML and ZIP files; links and attached e-mails are skipped."""
         target_dir.mkdir(parents=True, exist_ok=True)
