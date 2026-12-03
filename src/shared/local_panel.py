@@ -32,6 +32,8 @@ AUTHORITY_PATH = "/certificado-red-de-casa.crt"
 # What an unpaired device may reach on the network server: the pairing page and its calls.
 PAIRING_GETS = {"/emparejar", "/api/pairing/info", AUTHORITY_PATH}
 PAIRING_POSTS = {"/api/pairing/request", "/api/pairing/confirm"}
+# The largest oversized body read and dropped before answering; a bigger one is left unread.
+MAX_DISCARDED_BODY = 1_000_000
 
 
 class LocalPanelHandler(BaseHTTPRequestHandler):
@@ -161,6 +163,12 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         """The request's JSON object, within the size limit; ValueError otherwise."""
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= self.max_body:
+            # The unread body must not be taken as a next request. Closing with it unread makes
+            # Windows reset the connection, and the client can lose the answer, so a body of a
+            # bounded size is read and dropped first.
+            self.close_connection = True
+            if 0 < length <= MAX_DISCARDED_BODY:
+                self.rfile.read(length)
             raise ValueError("Tamaño de solicitud inválido.")
         try:
             raw = json.loads(self.rfile.read(length))

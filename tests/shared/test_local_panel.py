@@ -11,7 +11,7 @@ import pytest
 from mail_invoices.review_server import ReviewPanel
 from monthly_close.server import create_server
 from monthly_close.store import Store
-from shared.local_panel import LocalPanelHandler
+from shared.local_panel import MAX_DISCARDED_BODY, LocalPanelHandler
 
 CHECKS = ("valid_host", "respond", "json_response", "allowed_get", "allowed_post", "read_json", "route")
 
@@ -89,6 +89,17 @@ def _handler(server, headers):
     handler = LocalPanelHandler.__new__(LocalPanelHandler)
     handler.server, handler.headers = server, headers
     return handler
+
+
+@pytest.mark.parametrize("length, read", [(200, 200), (MAX_DISCARDED_BODY + 1, 0)])
+def test_an_oversized_body_is_dropped_within_a_bound_and_ends_the_connection(length, read):
+    import io
+
+    handler = _handler(object(), {"Content-Length": str(length)})
+    handler.max_body, handler.rfile = 100, io.BytesIO(b"x" * length)
+    with pytest.raises(ValueError, match="Tamaño de solicitud inválido."):
+        handler.read_json()
+    assert handler.close_connection is True and handler.rfile.tell() == read
 
 
 def test_a_handler_outside_an_http_server_accepts_no_host_or_origin():
