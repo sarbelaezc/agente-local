@@ -22,7 +22,7 @@ Cómo trabaja:
 
 | Funcionalidad | Estado | Comando principal | Guía |
 |---|---|---|---|
-| Cierre mensual de gastos | En uso con datos reales de 2026. Pendiente: primera ejecución de la tarea programada | `.\scripts\agente-local.ps1 import` | [docs/cierre-mensual.md](docs/cierre-mensual.md) |
+| Cierre mensual de gastos | Estable; en uso con datos reales de 2026, incluido el cierre programado de noviembre | `.\scripts\agente-local.ps1 import` | [docs/cierre-mensual.md](docs/cierre-mensual.md) |
 | Facturas electrónicas de Hotmail | En uso con el buzón real | `.\scripts\agente-local.ps1 invoices` | [docs/facturas.md](docs/facturas.md) |
 
 Lo verificado y lo pendiente de cada una está en la sección **Estado** de su guía.
