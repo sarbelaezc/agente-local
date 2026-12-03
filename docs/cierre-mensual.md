@@ -1289,6 +1289,11 @@ archivos de la carpeta nunca se tocan.
   con decisión. Las 167 compras que cuentan (121 familiares y 46 personales)
   tienen su tasa y su valor en COP; los 9 sin tasa están excluidos y no suman al
   estimado.
+- Primera ejecución real de la tarea programada (2026-11-30, 22:53): cerró 2026-11
+  en unos 3 minutos con resultado 0 y sin ejecuciones perdidas. Leyó Outlook y el
+  Gmail de Manuela solo con cambios, 145 extractos y 3 créditos sin duplicados ni
+  cambios inesperados, 8 informes de Invesbot sin contar aportes de nuevo, y escribió
+  `last-close.txt` con 0 avisos sin extraer y 4 dudas abiertas para decidir en el panel.
 - Informes de Invesbot (2026-11-25), con `import`: 8 informes mensuales de un plan de
   Santiago (febrero a septiembre) leídos y cuadrados; un «No cuenta» pasó a Inversión
   con su auditoría y ningún movimiento se creó. El informe más reciente cuadra con lo
@@ -1313,7 +1318,6 @@ archivos de la carpeta nunca se tocan.
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
-- La primera ejecución real de la tarea programada.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes de Manuela.
