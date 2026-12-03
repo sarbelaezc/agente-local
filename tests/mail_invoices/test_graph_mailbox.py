@@ -290,9 +290,9 @@ def test_an_unrecognized_system_folder_stops(folder):
 
 def test_ambiguous_or_unknown_folders_stop(mailbox, graph):
     graph.root.append({"id": "id-salud-2", "displayName": "Salud", "childFolderCount": 0})
-    with pytest.raises(LookupError, match="ambiguous"):
+    with pytest.raises(LookupError, match="ambiguo"):
         mailbox.folders()
-    with pytest.raises(LookupError, match="missing or ambiguous"):
+    with pytest.raises(LookupError, match="no existe o es ambigua"):
         gm.GraphMailbox(FakeGraph()).folder("No existe")
 
 
@@ -318,7 +318,7 @@ def test_candidate_text_filter_ignores_accents_and_case(mailbox):
     assert [c.id for c in gm.filter_candidates(candidates, "FE-1")] == ["m1"]
     assert [c.id for c in gm.filter_candidates(candidates, "SÚ FACTURA")] == ["m1"]
     assert gm.filter_candidates(candidates, "RECIBO DE LUZ") == []
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ValueError, match="vacío"):
         gm.filter_candidates(candidates, "  ")
 
 
@@ -346,7 +346,7 @@ def test_history_reads_only_authorized_folders(mailbox):
     assert gm.read_history(mailbox, []) == []
     history = gm.read_history(mailbox, ["Salud"])
     assert [(item.sender, item.subject, item.folder) for item in history] == [(SENDER, "Factura antigua", "Salud")]
-    with pytest.raises(ValueError, match="limit"):
+    with pytest.raises(ValueError, match="límite"):
         gm.read_history(mailbox, ["Salud"], limit=6)
 
 
@@ -363,7 +363,7 @@ def approved_data(**changes):
 
 @pytest.mark.parametrize("approved,eligible", [(False, True), (True, False), (False, False)])
 def test_movement_gate_never_touches_the_mailbox_without_both_approvals(approved, eligible):
-    with pytest.raises(ValueError, match="registration"):
+    with pytest.raises(ValueError, match="registro verificado"):
         gm.move_registered_message(None, {"eligible": eligible}, "Salud", approved=approved)
 
 
@@ -377,8 +377,8 @@ def test_an_approved_message_is_moved_once_and_verified(mailbox, graph):
 
 
 @pytest.mark.parametrize("changes,error", [
-    ({"subject": "Otro asunto"}, "metadata changed"),
-    ({"body_digest": "0" * 64}, "body changed after review"),
+    ({"subject": "Otro asunto"}, "datos de la conversación cambiaron"),
+    ({"body_digest": "0" * 64}, "cambió después de revisarlo"),
 ])
 def test_a_message_that_changed_after_review_is_never_moved(mailbox, graph, changes, error):
     with pytest.raises(gm.MessageChanged, match=error):
@@ -387,13 +387,13 @@ def test_a_message_that_changed_after_review_is_never_moved(mailbox, graph, chan
 
 
 def test_verification_fails_when_the_message_is_elsewhere(mailbox):
-    with pytest.raises(LookupError, match="Destination verification failed"):
+    with pytest.raises(LookupError, match="No se pudo verificar el destino"):
         gm.verify_destination(mailbox, approved_data(), "Salud")
 
 
 def test_a_move_that_changes_the_identity_is_flagged(mailbox, graph):
     graph.post_json = lambda url, payload: {"id": "otro"}
-    with pytest.raises(LookupError, match="identity"):
+    with pytest.raises(LookupError, match="identidad"):
         gm.move_registered_message(mailbox, approved_data(), "Salud", approved=True)
 
 
@@ -555,7 +555,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
 
 @pytest.mark.parametrize("change,error", [
     (lambda g: setattr(g, "root", "no-es-lista"), "lista no reconocida"),
-    (lambda g: g.root.append({"id": "x", "displayName": "", "childFolderCount": 0}), "recognizable name"),
+    (lambda g: g.root.append({"id": "x", "displayName": "", "childFolderCount": 0}), "nombre reconocible"),
     (lambda g: g.root.append({"id": "x", "displayName": "Raro", "childFolderCount": -1}), "subcarpetas"),
 ])
 def test_an_unexpected_folder_answer_stops(graph, change, error):
@@ -632,7 +632,7 @@ def test_a_message_without_subject_is_skipped_as_candidate(graph):
 
 
 @pytest.mark.parametrize("detail,error", [
-    ({"id": "otro"}, "another message"),
+    ({"id": "otro"}, "otro correo"),
     ({"body": None}, "cuerpo"),
 ])
 def test_an_unexpected_message_answer_stops(graph, detail, error):
@@ -721,7 +721,7 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     def extract(path, ocr, model):
         seen.append(path.name)
         if path.suffix == ".pdf" and path.name != "FE-1.pdf" and "copia" not in path.name:
-            return [], [{"source": path.name, "error": "Scanned PDF", "requires_review": True}]
+            return [], [{"source": path.name, "error": "PDF escaneado", "requires_review": True}]
         return [(InvoiceCandidate(path.name, "d", "FE-1" if path.suffix == ".xml" else "", method=path.suffix[1:]), (), None)], []
 
     monkeypatch.setattr(workflow, "_extract_file", extract)
@@ -761,7 +761,7 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
 
 def test_history_is_limited_to_five_messages_per_folder(mailbox):
     for limit in (0, 6):
-        with pytest.raises(ValueError, match="between 1 and 5"):
+        with pytest.raises(ValueError, match="entre 1 y 5"):
             mailbox.history(["Salud"], limit)
 
 
@@ -773,7 +773,7 @@ def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
 
 def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
     graph.details["m1"]["folder"] = "id-salud"
-    with pytest.raises(LookupError, match="metadata differs"):
+    with pytest.raises(LookupError, match="no coinciden; revisa Outlook"):
         gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
 
 

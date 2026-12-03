@@ -270,7 +270,7 @@ def is_invoice_candidate(candidate: InboxCandidate) -> bool:
 def filter_candidates(candidates: list[InboxCandidate], text: str) -> list[InboxCandidate]:
     query = _plain(text.strip())
     if not query:
-        raise ValueError("Candidate text filter cannot be empty")
+        raise ValueError("El filtro de texto de candidatos no puede estar vacío")
     return [candidate for candidate in candidates if query in _plain(candidate.text)]
 
 
@@ -290,14 +290,14 @@ def safe_file_name(name: str, taken: set[str]) -> str:
 def _sender(message: dict) -> str:
     address = ((message.get("from") or {}).get("emailAddress") or {}).get("address")
     if not isinstance(address, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+", address):
-        raise LookupError("Message sender is missing or ambiguous")
+        raise LookupError("Falta el remitente del correo o es ambiguo")
     return address
 
 
 def _subject(message: dict) -> str:
     subject = message.get("subject")
     if not isinstance(subject, str) or not subject.strip():
-        raise LookupError("Message subject is empty")
+        raise LookupError("El asunto del correo está vacío")
     return subject.strip()
 
 
@@ -357,7 +357,7 @@ class GraphMailbox:
                 identifier, name = raw.get("id"), raw.get("displayName")
                 children = raw.get("childFolderCount")
                 if not isinstance(identifier, str) or not isinstance(name, str) or not name.strip():
-                    raise LookupError("Outlook folder has no recognizable name")
+                    raise LookupError("Carpeta de Outlook sin nombre reconocible")
                 if type(children) is not int or children < 0:
                     raise MailboxError("Cantidad de subcarpetas no verificable.")
                 if identifier in system or name.casefold() in SYSTEM_FOLDERS and not parent:
@@ -368,14 +368,14 @@ class GraphMailbox:
                     pending.append((path, f"{GRAPH_ROOT}/me/mailFolders/{quote(identifier, safe='')}/childFolders"))
         paths = [folder.path for folder in found]
         if len(paths) != len(set(paths)):
-            raise LookupError("Primary mailbox folder tree is ambiguous")
+            raise LookupError("El árbol de carpetas del buzón principal es ambiguo")
         self._folders = sorted(found, key=lambda folder: folder.path.casefold())
         return self._folders
 
     def folder(self, path: str) -> MailFolder:
         matches = [folder for folder in self.folders() if folder.path == path]
         if len(matches) != 1:
-            raise LookupError(f"Destination path is missing or ambiguous: {path}")
+            raise LookupError(f"La carpeta de destino no existe o es ambigua: {path}")
         return matches[0]
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
@@ -410,7 +410,7 @@ class GraphMailbox:
             {"$select": "id,subject,from,body,parentFolderId"},
         )
         if raw.get("id") != identifier:
-            raise LookupError("Graph returned another message")
+            raise LookupError("Graph devolvió otro correo")
         body = (raw.get("body") or {}).get("content")
         folder = raw.get("parentFolderId")
         if not isinstance(body, str) or not isinstance(folder, str):
@@ -445,7 +445,7 @@ class GraphMailbox:
     def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
         """Sender and subject of the latest messages in explicitly authorized folders."""
         if not 1 <= limit <= 5:
-            raise ValueError("History pilot limit must be between 1 and 5")
+            raise ValueError("El límite del historial debe estar entre 1 y 5")
         history = []
         for path in authorized:
             folder = self.folder(path)
@@ -489,7 +489,7 @@ def scan_candidates(mailbox: GraphMailbox, days: int, today: date) -> list[Inbox
 
 def read_history(mailbox: GraphMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
     if not 1 <= limit <= 5:
-        raise ValueError("History pilot limit must be between 1 and 5")
+        raise ValueError("El límite del historial debe estar entre 1 y 5")
     if not authorized:
         return []
     assert mailbox is not None
@@ -505,18 +505,18 @@ def verify_destination(mailbox: GraphMailbox, message: dict, folder: str) -> Non
     destination = mailbox.folder(folder)
     detail = mailbox.message(message["conversation"])
     if detail.folder_id != destination.id:
-        raise LookupError("Destination verification failed; review Outlook manually")
+        raise LookupError("No se pudo verificar el destino; revisa Outlook a mano")
     if not _same_identity(detail, message):
-        raise LookupError("Destination message metadata differs; review Outlook manually")
+        raise LookupError("Los datos del correo en el destino no coinciden; revisa Outlook a mano")
 
 
 def verify_unchanged(mailbox: GraphMailbox, message: dict) -> MessageDetail:
     """The message as it is now, only if it is still the reviewed one."""
     detail = mailbox.message(message["conversation"])
     if not _same_identity(detail, message):
-        raise MessageChanged("Conversation metadata changed; movement blocked")
+        raise MessageChanged("Los datos de la conversación cambiaron; movimiento bloqueado")
     if message.get("body_digest") and detail.body_digest != message["body_digest"]:
-        raise MessageChanged("Message body changed after review; movement blocked")
+        raise MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado")
     return detail
 
 
@@ -526,7 +526,7 @@ def move_registered_message(
 ) -> None:
     """Move one approved, registered message after checking it is still the reviewed one."""
     if not approved or not message["eligible"]:
-        raise ValueError("Movement requires verified registration and explicit approval")
+        raise ValueError("Mover el correo requiere el registro verificado y una aprobación explícita")
     destination = mailbox.folder(folder)
     detail = verify_unchanged(mailbox, message)
     # No retries after this side effect: a verification failure requires manual review.
@@ -536,6 +536,6 @@ def move_registered_message(
     message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
-        raise LookupError("Graph changed the message identity while moving; review Outlook manually")
+        raise LookupError("Graph cambió la identidad del correo al moverlo; revisa Outlook a mano")
     verify_destination(mailbox, message, folder)
     message["movement_status"] = "verified"

@@ -21,22 +21,22 @@ def render_pdf_pages(
     try:
         pdf = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as exc:
-        raise DocumentError("Scanned PDF cannot be rendered for OCR") from exc
+        raise DocumentError("No se puede renderizar el PDF escaneado para el OCR") from exc
     images = []
     try:
         if len(pdf) > max_pages:
-            raise DocumentError(f"Scanned PDF exceeds the {max_pages}-page OCR limit")
+            raise DocumentError(f"El PDF escaneado supera el límite de {max_pages} páginas del OCR")
         for index in range(len(pdf)):
             page = pdf[index]
             try:
                 width, height = page.get_size()
                 if width * scale * height * scale > MAX_PAGE_PIXELS:
-                    raise DocumentError("Scanned PDF page is too large for OCR")
+                    raise DocumentError("Una página del PDF escaneado es demasiado grande para el OCR")
                 # pypdfium2 supports fractional scaling but infers int from its default.
                 try:
                     image = page.render(scale=scale, grayscale=True).to_pil()  # pyright: ignore[reportArgumentType]
                 except pdfium.PdfiumError as exc:
-                    raise DocumentError("Scanned PDF page cannot be rendered for OCR") from exc
+                    raise DocumentError("No se puede renderizar una página del PDF escaneado para el OCR") from exc
                 buffer = BytesIO()
                 image.save(buffer, format="PNG")
                 images.append(buffer.getvalue())
@@ -59,7 +59,7 @@ class TesseractOcr:
         max_pages: int = MAX_OCR_PAGES,
     ) -> None:
         if not re.fullmatch(r"[a-z_]+(?:\+[a-z_]+)*", languages):
-            raise ValueError("OCR languages must look like 'spa+eng'")
+            raise ValueError("Los idiomas del OCR deben tener la forma 'spa+eng'")
         self._executable = executable
         self._tessdata_dir = tessdata_dir
         self._languages = languages
@@ -74,18 +74,18 @@ class TesseractOcr:
 
     def image_text(self, png: bytes) -> str:
         if not self._executable.is_file():
-            raise DocumentError("Tesseract executable not found; scanned PDF requires manual review")
+            raise DocumentError("No se encontró Tesseract; el PDF escaneado requiere revisión manual")
         try:
             completed = subprocess.run(
                 self._command(), input=png, capture_output=True,
                 timeout=self._timeout, check=False,
             )
         except subprocess.TimeoutExpired as exc:
-            raise DocumentError("OCR timed out; scanned PDF requires manual review") from exc
+            raise DocumentError("El OCR tardó demasiado; el PDF escaneado requiere revisión manual") from exc
         except OSError as exc:
-            raise DocumentError("Tesseract could not be started") from exc
+            raise DocumentError("No se pudo iniciar Tesseract") from exc
         if completed.returncode != 0:
-            raise DocumentError("Tesseract failed; check the OCR languages and tessdata_dir")
+            raise DocumentError("Tesseract falló; revisa los idiomas del OCR y tessdata_dir")
         return completed.stdout.decode("utf-8", errors="replace")
 
     def pdf_text(self, data: bytes) -> str:
@@ -95,6 +95,6 @@ class TesseractOcr:
             text = self.image_text(png)
             size += len(text)
             if size > MAX_PDF_TEXT:
-                raise DocumentError("OCR text exceeds the pilot limit")
+                raise DocumentError("El texto del OCR supera el límite")
             texts.append(text)
         return "\n".join(texts)

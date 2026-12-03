@@ -42,7 +42,7 @@ class FakeOcr:
 
 
 def test_scanned_pdf_without_ocr_requires_manual_review():
-    with pytest.raises(DocumentError, match="manual review"):
+    with pytest.raises(DocumentError, match="revisión manual"):
         parse_document(_scanned_pdf(PDF_LINES), "scan.pdf")
 
 
@@ -57,7 +57,7 @@ def test_scanned_pdf_uses_ocr_text_and_requires_review():
 
 def test_missing_tesseract_fails_safely(tmp_path):
     ocr = TesseractOcr(tmp_path / "missing.exe")
-    with pytest.raises(DocumentError, match="not found"):
+    with pytest.raises(DocumentError, match="No se encontró"):
         parse_document(_scanned_pdf(PDF_LINES), "scan.pdf", ocr)
 
 
@@ -111,7 +111,7 @@ def test_a_page_that_cannot_be_rendered_needs_manual_review(monkeypatch):
             pass
 
     monkeypatch.setattr(ocr.pdfium, "PdfDocument", lambda data: Document())
-    with pytest.raises(DocumentError, match="cannot be rendered"):
+    with pytest.raises(DocumentError, match="No se puede renderizar"):
         ocr.render_pdf_pages(b"%PDF")
 
 
@@ -120,13 +120,13 @@ def test_ocr_limits_and_tesseract_failures_need_manual_review(tmp_path, monkeypa
 
     from mail_invoices import ocr
 
-    with pytest.raises(DocumentError, match="cannot be rendered"):
+    with pytest.raises(DocumentError, match="No se puede renderizar"):
         ocr.render_pdf_pages(b"no es un pdf")
     pages = _scanned_pdf(["x"])
-    with pytest.raises(DocumentError, match="0-page OCR limit"):
+    with pytest.raises(DocumentError, match="límite de 0 páginas del OCR"):
         ocr.render_pdf_pages(pages, max_pages=0)
     monkeypatch.setattr(ocr, "MAX_PAGE_PIXELS", 10)
-    with pytest.raises(DocumentError, match="too large"):
+    with pytest.raises(DocumentError, match="demasiado grande"):
         ocr.render_pdf_pages(pages)
     monkeypatch.undo()
 
@@ -143,14 +143,14 @@ def test_ocr_limits_and_tesseract_failures_need_manual_review(tmp_path, monkeypa
         return run
 
     for run, message in (
-        (answer(error=subprocess.TimeoutExpired("tesseract", 1)), "timed out"),
-        (answer(error=OSError("bloqueado")), "could not be started"),
-        (answer(returncode=1), "Tesseract failed"),
+        (answer(error=subprocess.TimeoutExpired("tesseract", 1)), "tardó demasiado"),
+        (answer(error=OSError("bloqueado")), "No se pudo iniciar Tesseract"),
+        (answer(returncode=1), "Tesseract falló"),
     ):
         monkeypatch.setattr(ocr.subprocess, "run", run)
         with pytest.raises(DocumentError, match=message):
             engine.image_text(b"png")
     monkeypatch.setattr(ocr.subprocess, "run", answer(stdout=b"x" * 70000))
     monkeypatch.setattr(ocr, "render_pdf_pages", lambda data, pages: [b"png"])
-    with pytest.raises(DocumentError, match="OCR text exceeds"):
+    with pytest.raises(DocumentError, match="texto del OCR supera el límite"):
         engine.pdf_text(b"%PDF")

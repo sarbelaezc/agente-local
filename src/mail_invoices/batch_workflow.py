@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from mail_invoices.assist import to_json
 from mail_invoices.batch_review import (
-    LegacyDecisionRequired, approve_batch, batch_result, batch_view, refresh_view,
+    STATE_TEXT, LegacyDecisionRequired, approve_batch, batch_result, batch_view, refresh_view,
 )
 from mail_invoices.batch_state import (
     BatchMessage, BatchStateStore, batch_lock, batch_scope, batch_state_path,
@@ -34,6 +34,12 @@ def progress(text: str) -> None:
     """A step of the run on standard error (kept in the run log): counts and states only,
     never subjects, senders or invoice data."""
     print(text, file=sys.stderr, flush=True)
+
+
+def _state_text(state: str) -> str:
+    """The state as the panel names it, to continue a sentence."""
+    text = STATE_TEXT.get(state, state)
+    return text[:1].lower() + text[1:]  # only the first letter: «Excel» keeps its capital
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -259,16 +265,17 @@ def _process_invoice_batch(
                 try:
                     execute_message(message, journal, workbook, decisions, mailbox)
                 except (OSError, ValueError, LookupError, sqlite3.Error, MailboxError) as error:
-                    progress(f"Correo {position} de {len(active)}: {message.state}; detenido: {error}")
+                    progress(f"Correo {position} de {len(active)}: {_state_text(message.state)}; detenido: {error}")
                     failed = True
                     # Stop the batch on failures; remaining durable approvals can be resumed.
                     break
-                progress(f"Correo {position} de {len(active)}: {message.state}.")
+                progress(f"Correo {position} de {len(active)}: {_state_text(message.state)}.")
             window.finish(batch_result(active, failed))
         states: dict[str, int] = {}
         for message in active:
             states[message.state] = states.get(message.state, 0) + 1
-        progress("Estados al terminar: " + ", ".join(f"{state} {count}" for state, count in sorted(states.items())) + ".")
+        progress("Estados al terminar: " + "; ".join(
+            f"{_state_text(state)}: {count}" for state, count in sorted(states.items())) + ".")
         print(to_json({
             "messages": [
                 {"conversation": message.conversation, "state": message.state,

@@ -55,7 +55,7 @@ def batch_lock(path: Path) -> Generator[None]:
 def _json_default(value: object) -> str:
     if isinstance(value, (date, Decimal)):
         return str(value)
-    raise TypeError(f"Unsupported persisted value: {type(value).__name__}")
+    raise TypeError(f"Valor no admitido para guardar: {type(value).__name__}")
 
 
 def _review_source(source: str) -> str:
@@ -92,7 +92,7 @@ class BatchMessage:
     def from_report(cls, message: dict) -> BatchMessage:
         identity = message.get("conversation")
         if not identity:
-            raise ValueError("Cannot persist a message without a stable conversation identity")
+            raise ValueError("No se puede guardar un correo sin un identificador de conversación estable")
         context = message.get("classification_context", {})
         review_items = message.get("review_items", [])
         model_errors = {item.model_error for item in review_items if item.model_error}
@@ -165,12 +165,12 @@ class BatchStateStore:
     def save(self, messages: Sequence[BatchMessage]) -> None:
         for message in messages:
             if not message.conversation or message.state not in STATES:
-                raise ValueError("Invalid persisted conversation or state")
+                raise ValueError("Conversación o estado guardado inválido")
             if message.state in {"approved", "registered", "moving", "moved"}:
                 if not message.approver.strip() or not message.folder or not message.invoices:
-                    raise ValueError("Executable state requires approved invoices and destination")
+                    raise ValueError("Para ejecutarlo, el correo necesita facturas aprobadas y una carpeta de destino")
                 if message.errors or len(message.invoices) != len(message.items):
-                    raise ValueError("Executable state requires all invoices and no extraction errors")
+                    raise ValueError("Para ejecutarlo, el correo necesita todas sus facturas y ningún error de lectura")
                 for invoice in message.invoices:
                     invoice.validate()
         rows = [

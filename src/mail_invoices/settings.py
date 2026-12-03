@@ -18,7 +18,7 @@ AUTHORITIES = {"consumers", "common"}
 def _path(value: str) -> Path:
     expanded = os.path.expandvars(value)
     if re.search(r"%[^%]+%", expanded):
-        raise ValueError("A required environment variable for a local path is unset")
+        raise ValueError("Falta una variable de entorno necesaria para una ruta local")
     path = Path(expanded).expanduser()
     # Relative paths are anchored at the project, not at whatever folder the command ran from.
     return path if path.is_absolute() else REPO_ROOT / path
@@ -56,7 +56,7 @@ def _ollama_settings(
         ollama = root.get("ollama")
     ollama = ollama or {}
     if not isinstance(ollama, dict):
-        raise ValueError("ollama, ocr and folder_rules must be mappings")
+        raise ValueError("ollama, ocr y folder_rules deben ser secciones con claves")
     url = validate_local_url(str(ollama.get("url", "http://127.0.0.1:11434")))
     return ollama, url
 
@@ -68,7 +68,7 @@ def _excluded_senders(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list) or not all(isinstance(item, str) and SENDER_RULE.fullmatch(item.strip()) for item in value):
-        raise ValueError("invoices.excluded_senders must be a list of exact addresses or @domain entries")
+        raise ValueError("invoices.excluded_senders debe ser una lista de direcciones exactas o de entradas @dominio")
     return tuple(dict.fromkeys(item.strip().lower() for item in value))
 
 
@@ -81,21 +81,21 @@ def is_excluded_sender(sender: str, rules: tuple[str, ...]) -> bool:
 def load_settings(path: Path) -> MailSettings:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError("Mail configuration must be a mapping")
+        raise ValueError("La configuración del correo debe ser una sección con claves")
     unified = "invoices" in raw
     root = raw
     if unified:
         raw = root.get("invoices")
         if not isinstance(raw, dict):
-            raise ValueError("invoices configuration must be a mapping")
+            raise ValueError("La configuración de invoices debe ser una sección con claves")
     ollama, ollama_url = _ollama_settings(root, raw, unified)
     limit = int(raw.get("batch_limit", 20))
     if not 1 <= limit <= 50:
-        raise ValueError("Pilot batch limit must be between 1 and 50")
+        raise ValueError("El límite del lote debe estar entre 1 y 50")
     ocr = raw.get("ocr") or {}
     rules = raw.get("folder_rules") or {}
     if not isinstance(ocr, dict) or not isinstance(rules, dict):
-        raise ValueError("ollama, ocr and folder_rules must be mappings")
+        raise ValueError("ollama, ocr y folder_rules deben ser secciones con claves")
     tessdata = ocr.get("tessdata_dir")
     client_id = str(raw.get("graph_client_id") or "").strip()
     if not CLIENT_ID.fullmatch(client_id):
@@ -104,7 +104,7 @@ def load_settings(path: Path) -> MailSettings:
         )
     authority = str(raw.get("graph_authority", "consumers"))
     if authority not in AUTHORITIES:
-        raise ValueError("invoices.graph_authority must be consumers or common")
+        raise ValueError("invoices.graph_authority debe ser consumers o common")
     return MailSettings(
         client_id, _path(raw["workbook"]), _path(raw["backup_dir"]),
         str(raw.get("sheet", "Hoja1")), limit,

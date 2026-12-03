@@ -379,20 +379,20 @@ def test_changed_registered_message_requires_manual_reapproval(stores, monkeypat
     monkeypatch.setattr(
         batch_workflow, "move_registered_message",
         lambda *args, **kwargs: (_ for _ in ()).throw(
-            MessageChanged("Message body changed after review; movement blocked")
+            MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado")
         ),
     )
 
-    with pytest.raises(LookupError, match="body changed"):
+    with pytest.raises(LookupError, match="cuerpo del correo cambió"):
         batch_workflow.execute_message(message, journal, workbook, decisions, None)
 
     persisted = journal.load()[0]
     assert persisted.state == "blocked"
-    assert persisted.last_error == "Message body changed after review; movement blocked"
+    assert persisted.last_error == "El cuerpo del correo cambió después de revisarlo; movimiento bloqueado"
 
 
 @pytest.mark.parametrize("error,state", [
-    (MessageChanged("Message body changed after review; movement blocked"), "blocked"),
+    (MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado"), "blocked"),
     # An unreachable mailbox says nothing about the message: the approval is kept.
     (MailboxError("Graph respondio 503"), "approved"),
 ])
@@ -505,7 +505,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
     def verify(mailbox, data):
         checked.append(data["body_digest"])
         if data["body_digest"] != "new":
-            raise MessageChanged("Message body changed after review; movement blocked")
+            raise MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado")
 
     monkeypatch.setattr(batch_workflow, "verify_unchanged", verify)
     monkeypatch.setattr(
@@ -698,7 +698,7 @@ def test_cli_rejects_unsafe_batch_sizes(monkeypatch, size):
 def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
     from dataclasses import replace as copy
 
-    stale = copy(pending("RECIBO"), sender="invoice+statements@mail.anthropic.com", errors=["PDF is not identifiable as an invoice"])
+    stale = copy(pending("RECIBO"), sender="invoice+statements@mail.anthropic.com", errors=["El PDF no se reconoce como factura"])
     running = copy(approved("APROBADO"), sender="invoice+statements@mail.anthropic.com")
     ready = pending("READY")
     active = batch_workflow._active_messages([stale, running, ready], 5, ("invoice+statements@mail.anthropic.com",))
@@ -711,13 +711,13 @@ def test_only_dates_and_decimals_are_persisted_as_text(stores):
     from mail_invoices import batch_state
 
     assert batch_state._json_default(date(2026, 1, 2)) == "2026-01-02"
-    with pytest.raises(TypeError, match="Unsupported persisted value"):
+    with pytest.raises(TypeError, match="Valor no admitido para guardar"):
         batch_state._json_default(object())
 
 
 def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
     raw = {"conversation": "", "sender": "a@b.example", "subject": "Factura", "errors": [], "review_items": []}
-    with pytest.raises(ValueError, match="stable conversation identity"):
+    with pytest.raises(ValueError, match="identificador de conversación estable"):
         BatchMessage.from_report(raw)
     many = {**raw, "conversation": "TEST", "review_items": pending().items * 11,
             "classification_context": asdict(pending().context)}
@@ -727,7 +727,7 @@ def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
 def test_an_invalid_state_is_never_persisted(stores):
     journal, _, _ = stores
     for message in (replace(pending(), conversation=""), replace(pending(), state="inventado")):
-        with pytest.raises(ValueError, match="Invalid persisted"):
+        with pytest.raises(ValueError, match="Conversación o estado guardado inválido"):
             journal.save([message])
     assert journal.load() == []
 
@@ -834,3 +834,13 @@ def test_the_review_window_stops_its_panel_when_nothing_was_approved(stores, tmp
     window.executing()
     window.finish({"summary": "x"})
     assert calls == ["stop", "executing", ("finish", {"summary": "x"})]
+
+
+@pytest.mark.parametrize("state, text", [
+    ("moved", "archivado y verificado"),
+    ("pending", "pendiente de aprobación"),
+    ("registered", "registrado en Excel; falta archivar"),
+    ("unknown", "unknown"),
+])
+def test_progress_names_each_state_in_spanish(state, text):
+    assert batch_workflow._state_text(state) == text
