@@ -440,6 +440,12 @@ local):
   se usa otra vez; si hay varios posibles, el abono queda pendiente.
 - También se marca a mano con el botón «Entre Santiago y Manuela» de la tarjeta del
   destino, que vale para pagos futuros a ese destino.
+- **La ficha «Entre Santiago y Manuela» de Hogar** suma cada traslado una sola vez.
+  El mismo dinero suele dejar un aviso en cada buzón: el que sale (por ejemplo, la
+  transferencia de Santiago a la tarjeta de Manuela) y el que llega (el abono de
+  tercero o el ingreso de Manuela). Cuenta lo que salió, y lo que llegó solo si no
+  hay una salida del otro titular por el mismo valor y en la misma moneda con hasta
+  3 días de diferencia. Si un traslado cruza el fin de mes, cada mes muestra su lado.
 - Las cuentas propias también se le indican a Ollama, para que una transferencia a
   ellas quede como transferencia propia.
 - Un pago por QR solo queda como transferencia propia si la llave termina en una

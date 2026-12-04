@@ -102,6 +102,30 @@ def test_between_members_mark_leaves_money_out_of_household_only(household):
     assert next(tx for tx in store.state()["transactions"] if tx["id"] == "s2")["between_owners"] == 1
 
 
+def test_a_transfer_between_members_counts_once_in_the_household_tile(household):
+    page, store, _ = household
+    # Santiago pays Manuela's card: one notice in each mailbox for the same money.
+    store.import_message("s4", [{
+        "id": "s4", "message_id": "s4", "day": f"{MONTH}-20", "merchant": "Transferencia a tarjeta de credito *0001",
+        "account": "Tarjeta A", "amount_minor": 300000, "currency": "COP", "category": "Otros gastos",
+        "kind": "transfer", "decision": "personal", "reason": "Sintetico.",
+    }])
+    file_imported(store, [
+        member("m7777777", 300000, "card_payment", "third_party_payment", category="Pago de tarjeta"),
+        # A received transfer whose sending notice never arrived still counts.
+        member("m55555", 50000, "income", "income", category="Otros ingresos"),
+    ])
+    with store.connect() as db:
+        db.execute(
+            "UPDATE transactions SET between_owners=1 WHERE id IN ('s4','manuela:m7777777','manuela:m55555')",
+        )
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    tile = page.locator("#month-metrics .metric.minor").filter(has_text="Entre Santiago y Manuela").inner_text()
+    assert re.search(r"\b3[.\s]?500,00", tile), tile
+    assert "2 traslados · no cuentan en Hogar" in tile
+
+
 def test_year_view_shows_income_for_each_member_and_household(household):
     page, store, _ = household
     store.import_message("s3", [{
