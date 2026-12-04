@@ -12,7 +12,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 | Modelo local | Ollama (`qwen2.5:7b`), con un cliente propio sin herramientas |
 | Outlook | Microsoft Graph con `msal`, una app compartida: `Mail.Read` (cierre, solo `GET`) y `Mail.ReadWrite` (facturas, solo leer y mover) |
 | Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`, permiso `gmail.readonly` |
-| Facturas | `openpyxl` (Excel), `defusedxml` (XML), `pypdf` (PDF con texto), `pypdfium2` y `Pillow` (renderizar PDF escaneados), Tesseract (OCR, instalación aparte) |
+| Facturas | `openpyxl` (Excel), `defusedxml` (XML), `pypdf` y `fontTools` (PDF con texto), `pypdfium2` y `Pillow` (renderizar PDF escaneados), Tesseract (OCR, instalación aparte) |
 | Persistencia | SQLite de la biblioteca estándar |
 | Zonas horarias | `zoneinfo` con `tzdata`, necesario en Windows para las zonas IANA y el horario de verano |
 | Paneles | Servidores web locales en `127.0.0.1`, HTML y JS en línea sin recursos externos. Los dos heredan sus validaciones de `shared/local_panel.py`; un panel nuevo debe heredar de `LocalPanelHandler` y no redefinirlas. Con `-Red`, `shared/lan_access.py` sirve el mismo manejador por HTTPS en la dirección privada, con `cryptography` para el certificado |

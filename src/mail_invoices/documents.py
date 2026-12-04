@@ -18,6 +18,12 @@ from xml.etree.ElementTree import ParseError
 from shared.pdf_errors import PDF_READ_ERRORS
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+# Notices of a message's review, written after the attachment's name or alone.
+TOO_LARGE = "supera los 10 MB"
+NO_ATTACHMENTS = "El correo no trae adjuntos PDF, XML o ZIP."
+# Prefixes the batch looks for: a number mismatch is a warning, rejected fields are shown per field.
+NUMBER_MISMATCH = "El número del asunto no coincide con el del documento: "
+REJECTED_FIELDS = "Campos de Ollama rechazados: "
 MAX_ZIP_BYTES = 30 * 1024 * 1024
 MAX_PDF_TEXT = 60000
 EVIDENCE_CHARS = 8000
@@ -73,7 +79,7 @@ def _unique_match(pattern: str, text: str) -> str:
 def parse_money(text: str) -> Decimal:
     value = text.strip().replace("$", "").replace(" ", "").replace("\u00a0", "")
     if not re.fullmatch(r"\d+(?:[.,]\d+)*", value):
-        raise DocumentError("Invalid monetary value")
+        raise DocumentError("Valor monetario inválido")
     if "," in value and "." in value:
         decimal_separator = "," if value.rfind(",") > value.rfind(".") else "."
         thousands_separator = "." if decimal_separator == "," else ","
@@ -83,7 +89,7 @@ def parse_money(text: str) -> Decimal:
         parts = value.split(separator)
         if len(parts) > 2 or len(parts[-1]) == 3:
             if not all(len(part) == 3 for part in parts[1:]):
-                raise DocumentError("Ambiguous monetary separators")
+                raise DocumentError("Separadores del valor ambiguos")
             value = "".join(parts)
         else:
             value = value.replace(separator, ".")
@@ -91,7 +97,7 @@ def parse_money(text: str) -> Decimal:
     try:
         return Decimal(value)
     except InvalidOperation as exc:
-        raise DocumentError("Invalid monetary value") from exc
+        raise DocumentError("Valor monetario inválido") from exc
 
 
 class ContainerWithoutInvoice(DocumentError):
@@ -113,14 +119,14 @@ def _xml_invoice(data: bytes, source: str) -> InvoiceCandidate:
                 and "<Invoice" in node.text
             ]
             if not embedded:
-                raise ContainerWithoutInvoice("AttachedDocument carries no invoice, only its DIAN validation")
+                raise ContainerWithoutInvoice("El AttachedDocument no trae factura, solo su validación de la DIAN")
             if len(embedded) != 1:
-                raise DocumentError("AttachedDocument does not contain one unambiguous invoice")
+                raise DocumentError("El AttachedDocument no contiene una sola factura sin ambigüedad")
             root = ElementTree.fromstring(embedded[0], forbid_dtd=True)
     except (ParseError, DefusedXmlException) as exc:
-        raise DocumentError("Invalid or unsafe invoice XML") from exc
+        raise DocumentError("XML de factura inválido o inseguro") from exc
     if root.tag != f"{{{INVOICE_NS}}}Invoice":
-        raise DocumentError("XML is not a supported UBL invoice")
+        raise DocumentError("El XML no es una factura UBL admitida")
     ns = {
         "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
         "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
@@ -136,9 +142,9 @@ def _xml_invoice(data: bytes, source: str) -> InvoiceCandidate:
         issued = date.fromisoformat(issued_text) if issued_text else None
         amount = Decimal(payable.text) if payable is not None and payable.text else None
     except (ValueError, InvalidOperation) as exc:
-        raise DocumentError("Invalid XML invoice date or amount") from exc
+        raise DocumentError("Fecha o valor inválido en el XML de la factura") from exc
     if amount is not None and (not amount.is_finite() or amount < 0):
-        raise DocumentError("Invalid XML invoice amount")
+        raise DocumentError("Valor inválido en el XML de la factura")
     currency = payable.attrib.get("currencyID", "") if payable is not None else ""
     descriptions = tuple(
         " ".join(node.text.split())[:500]
@@ -157,21 +163,21 @@ def _pdf_text(data: bytes) -> str:
     try:
         reader = PdfReader(BytesIO(data))
         if reader.is_encrypted:
-            raise DocumentError("Encrypted PDF requires manual review")
+            raise DocumentError("PDF cifrado: requiere revisión manual")
         if len(reader.pages) > 30:
-            raise DocumentError("PDF exceeds the 30-page pilot limit")
+            raise DocumentError("El PDF supera el límite de 30 páginas")
         pieces = []
         size = 0
         for page in reader.pages:
             text = page.extract_text() or ""
             size += len(text)
             if size > MAX_PDF_TEXT:
-                raise DocumentError("PDF text exceeds the pilot limit")
+                raise DocumentError("El texto del PDF supera el límite")
             pieces.append(text)
     except DocumentError:
         raise
     except PDF_READ_ERRORS as exc:
-        raise DocumentError("Unreadable PDF requires manual review") from exc
+        raise DocumentError("PDF ilegible: requiere revisión manual") from exc
     return "\n".join(pieces)
 
 
@@ -180,13 +186,13 @@ def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandida
     method = "pdf_text"
     if not text.strip():
         if ocr is None:
-            raise DocumentError("Scanned PDF has no extractable text; manual review required")
+            raise DocumentError("El PDF escaneado no tiene texto extraíble; requiere revisión manual")
         text = ocr.pdf_text(data)
         method = "ocr"
         if not text.strip():
-            raise DocumentError("OCR found no text in the scanned PDF; manual review required")
+            raise DocumentError("El OCR no encontró texto en el PDF escaneado; requiere revisión manual")
     if not re.search(r"\bfactura\b", text, flags=re.I):
-        raise DocumentError("PDF is not identifiable as an invoice")
+        raise DocumentError("El PDF no se reconoce como factura")
     number = _unique_match(
         r"factura(?:\s+electr[oó]nica)?(?:\s+de\s+venta)?\s*"
         r"(?:n[oú]mero|n[uú]m\.?|nro\.?|no\.?|n[°º]|#)\s*:?\s*([A-Z0-9][A-Z0-9-]*)",
@@ -209,7 +215,7 @@ def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandida
             else:
                 issued = date.fromisoformat(issued_text)
         except ValueError as exc:
-            raise DocumentError("Invalid PDF invoice date") from exc
+            raise DocumentError("Fecha de la factura inválida en el PDF") from exc
     amount = parse_money(total_text) if total_text else None
     currency = "COP" if re.search(r"\bCOP\b", text) else ""
     return InvoiceCandidate(
@@ -259,14 +265,14 @@ def parse_document(
     then the failure is appended there as ``(member source, message)``.
     """
     if len(data) > MAX_FILE_BYTES:
-        raise DocumentError("Attachment exceeds the 10 MB pilot limit")
+        raise DocumentError("El adjunto supera el límite de 10 MB")
     suffix = PurePosixPath(source.replace("\\", "/")).suffix.lower()
     if suffix == ".xml":
         return [_xml_invoice(data, source)]
     if suffix == ".pdf":
         return [_pdf_invoice(data, source, ocr)]
     if suffix != ".zip":
-        raise DocumentError("Only XML, PDF and ZIP attachments are supported")
+        raise DocumentError("Solo se admiten adjuntos XML, PDF y ZIP")
     candidates = []
     failures: list[tuple[str, DocumentError]] = []
     containers: list[DocumentError] = []
@@ -274,20 +280,20 @@ def parse_document(
         with ZipFile(BytesIO(data)) as archive:
             entries = archive.infolist()
             if len(entries) > 100 or sum(entry.file_size for entry in entries) > MAX_ZIP_BYTES:
-                raise DocumentError("ZIP exceeds the pilot limits")
+                raise DocumentError("El ZIP supera los límites")
             documents = []
             for entry in entries:
                 if entry.is_dir():
                     continue
                 path = PurePosixPath(entry.filename.replace("\\", "/"))
                 if path.is_absolute() or ".." in path.parts:
-                    raise DocumentError("ZIP contains an unsafe path")
+                    raise DocumentError("El ZIP contiene una ruta insegura")
                 if path.suffix.lower() not in (".pdf", ".xml"):
                     continue
                 if entry.flag_bits & 1 or entry.file_size > MAX_FILE_BYTES:
-                    raise DocumentError("ZIP contains an encrypted or oversized document")
+                    raise DocumentError("El ZIP contiene un documento cifrado o demasiado grande")
                 if entry.file_size > max(entry.compress_size, 1) * 200:
-                    raise DocumentError("ZIP compression ratio exceeds the pilot limit")
+                    raise DocumentError("La compresión del ZIP supera el límite")
                 documents.append((path.suffix.lower(), entry))
             xmls: list[tuple[str, set[str]]] = []
             for entry in [entry for suffix, entry in documents if suffix == ".xml"]:
@@ -306,7 +312,7 @@ def parse_document(
                     continue
                 candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
     except BadZipFile as exc:
-        raise DocumentError("Invalid ZIP attachment") from exc
+        raise DocumentError("Adjunto ZIP inválido") from exc
     if failures and (not candidates or member_errors is None):
         raise failures[0][1]
     if not candidates:

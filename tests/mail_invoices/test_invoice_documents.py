@@ -64,7 +64,7 @@ def test_zip_extra_pdf_without_xml_pair_is_still_parsed():
         archive.writestr("invoice.xml", XML)
         archive.writestr("invoice.pdf", _blank_pdf())
         archive.writestr("other.pdf", _blank_pdf())
-    with pytest.raises(DocumentError, match="Scanned PDF"):
+    with pytest.raises(DocumentError, match="PDF escaneado"):
         parse_document(stream.getvalue(), "invoice.zip")
 
 
@@ -73,7 +73,7 @@ def test_zip_unpaired_pdf_is_parsed_even_when_counts_match():
     with ZipFile(stream, "w") as archive:
         archive.writestr("invoice.xml", XML)
         archive.writestr("other.pdf", _blank_pdf())
-    with pytest.raises(DocumentError, match="Scanned PDF"):
+    with pytest.raises(DocumentError, match="PDF escaneado"):
         parse_document(stream.getvalue(), "invoice.zip")
 
 
@@ -86,12 +86,12 @@ def test_zip_failed_pdf_is_reported_without_losing_valid_xml():
     candidates = parse_document(stream.getvalue(), "invoice.zip", member_errors=errors)
     assert [(c.number, c.method) for c in candidates] == [("TEST-001", "xml")]
     assert len(errors) == 1 and errors[0][0] == "invoice.zip:other.pdf"
-    assert "Scanned PDF" in errors[0][1]
+    assert "PDF escaneado" in errors[0][1]
 
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
         archive.writestr("other.pdf", _blank_pdf())
-    with pytest.raises(DocumentError, match="Scanned PDF"):
+    with pytest.raises(DocumentError, match="PDF escaneado"):
         parse_document(stream.getvalue(), "invoice.zip", member_errors=[])
 
 
@@ -108,14 +108,14 @@ def test_zip_pdf_named_by_invoice_number_is_paired_once():
         archive.writestr("ad0900.xml", XML)
         archive.writestr("ad0900.pdf", _blank_pdf())
         archive.writestr("TEST-001.pdf", _blank_pdf())
-    with pytest.raises(DocumentError, match="Scanned PDF"):
+    with pytest.raises(DocumentError, match="PDF escaneado"):
         parse_document(stream.getvalue(), "invoice.zip")
 
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
         archive.writestr("ad0900.xml", XML)
         archive.writestr("otros/ad0900.pdf", _blank_pdf())
-    with pytest.raises(DocumentError, match="Scanned PDF"):
+    with pytest.raises(DocumentError, match="PDF escaneado"):
         parse_document(stream.getvalue(), "invoice.zip")
 
 
@@ -133,12 +133,12 @@ def test_unsafe_archive_path_is_rejected():
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
         archive.writestr("../invoice.xml", XML)
-    with pytest.raises(DocumentError, match="unsafe path"):
+    with pytest.raises(DocumentError, match="ruta insegura"):
         parse_document(stream.getvalue(), "invoice.zip")
 
 
 def test_xml_entity_expansion_is_rejected():
-    with pytest.raises(DocumentError, match="unsafe"):
+    with pytest.raises(DocumentError, match="inseguro"):
         parse_document(b'<!DOCTYPE foo [<!ENTITY x "secret">]><foo>&x;</foo>', "bad.xml")
 
 
@@ -222,7 +222,7 @@ def test_a_dian_container_without_invoice_lets_its_pdf_be_read(monkeypatch):
 def test_a_dian_container_alone_is_reported():
     from mail_invoices import documents
 
-    with pytest.raises(documents.ContainerWithoutInvoice, match="DIAN validation"):
+    with pytest.raises(documents.ContainerWithoutInvoice, match="validación de la DIAN"):
         documents.parse_document(_container_zip(("ad123.xml", CONTAINER_ONLY)), "ad123.zip", None, [])
     with pytest.raises(documents.ContainerWithoutInvoice):
         documents.parse_document(CONTAINER_ONLY, "ad123.xml")
@@ -235,7 +235,7 @@ def test_a_pdf_that_breaks_the_reader_needs_manual_review(monkeypatch):
         raise KeyError("/Root")
 
     monkeypatch.setattr(documents, "PdfReader", broken)
-    with pytest.raises(DocumentError, match="Unreadable PDF"):
+    with pytest.raises(DocumentError, match="PDF ilegible"):
         parse_document(b"%PDF-1.4 roto", "factura.pdf")
 
 
@@ -298,13 +298,13 @@ def test_an_attached_document_yields_its_only_embedded_invoice():
 
 
 @pytest.mark.parametrize("data,error", [
-    (ATTACHED.format(_embedded(XML) * 2).encode(), "one unambiguous invoice"),
-    (b"<CreditNote xmlns='urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2'/>", "not a supported UBL"),
-    (XML.replace(b"2024-01-02", b"2024-02-30"), "date or amount"),
-    (XML.replace(b">1234.56<", b">mucho<"), "date or amount"),
-    (XML.replace(b">1234.56<", b">-5<"), "Invalid XML invoice amount"),
-    (XML.replace(b">1234.56<", b">NaN<"), "Invalid XML invoice amount"),
-    (b"<Invoice", "Invalid or unsafe"),
+    (ATTACHED.format(_embedded(XML) * 2).encode(), "una sola factura sin ambigüedad"),
+    (b"<CreditNote xmlns='urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2'/>", "no es una factura UBL"),
+    (XML.replace(b"2024-01-02", b"2024-02-30"), "Fecha o valor inválido"),
+    (XML.replace(b">1234.56<", b">mucho<"), "Fecha o valor inválido"),
+    (XML.replace(b">1234.56<", b">-5<"), "Valor inválido en el XML de la factura"),
+    (XML.replace(b">1234.56<", b">NaN<"), "Valor inválido en el XML de la factura"),
+    (b"<Invoice", "inválido o inseguro"),
 ])
 def test_an_xml_that_is_not_one_valid_invoice_is_refused(data, error):
     with pytest.raises(DocumentError, match=error):
@@ -314,16 +314,16 @@ def test_an_xml_that_is_not_one_valid_invoice_is_refused(data, error):
 def test_pdf_limits_and_unidentifiable_pdfs_need_manual_review(monkeypatch):
     from mail_invoices import documents
 
-    with pytest.raises(DocumentError, match="Encrypted"):
+    with pytest.raises(DocumentError, match="cifrado"):
         parse_document(_text_pdf("Factura No. A-1", password="clave"), "factura.pdf")
-    with pytest.raises(DocumentError, match="30-page"):
+    with pytest.raises(DocumentError, match="límite de 30 páginas"):
         parse_document(_text_pdf("Factura No. A-1", pages=31), "factura.pdf")
-    with pytest.raises(DocumentError, match="not identifiable"):
+    with pytest.raises(DocumentError, match="no se reconoce como factura"):
         parse_document(_text_pdf("Cuenta de cobro"), "factura.pdf")
-    with pytest.raises(DocumentError, match="Invalid PDF invoice date"):
+    with pytest.raises(DocumentError, match="Fecha de la factura inválida en el PDF"):
         parse_document(_text_pdf("Factura No. A-1", "Fecha de emision: 31/02/2024"), "factura.pdf")
     monkeypatch.setattr(documents, "MAX_PDF_TEXT", 5)
-    with pytest.raises(DocumentError, match="text exceeds"):
+    with pytest.raises(DocumentError, match="texto del PDF supera el límite"):
         parse_document(_text_pdf("Factura No. A-1"), "factura.pdf")
 
 
@@ -334,9 +334,9 @@ def test_a_pdf_date_in_day_month_year_is_read():
 
 def test_a_scanned_pdf_is_read_by_ocr_and_refused_when_ocr_finds_nothing():
     scanned = _blank_pdf()
-    with pytest.raises(DocumentError, match="no extractable text"):
+    with pytest.raises(DocumentError, match="no tiene texto extraíble"):
         parse_document(scanned, "factura.pdf")
-    with pytest.raises(DocumentError, match="OCR found no text"):
+    with pytest.raises(DocumentError, match="El OCR no encontró texto"):
         parse_document(scanned, "factura.pdf", TextOcr("  "))
     candidate = parse_document(scanned, "factura.pdf", TextOcr("Factura No. OCR-7"))[0]
     assert candidate.number == "OCR-7" and candidate.method == "ocr"
@@ -344,10 +344,10 @@ def test_a_scanned_pdf_is_read_by_ocr_and_refused_when_ocr_finds_nothing():
 
 @pytest.mark.parametrize("data,name,error", [
     (b"x" * (10 * 1024 * 1024 + 1), "grande.pdf", "10 MB"),
-    (b"hola", "factura.docx", "Only XML, PDF and ZIP"),
-    (b"no es un zip", "facturas.zip", "Invalid ZIP"),
-    (_zip(*[(f"f{n}.xml", XML) for n in range(101)]), "facturas.zip", "pilot limits"),
-    (_zip(("bomba.xml", b"0" * 300_000)), "facturas.zip", "compression ratio"),
+    (b"hola", "factura.docx", "Solo se admiten adjuntos XML, PDF y ZIP"),
+    (b"no es un zip", "facturas.zip", "Adjunto ZIP inválido"),
+    (_zip(*[(f"f{n}.xml", XML) for n in range(101)]), "facturas.zip", "supera los límites"),
+    (_zip(("bomba.xml", b"0" * 300_000)), "facturas.zip", "compresión del ZIP"),
     (_zip(("notas.txt", b"hola")), "facturas.zip", "no supported invoices"),
 ])
 def test_every_unsafe_or_empty_attachment_is_refused(data, name, error):
@@ -361,7 +361,7 @@ def test_an_encrypted_or_oversized_zip_member_is_refused():
     for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
         start = data.index(signature)
         data[start + offset] |= 1
-    with pytest.raises(DocumentError, match="encrypted or oversized"):
+    with pytest.raises(DocumentError, match="cifrado o demasiado grande"):
         parse_document(bytes(data), "facturas.zip")
 
 

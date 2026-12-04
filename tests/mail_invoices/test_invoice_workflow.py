@@ -112,7 +112,7 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
     candidate = InvoiceCandidate(source="invoice.zip:a.xml", digest="test", method="pdf_text")
 
     def parse(data, source, ocr, member_errors):
-        member_errors.append(("invoice.zip:other.pdf", "Scanned PDF"))
+        member_errors.append(("invoice.zip:other.pdf", "PDF escaneado"))
         return [candidate]
 
     def unavailable_model(*args):
@@ -123,7 +123,7 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
     extracted, issues = workflow._extract_file(path, None, object())
     assert extracted == [(candidate, (), "Model unavailable")]
     assert issues == [
-        {"source": "invoice.zip:other.pdf", "error": "Scanned PDF", "requires_review": True},
+        {"source": "invoice.zip:other.pdf", "error": "PDF escaneado", "requires_review": True},
     ]
 
 

@@ -98,7 +98,9 @@ los buzones y al terminar abre el panel en `http://127.0.0.1:8766` (o reutiliza 
 que esté abierto). Mantén abierta la terminal del panel mientras revisas. Si la
 lectura falló, el panel se abre igual pero se conserva el código de error:
 abrirlo no significa que el recorrido terminara bien. `scan` hace lo mismo sin
-abrir el panel.
+abrir el panel. Si la sesión del Gmail de Manuela venció, ambos abren su inicio
+de sesión de Google y esperan 15 minutos antes de leer (ver
+[Gmail de Manuela](#gmail-de-manuela)).
 
 Con `import -Red` el panel que se abre al terminar queda también disponible para tus
 [dispositivos emparejados](configuracion.md#11-paneles-desde-otros-dispositivos-opcional);
@@ -440,6 +442,12 @@ local):
   se usa otra vez; si hay varios posibles, el abono queda pendiente.
 - También se marca a mano con el botón «Entre Santiago y Manuela» de la tarjeta del
   destino, que vale para pagos futuros a ese destino.
+- **La ficha «Entre Santiago y Manuela» de Hogar** suma cada traslado una sola vez.
+  El mismo dinero suele dejar un aviso en cada buzón: el que sale (por ejemplo, la
+  transferencia de Santiago a la tarjeta de Manuela) y el que llega (el abono de
+  tercero o el ingreso de Manuela). Cuenta lo que salió, y lo que llegó solo si no
+  hay una salida del otro titular por el mismo valor y en la misma moneda con hasta
+  3 días de diferencia. Si un traslado cruza el fin de mes, cada mes muestra su lado.
 - Las cuentas propias también se le indican a Ollama, para que una transferencia a
   ellas quede como transferencia propia.
 - Un pago por QR solo queda como transferencia propia si la llave termina en una
@@ -1035,8 +1043,12 @@ dispositivos emparejados con su sesión vigente.
   Spam y Papelera, sin enviados ni borradores. El remitente debe coincidir
   exactamente. Cada mensaje pasa por las mismas validaciones y la misma extracción
   que Outlook. No se leen adjuntos.
-- Antes de leer cualquier buzón se comprueba la sesión de Gmail, para que una
-  sesión vencida detenga todo antes de importar.
+- Antes de leer cualquier buzón se comprueba la sesión de Gmail. Si venció,
+  `scan`, `import` y la tarea programada abren el inicio de sesión de Google en el
+  navegador y esperan 15 minutos a que la titular inicie sesión con la cuenta de
+  `address`; la sesión nueva debe ser de esa cuenta. Sin `address`, o si nadie
+  inicia sesión a tiempo, todo se detiene antes de importar. La sesión de
+  Microsoft no se renueva así: si venció, se detiene y pide `login`.
 
 ### Lectura incremental
 
@@ -1318,6 +1330,7 @@ archivos de la carpeta nunca se tocan.
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
+- Renovar con datos reales, desde `import`, la sesión vencida del Gmail de Manuela.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes de Manuela.

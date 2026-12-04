@@ -53,7 +53,7 @@ def test_unknown_sections_in_unified_config_are_ignored(tmp_path):
 def test_unified_config_rejects_invalid_invoices_section(tmp_path, section):
     path = _write(tmp_path, "invalid.yaml", {"invoices": section})
 
-    with pytest.raises(ValueError, match="invoices configuration must be a mapping"):
+    with pytest.raises(ValueError, match="La configuración de invoices debe ser una sección con claves"):
         load_settings(path)
 
 
@@ -78,7 +78,7 @@ def test_unset_local_path_environment_variable_fails(tmp_path, monkeypatch):
     data = {**INVOICES, "backup_dir": "%INVOICE_AGENT_TEST_PATH%/Backups"}
     path = _write(tmp_path, "settings.yaml", {"invoices": data})
 
-    with pytest.raises(ValueError, match="environment variable"):
+    with pytest.raises(ValueError, match="variable de entorno"):
         load_settings(path)
 
 
@@ -114,11 +114,11 @@ def test_excluded_senders_accept_addresses_and_domains(tmp_path):
 
 
 @pytest.mark.parametrize("data,error", [
-    (["no", "es", "un", "mapa"], "must be a mapping"),
-    ({**INVOICES, "ollama": "texto"}, "must be mappings"),
-    ({**INVOICES, "batch_limit": 51}, "between 1 and 50"),
-    ({**INVOICES, "ocr": ["x"]}, "must be mappings"),
-    ({**INVOICES, "folder_rules": "Salud"}, "must be mappings"),
+    (["no", "es", "un", "mapa"], "debe ser una sección con claves"),
+    ({**INVOICES, "ollama": "texto"}, "deben ser secciones con claves"),
+    ({**INVOICES, "batch_limit": 51}, "entre 1 y 50"),
+    ({**INVOICES, "ocr": ["x"]}, "deben ser secciones con claves"),
+    ({**INVOICES, "folder_rules": "Salud"}, "deben ser secciones con claves"),
 ])
 def test_invalid_invoice_settings_are_refused(tmp_path, data, error):
     with pytest.raises(ValueError, match=error):

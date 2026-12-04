@@ -16,7 +16,7 @@ from zipfile import BadZipFile, ZipFile
 from shared.local_panel import remote_device
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
 from mail_invoices.classification_decisions import ClassificationDecisionStore
-from mail_invoices.documents import MAX_FILE_BYTES
+from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH
 from mail_invoices.folders import ConfirmedExample, IncomingMessage
 from mail_invoices.review import reviewed_invoice_from_fields, suggested_company
 from mail_invoices.settings import MailSettings
@@ -38,20 +38,18 @@ STATUS_TEXT = {
     "incomplete": "Datos incompletos",
 }
 FIELDS = ("company", "legal_name", "issued", "amount", "number", "currency")
-# Messages produced in English by the extraction steps, shown in Spanish on the panel.
-NOTICE_TEXT = (
-    ("Invoice number differs between subject and attachment: ",
-     "El número del asunto no coincide con el del documento ({}). Contrástalo con el PDF y corrígelo si hace falta."),
-    ("No supported attachments downloaded", "El correo no trae adjuntos PDF, XML o ZIP{}."),
-)
+EXECUTABLE = {"approved", "registered", "moving"}
 
 
 def readable(text: str) -> str:
-    for prefix, spanish in NOTICE_TEXT:
-        if text.startswith(prefix):
-            return spanish.format(text[len(prefix):])
-    return text.replace(": larger than 10 MB", ": supera 10\u00a0MB").replace(": Scanned PDF", ": PDF escaneado sin texto")
-EXECUTABLE = {"approved", "registered", "moving"}
+    """A notice as the panel shows it: a number mismatch also says what to do about it."""
+    if text.startswith(NUMBER_MISMATCH):
+        number = text[len(NUMBER_MISMATCH):]
+        return (
+            f"El número del asunto no coincide con el del documento ({number}). "
+            "Contrástalo con el PDF y corrígelo si hace falta."
+        )
+    return text
 
 
 # ------------------------------------------------------------------ PDF previews

@@ -102,6 +102,30 @@ def test_between_members_mark_leaves_money_out_of_household_only(household):
     assert next(tx for tx in store.state()["transactions"] if tx["id"] == "s2")["between_owners"] == 1
 
 
+def test_a_transfer_between_members_counts_once_in_the_household_tile(household):
+    page, store, _ = household
+    # Santiago pays Manuela's card: one notice in each mailbox for the same money.
+    store.import_message("s4", [{
+        "id": "s4", "message_id": "s4", "day": f"{MONTH}-20", "merchant": "Transferencia a tarjeta de credito *0001",
+        "account": "Tarjeta A", "amount_minor": 300000, "currency": "COP", "category": "Otros gastos",
+        "kind": "transfer", "decision": "personal", "reason": "Sintetico.",
+    }])
+    file_imported(store, [
+        member("m7777777", 300000, "card_payment", "third_party_payment", category="Pago de tarjeta"),
+        # A received transfer whose sending notice never arrived still counts.
+        member("m55555", 50000, "income", "income", category="Otros ingresos"),
+    ])
+    with store.connect() as db:
+        db.execute(
+            "UPDATE transactions SET between_owners=1 WHERE id IN ('s4','manuela:m7777777','manuela:m55555')",
+        )
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    tile = page.locator("#month-metrics .metric.minor").filter(has_text="Entre Santiago y Manuela").inner_text()
+    assert re.search(r"\b3[.\s]?500,00", tile), tile
+    assert "2 traslados · no cuentan en Hogar" in tile
+
+
 def test_year_view_shows_income_for_each_member_and_household(household):
     page, store, _ = household
     store.import_message("s3", [{
@@ -284,46 +308,54 @@ def tiles_page(make_store, start_panel, new_page, **options):
     return page
 
 
-def open_paid_back(page) -> list[int]:
-    """Opens the third-party tile and returns the height of its list over the next frames."""
+def open_paid_back(page) -> tuple[list[int], int]:
+    """Opens the third-party tile; returns the height of its list over the next frames and
+    the tile animations running in the frame they start, before a slow machine ends them."""
     return page.evaluate("""async () => {
+        const strip = document.querySelector('#month-metrics .metric-strip');
         const detail = Array.from(document.querySelectorAll('#month-metrics .metric.minor'))
             .find(tile => tile.textContent.includes('Abonos de terceros')).querySelector('details');
         detail.querySelector('summary').click();
-        const heights = [];
-        for (let frame = 0; frame < 4; frame++) {
-            heights.push(Math.round(detail.getBoundingClientRect().height));
+        const heights = [Math.round(detail.getBoundingClientRect().height)];
+        // The click's own frame callback, registered first, starts the slide before this one.
+        const animations = await new Promise(done => requestAnimationFrame(
+            () => done(strip.getAnimations({ subtree: true }).length)));
+        for (let frame = 1; frame < 4; frame++) {
             await new Promise(done => setTimeout(done, 50));
+            heights.push(Math.round(detail.getBoundingClientRect().height));
         }
-        return heights;
+        return [heights, animations];
     }""")
 
 
-def tile_animations(page) -> int:
-    return page.locator("#month-metrics .metric-strip").evaluate(
-        "strip => strip.getAnimations({ subtree: true }).length"
+def tab_animations_on_click(page, tab: str, panel: str) -> int:
+    """Animations of a panel right after its tab is clicked, read before they can end."""
+    return page.evaluate(
+        """([tab, panel]) => {
+            document.querySelector(tab).click();
+            return document.querySelector(panel).getAnimations().length;
+        }""",
+        [tab, panel],
     )
 
 
 def test_opening_a_tile_list_slides_the_tiles_and_unfolds_the_list(make_store, start_panel, new_page):
     page = tiles_page(make_store, start_panel, new_page)
     assert page.locator("#month-metrics .metric-strip > .metric").count() == 2
-    heights = open_paid_back(page)
+    heights, animations = open_paid_back(page)
     # The tiles slide from where they were and the list unfolds from its summary.
-    assert tile_animations(page) >= 2
+    assert animations >= 2
     assert heights == sorted(heights) and heights[0] < heights[-1], heights
     # The state changed at once: the list is already there to read.
     paid_back = page.locator("#month-metrics .metric.minor").filter(has_text="Abonos de terceros")
     expect(paid_back.locator("details")).to_have_attribute("open", "")
     assert "Pagos de otras personas" in paid_back.inner_text()
-    page.locator("#tab-year").click()
-    assert page.locator("#panel-year").evaluate("panel => panel.getAnimations().length") == 1  # the tab fades in
+    assert tab_animations_on_click(page, "#tab-year", "#panel-year") == 1  # the tab fades in
 
 
 def test_reduced_motion_changes_the_dashboard_without_animations(make_store, start_panel, new_page):
     page = tiles_page(make_store, start_panel, new_page, reduced_motion="reduce")
-    heights = open_paid_back(page)
-    assert tile_animations(page) == 0
+    heights, animations = open_paid_back(page)
+    assert animations == 0
     assert len(set(heights)) == 1, heights  # the list is at its full height from the first frame
-    page.locator("#tab-year").click()
-    assert page.locator("#panel-year").evaluate("panel => panel.getAnimations().length") == 0
+    assert tab_animations_on_click(page, "#tab-year", "#panel-year") == 0

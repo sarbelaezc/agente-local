@@ -861,6 +861,21 @@
       function sum(items) { return items.reduce((total, tx) => total + tx.amount_minor, 0); }
       // Third parties paying a member's card reduce that member's spending.
       function thirdParty(items) { return items.filter(tx => tx.decision === "third_party_payment" && !hiddenInView(tx)); }
+      // A transfer between members leaves a notice in each mailbox: count the money that left,
+      // and a received leg only when no sending leg of the other member matches it.
+      function betweenTransfers(items) {
+        const received = tx => tx.decision === "income" || tx.decision === "third_party_payment";
+        const sent = items.filter(tx => !received(tx));
+        const unmatched = [...sent];
+        const transfers = [...sent];
+        items.filter(received).forEach(tx => {
+          const index = unmatched.findIndex(other => other.owner !== tx.owner && other.currency === tx.currency
+            && other.amount_minor === tx.amount_minor && Math.abs(Date.parse(other.day) - Date.parse(tx.day)) <= 3 * 86400000);
+          if (index >= 0) unmatched.splice(index, 1);
+          else transfers.push(tx);
+        });
+        return transfers;
+      }
       function monthOf(tx) { return typeof tx.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(tx.day) ? tx.day.slice(0, 7) : ""; }
       function monthLabel(key) {
         if (!monthPattern.test(key)) return key;
@@ -1493,7 +1508,7 @@
         const gross = sum(decisions);
         const total = gross - sum(paidBack);
         const cardPayments = inMonth.filter(tx => tx.kind === "card_payment" && tx.category === "Pago de tarjeta" && tx.decision !== "third_party_payment");
-        const between = inMonth.filter(tx => hiddenInView(tx) && tx.decision != null);
+        const between = betweenTransfers(inMonth.filter(tx => hiddenInView(tx) && tx.decision != null));
         const incomeTotal = sum(incomes);
         const balance = incomeTotal - total;
 
@@ -1544,7 +1559,7 @@
         if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), `${paidBack.length} · restan del gasto`)
           .append(inlineDetail(`Ver ${paidBack.length === 1 ? "el abono" : `los ${paidBack.length} abonos`}`, paidBack));
         if (cardPayments.length) minor("Pagos a tarjetas", formatMoney(sum(cardPayments)), `${cardPayments.length} · no es gasto`);
-        if (between.length) minor("Entre Santiago y Manuela", formatMoney(sum(between)), `${between.length} · no cuentan en Hogar`);
+        if (between.length) minor("Entre Santiago y Manuela", formatMoney(sum(between)), `${between.length} ${between.length === 1 ? "traslado" : "traslados"} · no cuentan en Hogar`);
         if (investments.length || withdrawals.length) {
           minor("Inversiones", formatMoney(netInvestments(inMonth)), `${investments.length} aportes − ${withdrawals.length} retiros · neto, no saldo · fuera del gasto`);
         }

@@ -349,8 +349,8 @@ def test_model_rejection_is_correctable_without_bypassing_other_errors(tmp_path)
     raw = {
         "conversation": "TEST", "sender": message.sender, "subject": message.subject,
         "errors": [
-            "Rejected model fields: number",
-            "Invoice number differs between subject and attachment: TEST-1",
+            "Campos de Ollama rechazados: number",
+            "El número del asunto no coincide con el del documento: TEST-1",
         ], "review_items": [item],
         "classification_context": asdict(message.context),
     }
@@ -358,7 +358,7 @@ def test_model_rejection_is_correctable_without_bypassing_other_errors(tmp_path)
     prepared = BatchMessage.from_report(raw)
     assert prepared.errors == []
     assert prepared.warnings == [
-        "Invoice number differs between subject and attachment: TEST-1",
+        "El número del asunto no coincide con el del documento: TEST-1",
     ]
     assert prepared.items[0].rejected_model_fields == ("number",)
     journal = BatchStateStore(tmp_path / "state.sqlite3", "test")
@@ -379,20 +379,20 @@ def test_changed_registered_message_requires_manual_reapproval(stores, monkeypat
     monkeypatch.setattr(
         batch_workflow, "move_registered_message",
         lambda *args, **kwargs: (_ for _ in ()).throw(
-            MessageChanged("Message body changed after review; movement blocked")
+            MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado")
         ),
     )
 
-    with pytest.raises(LookupError, match="body changed"):
+    with pytest.raises(LookupError, match="cuerpo del correo cambió"):
         batch_workflow.execute_message(message, journal, workbook, decisions, None)
 
     persisted = journal.load()[0]
     assert persisted.state == "blocked"
-    assert persisted.last_error == "Message body changed after review; movement blocked"
+    assert persisted.last_error == "El cuerpo del correo cambió después de revisarlo; movimiento bloqueado"
 
 
 @pytest.mark.parametrize("error,state", [
-    (MessageChanged("Message body changed after review; movement blocked"), "blocked"),
+    (MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado"), "blocked"),
     # An unreachable mailbox says nothing about the message: the approval is kept.
     (MailboxError("Graph respondio 503"), "approved"),
 ])
@@ -505,7 +505,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
     def verify(mailbox, data):
         checked.append(data["body_digest"])
         if data["body_digest"] != "new":
-            raise MessageChanged("Message body changed after review; movement blocked")
+            raise MessageChanged("El cuerpo del correo cambió después de revisarlo; movimiento bloqueado")
 
     monkeypatch.setattr(batch_workflow, "verify_unchanged", verify)
     monkeypatch.setattr(
@@ -698,7 +698,7 @@ def test_cli_rejects_unsafe_batch_sizes(monkeypatch, size):
 def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
     from dataclasses import replace as copy
 
-    stale = copy(pending("RECIBO"), sender="invoice+statements@mail.anthropic.com", errors=["PDF is not identifiable as an invoice"])
+    stale = copy(pending("RECIBO"), sender="invoice+statements@mail.anthropic.com", errors=["El PDF no se reconoce como factura"])
     running = copy(approved("APROBADO"), sender="invoice+statements@mail.anthropic.com")
     ready = pending("READY")
     active = batch_workflow._active_messages([stale, running, ready], 5, ("invoice+statements@mail.anthropic.com",))
@@ -711,13 +711,13 @@ def test_only_dates_and_decimals_are_persisted_as_text(stores):
     from mail_invoices import batch_state
 
     assert batch_state._json_default(date(2026, 1, 2)) == "2026-01-02"
-    with pytest.raises(TypeError, match="Unsupported persisted value"):
+    with pytest.raises(TypeError, match="Valor no admitido para guardar"):
         batch_state._json_default(object())
 
 
 def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
     raw = {"conversation": "", "sender": "a@b.example", "subject": "Factura", "errors": [], "review_items": []}
-    with pytest.raises(ValueError, match="stable conversation identity"):
+    with pytest.raises(ValueError, match="identificador de conversación estable"):
         BatchMessage.from_report(raw)
     many = {**raw, "conversation": "TEST", "review_items": pending().items * 11,
             "classification_context": asdict(pending().context)}
@@ -727,7 +727,7 @@ def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
 def test_an_invalid_state_is_never_persisted(stores):
     journal, _, _ = stores
     for message in (replace(pending(), conversation=""), replace(pending(), state="inventado")):
-        with pytest.raises(ValueError, match="Invalid persisted"):
+        with pytest.raises(ValueError, match="Conversación o estado guardado inválido"):
             journal.save([message])
     assert journal.load() == []
 
@@ -834,3 +834,75 @@ def test_the_review_window_stops_its_panel_when_nothing_was_approved(stores, tmp
     window.executing()
     window.finish({"summary": "x"})
     assert calls == ["stop", "executing", ("finish", {"summary": "x"})]
+
+
+@pytest.mark.parametrize("state, text", [
+    ("moved", "archivado y verificado"),
+    ("pending", "pendiente de aprobación"),
+    ("registered", "registrado en Excel; falta archivar"),
+    ("unknown", "unknown"),
+])
+def test_progress_names_each_state_in_spanish(state, text):
+    assert batch_workflow._state_text(state) == text
+
+
+def test_only_a_pending_message_can_be_forgotten(stores):
+    journal, _, _ = stores
+    journal.save([pending("TEST-1"), approved("TEST-2")])
+    with pytest.raises(ValueError, match="pendiente de aprobación"):
+        journal.forget_pending("TEST-2")
+    journal.forget_pending("TEST-1")
+    journal.forget_pending("TEST-9")  # already gone: nothing to do
+    assert [message.conversation for message in journal.load()] == ["TEST-2"]
+
+
+class WhereIs:
+    """A mailbox that only answers where each message is now; it can move nothing."""
+
+    def __init__(self, folders):
+        self.folders, self.asked = folders, []
+
+    def inbox_id(self):
+        return "id-inbox"
+
+    def folder_of(self, identifier):
+        self.asked.append(identifier)
+        return self.folders[identifier]
+
+
+def test_pending_messages_moved_or_deleted_in_outlook_leave_the_batch(stores, capsys):
+    journal, _, _ = stores
+    saved = [pending("MOVED"), pending("DELETED"), pending("OLD"), pending("SEEN"), approved("APPROVED")]
+    journal.save(saved)
+    stored = {message.conversation: message for message in saved}
+    mailbox = WhereIs({"MOVED": "id-salud", "DELETED": None, "OLD": "id-inbox"})
+    batch_workflow._forget_pending_out_of_inbox(stored, {"SEEN"}, mailbox, journal)
+    # Only pending messages the search missed are looked up; one still in the inbox stays.
+    assert mailbox.asked == ["MOVED", "DELETED", "OLD"]
+    assert set(stored) == {"OLD", "SEEN", "APPROVED"}
+    assert {message.conversation for message in journal.load()} == {"OLD", "SEEN", "APPROVED"}
+    assert "2 pendientes quitados" in capsys.readouterr().err
+
+
+def test_without_missing_pending_messages_the_mailbox_is_not_asked(stores):
+    journal, _, _ = stores
+    stored = {"SEEN": pending("SEEN"), "APPROVED": approved("APPROVED")}
+
+    class NoLookups:
+        def inbox_id(self):
+            pytest.fail("Mailbox asked")
+    batch_workflow._forget_pending_out_of_inbox(stored, {"SEEN"}, NoLookups(), journal)
+    assert set(stored) == {"SEEN", "APPROVED"}
+
+
+def test_a_batch_run_drops_a_pending_message_moved_in_outlook(stores, monkeypatch, tmp_path):
+    journal, workbook, _ = stores
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    journal = BatchStateStore(journal.path, batch_scope(settings))
+    journal.save([pending("RECIBO")])
+    monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
+    monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(WhereIs({"RECIBO": "id-otra"})))
+    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": []})
+    monkeypatch.setattr(batch_workflow, "BatchReviewPanel", lambda *a, **kw: pytest.fail("Panel opened"))
+    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 0
+    assert journal.load() == []

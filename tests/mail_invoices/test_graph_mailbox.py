@@ -290,9 +290,9 @@ def test_an_unrecognized_system_folder_stops(folder):
 
 def test_ambiguous_or_unknown_folders_stop(mailbox, graph):
     graph.root.append({"id": "id-salud-2", "displayName": "Salud", "childFolderCount": 0})
-    with pytest.raises(LookupError, match="ambiguous"):
+    with pytest.raises(LookupError, match="ambiguo"):
         mailbox.folders()
-    with pytest.raises(LookupError, match="missing or ambiguous"):
+    with pytest.raises(LookupError, match="no existe o es ambigua"):
         gm.GraphMailbox(FakeGraph()).folder("No existe")
 
 
@@ -303,6 +303,15 @@ def test_candidates_are_invoice_like_messages_with_attachments(mailbox, graph):
     assert [candidate.id for candidate in found] == ["m1", "m3"]
     query = next(url for method, url in graph.requests if url.endswith("/mailFolders/inbox/messages"))
     assert query  # the filter itself is checked below on the client parameters
+
+
+def test_a_dian_electronic_document_notice_is_a_candidate(graph):
+    # A provider that leaves the DIAN subject fields empty only says "documento electrónico".
+    graph.inbox = [message(
+        "m1", subject="900000000;;FE-1;;;", sender="900000000_mb@proveedor.example",
+        preview="Estimado(a), ha recibido un DOCUMENTO ELECTRÓNICO por parte de",
+    )]
+    assert [c.id for c in gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))] == ["m1"]
 
 
 def test_candidate_query_filters_by_date_and_attachments():
@@ -318,7 +327,7 @@ def test_candidate_text_filter_ignores_accents_and_case(mailbox):
     assert [c.id for c in gm.filter_candidates(candidates, "FE-1")] == ["m1"]
     assert [c.id for c in gm.filter_candidates(candidates, "SÚ FACTURA")] == ["m1"]
     assert gm.filter_candidates(candidates, "RECIBO DE LUZ") == []
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ValueError, match="vacío"):
         gm.filter_candidates(candidates, "  ")
 
 
@@ -332,7 +341,7 @@ def test_only_safe_supported_file_attachments_are_saved(mailbox, tmp_path):
     paths, errors = mailbox.download_attachments("m1", tmp_path / "run")
     assert sorted(path.name for path in paths) == ["FE-1.pdf", "FE-1.xml"]
     assert all(path.parent == tmp_path / "run" for path in paths)  # "..\\" never escapes
-    assert errors == ["enorme.zip: larger than 10 MB"]
+    assert errors == ["enorme.zip: supera los 10 MB"]
 
 
 def test_attachment_names_are_cleaned_and_unique():
@@ -346,7 +355,7 @@ def test_history_reads_only_authorized_folders(mailbox):
     assert gm.read_history(mailbox, []) == []
     history = gm.read_history(mailbox, ["Salud"])
     assert [(item.sender, item.subject, item.folder) for item in history] == [(SENDER, "Factura antigua", "Salud")]
-    with pytest.raises(ValueError, match="limit"):
+    with pytest.raises(ValueError, match="límite"):
         gm.read_history(mailbox, ["Salud"], limit=6)
 
 
@@ -363,7 +372,7 @@ def approved_data(**changes):
 
 @pytest.mark.parametrize("approved,eligible", [(False, True), (True, False), (False, False)])
 def test_movement_gate_never_touches_the_mailbox_without_both_approvals(approved, eligible):
-    with pytest.raises(ValueError, match="registration"):
+    with pytest.raises(ValueError, match="registro verificado"):
         gm.move_registered_message(None, {"eligible": eligible}, "Salud", approved=approved)
 
 
@@ -377,8 +386,8 @@ def test_an_approved_message_is_moved_once_and_verified(mailbox, graph):
 
 
 @pytest.mark.parametrize("changes,error", [
-    ({"subject": "Otro asunto"}, "metadata changed"),
-    ({"body_digest": "0" * 64}, "body changed after review"),
+    ({"subject": "Otro asunto"}, "datos de la conversación cambiaron"),
+    ({"body_digest": "0" * 64}, "cambió después de revisarlo"),
 ])
 def test_a_message_that_changed_after_review_is_never_moved(mailbox, graph, changes, error):
     with pytest.raises(gm.MessageChanged, match=error):
@@ -387,13 +396,13 @@ def test_a_message_that_changed_after_review_is_never_moved(mailbox, graph, chan
 
 
 def test_verification_fails_when_the_message_is_elsewhere(mailbox):
-    with pytest.raises(LookupError, match="Destination verification failed"):
+    with pytest.raises(LookupError, match="No se pudo verificar el destino"):
         gm.verify_destination(mailbox, approved_data(), "Salud")
 
 
 def test_a_move_that_changes_the_identity_is_flagged(mailbox, graph):
     graph.post_json = lambda url, payload: {"id": "otro"}
-    with pytest.raises(LookupError, match="identity"):
+    with pytest.raises(LookupError, match="identidad"):
         gm.move_registered_message(mailbox, approved_data(), "Salud", approved=True)
 
 
@@ -526,7 +535,7 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     assert seen == ["FE-1.xml"]  # the loose PDF with the same name is the XML's rendering
     assert (result["conversation"], result["sender"], result["subject"]) == ("m1", SENDER, "Factura FE-1")
     # Sender rules never impose an invoice destination and the model is off: no suggestion.
-    assert result["folder"] is None and result["errors"] == ["enorme.zip: larger than 10 MB"]
+    assert result["folder"] is None and result["errors"] == ["enorme.zip: supera los 10 MB"]
     assert result["body_digest"] == sha256("Cuerpo de la factura FE-1".encode()).hexdigest()
     assert [invoice["status"] for invoice in result["invoices"]] == ["not_registered"]
     assert not (tmp_path / "tmp").exists() or list((tmp_path / "tmp").iterdir()) == []
@@ -555,7 +564,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
 
 @pytest.mark.parametrize("change,error", [
     (lambda g: setattr(g, "root", "no-es-lista"), "lista no reconocida"),
-    (lambda g: g.root.append({"id": "x", "displayName": "", "childFolderCount": 0}), "recognizable name"),
+    (lambda g: g.root.append({"id": "x", "displayName": "", "childFolderCount": 0}), "nombre reconocible"),
     (lambda g: g.root.append({"id": "x", "displayName": "Raro", "childFolderCount": -1}), "subcarpetas"),
 ])
 def test_an_unexpected_folder_answer_stops(graph, change, error):
@@ -632,7 +641,7 @@ def test_a_message_without_subject_is_skipped_as_candidate(graph):
 
 
 @pytest.mark.parametrize("detail,error", [
-    ({"id": "otro"}, "another message"),
+    ({"id": "otro"}, "otro correo"),
     ({"body": None}, "cuerpo"),
 ])
 def test_an_unexpected_message_answer_stops(graph, detail, error):
@@ -721,7 +730,7 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     def extract(path, ocr, model):
         seen.append(path.name)
         if path.suffix == ".pdf" and path.name != "FE-1.pdf" and "copia" not in path.name:
-            return [], [{"source": path.name, "error": "Scanned PDF", "requires_review": True}]
+            return [], [{"source": path.name, "error": "PDF escaneado", "requires_review": True}]
         return [(InvoiceCandidate(path.name, "d", "FE-1" if path.suffix == ".xml" else "", method=path.suffix[1:]), (), None)], []
 
     monkeypatch.setattr(workflow, "_extract_file", extract)
@@ -756,12 +765,12 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE.pdf", "size": 10}]
     graph.files = {"a1": b"x" * (MAX_FILE_BYTES + 1)}  # Graph announced 10 bytes and sent more
     saved, errors = mailbox.download_attachments("m1", tmp_path / "b")
-    assert saved == [] and errors == ["FE.pdf: larger than 10 MB"]
+    assert saved == [] and errors == ["FE.pdf: supera los 10 MB"]
 
 
 def test_history_is_limited_to_five_messages_per_folder(mailbox):
     for limit in (0, 6):
-        with pytest.raises(ValueError, match="between 1 and 5"):
+        with pytest.raises(ValueError, match="entre 1 y 5"):
             mailbox.history(["Salud"], limit)
 
 
@@ -773,7 +782,7 @@ def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
 
 def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
     graph.details["m1"]["folder"] = "id-salud"
-    with pytest.raises(LookupError, match="metadata differs"):
+    with pytest.raises(LookupError, match="no coinciden; revisa Outlook"):
         gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
 
 
@@ -823,8 +832,8 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
     report = classify(extracted=(("amount",), "Ollama no respondio"), attachment_dir=tmp_path / "run")
     [result] = report["messages"]
     assert result["errors"] == [
-        "Invoice number differs between subject and attachment: FE-1",
-        "Ollama no respondio", "Rejected model fields: amount",
+        "El número del asunto no coincide con el del documento: FE-1",
+        "Ollama no respondio", "Campos de Ollama rechazados: amount",
     ]
     assert (tmp_path / "run").is_dir()  # the caller's folder is used and kept
 
@@ -832,7 +841,7 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
 def test_classification_filters_by_text_and_flags_messages_without_attachments(classify, graph):
     graph.attachments["m1"] = []
     report = classify(candidate_text="FE-1")
-    assert report["messages"][0]["errors"] == ["No supported attachments downloaded"]
+    assert report["messages"][0]["errors"] == ["El correo no trae adjuntos PDF, XML o ZIP."]
     assert classify(candidate_text="no aparece")["messages"] == []
 
 
@@ -847,4 +856,32 @@ def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatc
 
     monkeypatch.setattr(classification, "MAX_FILE_BYTES", 1)
     report = classify()
-    assert report["messages"][0]["errors"][0] == "FE-1.xml: larger than 10 MB"
+    assert report["messages"][0]["errors"][0] == "FE-1.xml: supera los 10 MB"
+
+
+def test_the_folder_of_a_message_is_read_and_a_deleted_one_is_none(graph, mailbox):
+    graph.details["m-moved"] = {"folder": "id-salud", "body": "", "subject": "Recibo"}
+    assert mailbox.inbox_id() == "id-inbox"
+    assert mailbox.folder_of("m1") == "id-inbox"
+    assert mailbox.folder_of("m-moved") == "id-salud"
+    read = graph.get_json
+
+    def missing(url, params=None):
+        if url.endswith("/m-gone"):
+            raise gm.MailboxError("Graph respondio 404", status=404)
+        if url.endswith("/m-down"):
+            raise gm.MailboxError("Graph respondio 503", status=503)
+        if url.endswith("/m-other"):
+            return {"id": "otro", "parentFolderId": "id-inbox"}
+        if url.endswith("/m-bare"):
+            return {"id": "m-bare"}
+        return read(url, params)
+    graph.get_json = missing
+    assert mailbox.folder_of("m-gone") is None
+    with pytest.raises(gm.MailboxError, match="503"):
+        mailbox.folder_of("m-down")  # any other failure stops the run
+    with pytest.raises(LookupError, match="otro correo"):
+        mailbox.folder_of("m-other")
+    with pytest.raises(gm.MailboxError, match="sin carpeta"):
+        mailbox.folder_of("m-bare")
+    assert all(method == "GET" for method, _ in graph.requests) and graph.moves == []

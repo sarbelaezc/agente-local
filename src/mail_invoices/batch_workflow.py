@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from mail_invoices.assist import to_json
 from mail_invoices.batch_review import (
-    LegacyDecisionRequired, approve_batch, batch_result, batch_view, refresh_view,
+    STATE_TEXT, LegacyDecisionRequired, approve_batch, batch_result, batch_view, refresh_view,
 )
 from mail_invoices.batch_state import (
     BatchMessage, BatchStateStore, batch_lock, batch_scope, batch_state_path,
@@ -34,6 +34,12 @@ def progress(text: str) -> None:
     """A step of the run on standard error (kept in the run log): counts and states only,
     never subjects, senders or invoice data."""
     print(text, file=sys.stderr, flush=True)
+
+
+def _state_text(state: str) -> str:
+    """The state as the panel names it, to continue a sentence."""
+    text = STATE_TEXT.get(state, state)
+    return text[:1].lower() + text[1:]  # only the first letter: «Excel» keeps its capital
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -95,6 +101,33 @@ def _active_messages(
         ),
         key=priority,
     )[:limit]
+
+
+def _forget_pending_out_of_inbox(
+    stored: dict[str, BatchMessage], seen: set[str], mailbox, journal: BatchStateStore,
+) -> None:
+    """Drop saved pending messages that someone moved or deleted in Outlook.
+
+    The search returns only part of the inbox (a date range and a batch size), so a
+    pending message it missed is looked up: it stays while it is still in the inbox.
+    Only unapproved messages are dropped; the workbook and the mailbox are not touched.
+    """
+    missing = [
+        message for conversation, message in stored.items()
+        if message.state == "pending" and conversation not in seen
+    ]
+    if not missing:
+        return
+    inbox = mailbox.inbox_id()
+    gone = [message for message in missing if mailbox.folder_of(message.conversation) != inbox]
+    for message in gone:
+        journal.forget_pending(message.conversation)
+        del stored[message.conversation]
+    if gone:
+        progress(
+            f"Ya no están en la bandeja de entrada: {_plural(len(gone), 'pendiente quitado', 'pendientes quitados')}"
+            " del lote (sin tocar el Excel ni el buzón)."
+        )
 
 
 def renewed_message(existing: BatchMessage | None, prepared: BatchMessage) -> BatchMessage | None:
@@ -234,6 +267,8 @@ def _process_invoice_batch(
                     if renewed is not None:
                         journal.save([renewed])
                         stored[prepared.conversation] = renewed
+                seen = {raw["conversation"] for raw in report["messages"] if raw.get("conversation")}
+                _forget_pending_out_of_inbox(stored, seen, mailbox, journal)
                 active = _active_messages(list(stored.values()), batch_size, settings.excluded_senders)
                 progress(f"Clasificados {_plural(len(report['messages']), 'correo', 'correos')}.")
                 if missing_identity:
@@ -259,16 +294,17 @@ def _process_invoice_batch(
                 try:
                     execute_message(message, journal, workbook, decisions, mailbox)
                 except (OSError, ValueError, LookupError, sqlite3.Error, MailboxError) as error:
-                    progress(f"Correo {position} de {len(active)}: {message.state}; detenido: {error}")
+                    progress(f"Correo {position} de {len(active)}: {_state_text(message.state)}; detenido: {error}")
                     failed = True
                     # Stop the batch on failures; remaining durable approvals can be resumed.
                     break
-                progress(f"Correo {position} de {len(active)}: {message.state}.")
+                progress(f"Correo {position} de {len(active)}: {_state_text(message.state)}.")
             window.finish(batch_result(active, failed))
         states: dict[str, int] = {}
         for message in active:
             states[message.state] = states.get(message.state, 0) + 1
-        progress("Estados al terminar: " + ", ".join(f"{state} {count}" for state, count in sorted(states.items())) + ".")
+        progress("Estados al terminar: " + "; ".join(
+            f"{_state_text(state)}: {count}" for state, count in sorted(states.items())) + ".")
         print(to_json({
             "messages": [
                 {"conversation": message.conversation, "state": message.state,
