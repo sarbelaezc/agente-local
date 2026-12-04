@@ -38,7 +38,7 @@ MOVE_PATH = re.compile(r"/v1\.0/me/messages/[^/]+/move")
 BODY_LIMIT = 6000
 PAGE_SIZE = 100
 CANDIDATE_SCAN_LIMIT = 500
-INVOICE_TERMS = ("factura", "invoice", "recibo", "cfdi", "comprobante")
+INVOICE_TERMS = ("factura", "invoice", "recibo", "cfdi", "comprobante", "documento electronico")
 SUPPORTED_EXTENSIONS = {".pdf", ".xml", ".zip"}
 # Mailbox folders that never receive an invoice; well-known ids are checked too.
 WELL_KNOWN = ("inbox", "junkemail", "drafts", "sentitems", "deleteditems", "outbox", "conversationhistory")

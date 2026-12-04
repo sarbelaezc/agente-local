@@ -305,6 +305,15 @@ def test_candidates_are_invoice_like_messages_with_attachments(mailbox, graph):
     assert query  # the filter itself is checked below on the client parameters
 
 
+def test_a_dian_electronic_document_notice_is_a_candidate(graph):
+    # A provider that leaves the DIAN subject fields empty only says "documento electrónico".
+    graph.inbox = [message(
+        "m1", subject="900000000;;FE-1;;;", sender="900000000_mb@proveedor.example",
+        preview="Estimado(a), ha recibido un DOCUMENTO ELECTRÓNICO por parte de",
+    )]
+    assert [c.id for c in gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))] == ["m1"]
+
+
 def test_candidate_query_filters_by_date_and_attachments():
     graph_client, http = client(Response(payload={"value": []}))
     gm.GraphMailbox(graph_client).candidates(30, date(2026, 11, 16))
