@@ -19,11 +19,11 @@ from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
 
+from .domain import OWNERS
 from .statements import MAX_PDF_BYTES
 
 INVESBOT_DIR = "invesbot"
 INVESBOT_PRODUCT = "INVESBOT"
-OWNERS = ("santiago", "manuela")
 
 MONTHS = {
     "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7,
@@ -56,6 +56,9 @@ class Report:
     additional_count: int
     withdrawals_minor: int
     returns_minor: int
+    # The key the owner's report identities are built with (Store.identity_key), when it
+    # differs from the owner: it outlives a change of owner key.
+    identity_key: str | None = None
 
 
 def _pdf_text(content: bytes) -> str:
@@ -210,7 +213,7 @@ def period_checks(reports: list[Report]) -> list[dict]:
 
 
 def report_identity(report: Report) -> str:
-    return f"{INVESBOT_PRODUCT}:{report.plan}:{report.period_end}:{report.owner}"
+    return f"{INVESBOT_PRODUCT}:{report.plan}:{report.period_end}:{report.identity_key or report.owner}"
 
 
 @dataclass(frozen=True)

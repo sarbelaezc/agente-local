@@ -8,7 +8,7 @@ raíz del proyecto en PowerShell.
 - [2. Ollama](#2-ollama)
 - [3. App de Microsoft (ambas funcionalidades)](#3-app-de-microsoft-ambas-funcionalidades)
 - [4. Cierre mensual: runtime.json y paso 0](#4-cierre-mensual-runtimejson-y-paso-0)
-- [5. Gmail de Manuela (opcional)](#5-gmail-de-manuela-opcional)
+- [5. Buzones de Gmail (opcional)](#5-buzones-de-gmail-opcional)
 - [6. Extractos, créditos e informes de Invesbot (opcional)](#6-extractos-créditos-e-informes-de-invesbot-opcional)
 - [7. Facturas: settings.yaml](#7-facturas-settingsyaml)
 - [8. OCR para PDF escaneados (opcional)](#8-ocr-para-pdf-escaneados-opcional)
@@ -128,7 +128,8 @@ los tokens solo se envían a `graph.microsoft.com/v1.0`.
    | `graph_authority` | `consumers` (por defecto, cuentas personales) o `common` |
    | `max_messages` | Máximo de filas que lista un recorrido, sumando todas las carpetas (hasta 10000). Si se supera, se detiene sin saltarse carpetas. Una primera sincronización grande puede necesitar más |
    | `folder_scan_verified` | `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada |
-   | `mailboxes` | Lista de buzones; ver [Gmail de Manuela](#5-gmail-de-manuela-opcional). Sin ella se lee solo el Outlook de Santiago |
+   | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
+   | `mailboxes` | Lista de buzones; ver [Buzones de Gmail](#5-buzones-de-gmail-opcional). Sin ella se lee solo el Outlook del primer titular |
 
 4. Inicia sesión. Se abre la página de Microsoft en el navegador del sistema; el
    agente no ve tu contraseña ni interviene en MFA o captcha:
@@ -148,21 +149,76 @@ los tokens solo se envían a `graph.microsoft.com/v1.0`.
    Si todo cuadra, cambia `folder_scan_verified` a `true`. Luego sigue con
    [Primer uso](cierre-mensual.md#primer-uso) en la guía del cierre.
 
-## 5. Gmail de Manuela (opcional)
+### Titulares del hogar
 
-**Crear el cliente de Google** (una vez, con la cuenta de Manuela o la tuya), en
+Si en el hogar hay más de un titular, decláralos en `runtime.json`, en el orden
+que quieras ver en el panel:
+
+```json
+"owners": [
+  {"name": "<nombre del primer titular>"},
+  {"name": "<nombre del segundo titular>"}
+]
+```
+
+- Cada titular recibe una **clave** por su posición en la lista: `titular1`,
+  `titular2`… (hasta 20). Es la que se usa en `owner` de cada buzón, en
+  `statements.json`, en `credit_ledgers.json`, en las carpetas `invesbot` y en
+  `-Owner` del lanzador. `name` es solo el nombre que muestra el panel; los
+  nombres no se pueden repetir.
+- **No cambies el orden después de importar**: la clave va con la posición, así
+  que reordenar la lista cambiaría de dueño los movimientos. Un titular nuevo va
+  al final.
+- El **primer titular** es el dueño de lo que existía antes de que hubiera
+  titulares, y su Outlook es el buzón principal (el del piloto y `login` sin
+  `-Mailbox`).
+- Si la base tiene datos de un titular que la lista no declara, el cierre se
+  detiene sin cambiar nada.
+
+**Si tu base usa otras claves** (de una versión anterior), indica una sola vez la
+clave anterior de cada titular con `previous_key`:
+
+```json
+"owners": [
+  {"name": "<nombre>", "previous_key": "<clave anterior>"},
+  {"name": "<nombre>", "previous_key": "<clave anterior>"}
+]
+```
+
+1. Cierra el panel y cualquier ejecución del cierre.
+2. En `runtime.json`, agrega `owners` con su `previous_key` y cambia el `owner` de
+   cada buzón a la clave nueva (`titular1`, `titular2`…). El `name` de cada buzón
+   puede quedarse igual: cambiarlo obliga a volver a iniciar sesión en Gmail.
+3. Cambia también a las claves nuevas `passwords` de `statements.json`, `owner`
+   de `credit_ledgers.json` y el nombre de las carpetas `invesbot\<clave>`.
+4. Abre el panel o ejecuta cualquier comando del cierre. Al abrir la base se
+   guarda una copia junto a ella (`close.sqlite3.backup-…`), se cambia la clave
+   de todos sus datos y queda auditado (`migrate-owner-key`).
+
+La base recuerda la clave anterior de cada titular y sigue usándola para los
+identificadores que ya guardó (extractos, pagos de créditos, informes de
+Invesbot y movimientos de archivo), así que al releerlos nada se importa dos
+veces. Después de la migración puedes quitar `previous_key`; si la dejas, no
+vuelve a migrar. Una `previous_key` que contradiga la migración ya hecha detiene
+el cierre.
+
+## 5. Buzones de Gmail (opcional)
+
+Un titular puede tener su buzón en Gmail.
+
+**Crear el cliente de Google** (una vez, con la cuenta de ese titular o la tuya), en
 [console.cloud.google.com](https://console.cloud.google.com):
 
 1. Crea un proyecto y habilita la **Gmail API**.
 2. En la pantalla de consentimiento de OAuth elige tipo **Externo** y añade a
-   Manuela como usuaria de prueba.
+   cada titular con Gmail como usuario de prueba.
 3. En Credenciales, crea un **ID de cliente de OAuth** de tipo **App de
    escritorio** y descarga el JSON como
    `.local\MonthlyCloseAgent\gmail_client_secret.json`. No lo subas a Git.
 
 Con la app en estado **Testing**, Google emite sesiones que
 [caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
-Manuela tendrá que volver a iniciar sesión casi en cada cierre. Pasarla a **In
+El titular tendrá que volver a iniciar sesión casi en cada cierre. Pasarla a **In
 production** sin verificar muestra la pantalla de app no verificada y limita la
 app a 100 usuarios; no está comprobado si eso basta para `gmail.readonly` en uso
 personal. Hoy la app está en Testing.
@@ -173,10 +229,11 @@ personal. Hoy la app está en Testing.
 {
   "graph_client_id": "<Application (client) ID>",
   "folder_scan_verified": true,
+  "owners": [{"name": "<nombre del primer titular>"}, {"name": "<nombre del segundo titular>"}],
   "mailboxes": [
-    {"name": "santiago", "provider": "graph", "owner": "santiago"},
-    {"name": "manuela", "provider": "gmail", "owner": "manuela",
-     "address": "<correo de Manuela>", "verified": false}
+    {"name": "outlook", "provider": "graph", "owner": "titular1"},
+    {"name": "gmail", "provider": "gmail", "owner": "titular2",
+     "address": "<correo de Gmail del titular>", "verified": false}
   ]
 }
 ```
@@ -185,7 +242,7 @@ personal. Hoy la app está en Testing.
 |---|---|
 | `name` | Nombre del buzón (minúsculas, números y guiones). Se usa en `login -Mailbox`. `facturas` está reservado |
 | `provider` | `graph` (Outlook) o `gmail` |
-| `owner` | `santiago` o `manuela`: titular de todo lo que se importa desde ese buzón |
+| `owner` | Clave del titular (`titular1`, `titular2`…; ver [Titulares del hogar](#titulares-del-hogar)): titular de todo lo que se importa desde ese buzón |
 | `verified` | Solo Gmail. `true` tras revisar `scan -ReadOnly`; mientras sea `false` no se importa nada. Outlook usa `folder_scan_verified` |
 | `address` | Solo Gmail. Correo exacto de la cuenta: se rechaza un inicio de sesión con otra. Necesario para que la tarea programada pueda pedir un nuevo inicio de sesión |
 | `token_cache` | Opcional. Archivo de sesión (por defecto `graph_token_cache.bin` y `gmail_token_<name>.json`) |
@@ -193,14 +250,14 @@ personal. Hoy la app está en Testing.
 | `origin` | Opcional. Forma parte de la identidad de cada mensaje (por defecto `outlook.live.com` y `mail.google.com`). No lo cambies después de importar: volvería a importar todo |
 | `accounts`, `excluded_accounts` | Opcional. Alias de cuentas de ese titular para Ollama; si faltan, se usan los del paso 0 |
 
-El Outlook de Santiago es obligatorio. El piloto lee solo ese buzón. Los remitentes aprobados del paso 0
+Un Outlook del primer titular (`owner` `titular1`) es obligatorio. El piloto lee solo ese buzón. Los remitentes aprobados del paso 0
 valen para todos los buzones.
 
-**Iniciar sesión y validar.** Manuela inicia sesión en su navegador; si Google
+**Iniciar sesión y validar.** El titular inicia sesión en su navegador; si Google
 concede cualquier permiso distinto de `gmail.readonly`, la sesión no se guarda.
 
 ```powershell
-.\scripts\agente-local.ps1 login -Mailbox manuela
+.\scripts\agente-local.ps1 login -Mailbox gmail
 .\scripts\agente-local.ps1 scan -ReadOnly -Start 2026-11-01 -End 2026-12-01
 ```
 
@@ -213,8 +270,8 @@ son de remitentes aprobados. Revísalo y cambia `verified` a `true`.
 `.local\MonthlyCloseAgent\statements.json`:
 
 ```json
-{"passwords": {"santiago": "<contraseña de los PDF de Santiago>",
-               "manuela": "<contraseña de los PDF de Manuela>"},
+{"passwords": {"titular1": "<contraseña de los PDF del primer titular>",
+               "titular2": "<contraseña de los PDF del segundo titular>"},
  "approved_senders": ["<remitente exacto del banco>", "afp_proteccion@proteccion.com"]}
 ```
 
@@ -225,7 +282,7 @@ Si no la abre (por ejemplo, un extracto de otra persona reenviado a ese buzón),
 conciliación se detiene y dice cuál y de qué buzón, sin importar nada: nunca se
 cuenta como del titular equivocado. Un buzón con extractos y sin contraseña de su
 titular también la detiene. La clave antigua `password`, con una sola contraseña,
-se toma como la de Santiago. Escribe tú las contraseñas en el archivo: el agente
+se toma como la del primer titular. Escribe tú las contraseñas en el archivo: el agente
 nunca las pide.
 
 Las contraseñas quedan en texto plano, fuera de Git, por decisión del usuario, y
@@ -236,7 +293,7 @@ nunca se imprimen. Solo se leen adjuntos de esos remitentes exactos. Uso en
 descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
 
 ```json
-[{"owner": "santiago", "suffix": "NNNN", "name": "Nombre del crédito",
+[{"owner": "titular1", "suffix": "NNNN", "name": "Nombre del crédito",
   "path": "C:\\ruta\\al\\libro.xlsx", "sheet": "Hoja1",
   "bonus_months": [6, 12], "category": "Transporte", "payroll": true,
   "product": "CREDITO", "contrast": "capital"}]
@@ -244,7 +301,7 @@ descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
 
 | Clave | Uso |
 |---|---|
-| `owner` | `santiago` o `manuela`: titular del crédito; otro valor detiene la importación |
+| `owner` | Clave del titular del crédito (`titular1`, `titular2`…); otro valor detiene la importación |
 | `product` | `CREDITO` (consumo o vehículo) o `HIPOTECARIO` |
 | `contrast` | `capital`: el capital del registro contra la baja del saldo de capital del extracto. `payments`: los pagos del registro contra los que lista el extracto en cada periodo (hipotecario, cuyo saldo incluye intereses) |
 | `payroll` | `true` si las cuotas se descuentan de la nómina (por defecto `false`) |
@@ -254,8 +311,8 @@ descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
 Uso en [Créditos](cierre-mensual.md#créditos-y-nómina).
 
 **Informes de Invesbot.** Descarga del banco el informe mensual de cada plan y guarda los
-PDF en `.local\MonthlyCloseAgent\invesbot\santiago` o `…\invesbot\manuela`, según de quién
-sea el plan: el titular es el de la carpeta. No hay archivo de configuración ni
+PDF en `.local\MonthlyCloseAgent\invesbot\<clave del titular>` (`invesbot\titular1`,
+`invesbot\titular2`…), según de quién sea el plan: el titular es el de la carpeta. No hay archivo de configuración ni
 contraseña. `scan`, `import` y el cierre programado (sin `-ReadOnly`) los leen en cada
 ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
 ([10. Carpeta de datos](#10-carpeta-de-datos)). Uso en

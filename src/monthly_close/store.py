@@ -17,7 +17,7 @@ from monthly_close.destinations import QR_NOT_OWN_REASON
 from monthly_close.statements import TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, NON_EXPENSES,
-    OWNERS, Preferences, clean_text, owner_id,
+    OWNERS, PRIMARY_OWNER, Preferences, clean_text, owner_id,
 )
 
 SCHEMA = """
@@ -75,7 +75,16 @@ CREATE TABLE IF NOT EXISTS card_series (
     owner TEXT NOT NULL, product TEXT NOT NULL, suffix TEXT NOT NULL,
     replaces TEXT, decided_at TEXT, PRIMARY KEY (owner, product, suffix)
 );
+CREATE TABLE IF NOT EXISTS owner_identity (
+    owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
+);
 """
+# owner_identity: the key an owner had before runtime.json renamed it. Identifiers already
+# stored (statement identities, register payments, file imports) were built with it, so new
+# ones keep using it and nothing is imported twice. Owner keys of every table change.
+OWNER_TABLES = (
+    "transactions", "group_rules", "owner_accounts", "payroll_deductions", "statement_checks", "card_series",
+)
 # card_series.replaces: NULL while a person has not answered, '' for a card of its own,
 # 'PRODUCT:SUFFIX' when it is that earlier card with a new number.
 
@@ -86,9 +95,9 @@ CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 COVERAGE_PRODUCTS = {"CTA_AHORROS", "FIDUCUENTA", *CARD_PRODUCTS}
 
 # Household columns added to databases created before owners existed. The defaults keep
-# every existing movement as Santiago's, with its amount and decision untouched.
+# every existing movement as the first member's, with its amount and decision untouched.
 HOUSEHOLD_COLUMNS = {
-    "owner": "TEXT NOT NULL DEFAULT 'santiago'",
+    "owner": f"TEXT NOT NULL DEFAULT '{PRIMARY_OWNER}'",
     "group_key": "TEXT",
     "time": "TEXT",
     "note": "TEXT",
@@ -122,7 +131,7 @@ def investment_allowed(kind: str, account: str, preferences: Preferences | None)
 # A corrected payment of a credit register is looked for this many days around the old one,
 # less than a fortnight so it never reaches the next instalment.
 CORRECTION_DAYS = 10
-# Movements brought once from a member's exported files, before her mailbox was read.
+# Movements brought once from a member's exported files, before their mailbox was read.
 # A notice matching exactly one of them completes it; matching several, it stays pending
 # with this note and no rule decides it: a person compares them.
 FILE_IMPORT_PREFIX = "{owner}-import:"
@@ -216,7 +225,8 @@ def counterpart_owner(row: sqlite3.Row | dict, accounts: dict[str, str]) -> str 
 class Store:
     """Persist minimal extracted facts and human decisions, never message bodies."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, previous_keys: dict[str, str] | None = None) -> None:
+        """Open (and migrate) the database; previous_keys maps a member's key to the one it replaced."""
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
@@ -239,9 +249,9 @@ class Store:
                 db.execute("ALTER TABLE statement_checks ADD COLUMN due_minor INTEGER")
             if "paid_minor" not in checks:
                 db.execute("ALTER TABLE statement_checks ADD COLUMN paid_minor INTEGER")
-            # Statements read before every mailbox was searched came from Santiago's Outlook.
+            # Statements read before every mailbox was searched came from the first member's Outlook.
             if "owner" not in checks:
-                db.execute("ALTER TABLE statement_checks ADD COLUMN owner TEXT NOT NULL DEFAULT 'santiago'")
+                db.execute(f"ALTER TABLE statement_checks ADD COLUMN owner TEXT NOT NULL DEFAULT '{PRIMARY_OWNER}'")
             # Investment figures of a period (Protección); NULL for other statements.
             for column in (*INVESTMENT_FIGURES, *CONTRIBUTION_CHECKS):
                 if column not in checks:
@@ -254,8 +264,61 @@ class Store:
                 db.execute("ALTER TABLE audit ADD COLUMN device TEXT")
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
+            self._migrate_owner_keys(db, previous_keys or {})
             self._reclassify_qr_own_transfers(db)
         self._prune_backups()
+
+    def _migrate_owner_keys(self, db: sqlite3.Connection, previous_keys: dict[str, str]) -> None:
+        """Rename each member's previous key to its new one, once, after copying the database.
+
+        The previous key is remembered as the member's identity key (see owner_identity).
+        Anything ambiguous stops before changing a row.
+        """
+        pending: dict[str, str] = {}
+        for new, old in previous_keys.items():
+            if old == new:
+                continue
+            for row in db.execute(
+                "SELECT owner, identity_key FROM owner_identity WHERE owner=? OR identity_key=?", (new, old),
+            ):
+                if (row["owner"], row["identity_key"]) != (new, old):
+                    raise ValueError(
+                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa owners en runtime.json."
+                    )
+            if any(
+                db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (old,)).fetchone()
+                for table in OWNER_TABLES
+            ):
+                if any(
+                    db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (new,)).fetchone()
+                    for table in OWNER_TABLES
+                ):
+                    raise ValueError(f"Hay datos con la clave anterior y con {new}; no se migra.")
+                pending[new] = old
+        if pending:
+            backup = self._backup(db)
+            for new, old in pending.items():
+                for table in OWNER_TABLES:
+                    db.execute(f"UPDATE {table} SET owner=? WHERE owner=?", (new, old))
+                db.execute("INSERT OR IGNORE INTO owner_identity VALUES (?,?)", (new, old))
+                self._audit(db, "migrate-owner-key", new, backup.name)
+        unknown = sorted({
+            row["owner"] for table in OWNER_TABLES
+            for row in db.execute(f"SELECT DISTINCT owner FROM {table}") if row["owner"] not in OWNERS
+        })
+        if unknown:
+            raise ValueError(
+                "La base tiene titulares que runtime.json no declara (" + ", ".join(unknown)
+                + "): declara owners con su previous_key."
+            )
+
+    def identity_key(self, owner: str) -> str:
+        """Key the member's stored identifiers were built with: a previous key, else the member's own."""
+        return self.identity_keys().get(owner, owner)
+
+    def identity_keys(self) -> dict[str, str]:
+        with self.connect() as db:
+            return {row["owner"]: row["identity_key"] for row in db.execute("SELECT * FROM owner_identity")}
 
     def _prune_backups(self) -> None:
         """Keep only the newest copies of the database: they hold real financial records."""
@@ -455,11 +518,12 @@ class Store:
     @staticmethod
     def _file_twins(db: sqlite3.Connection, owner: str, event: dict) -> list[sqlite3.Row]:
         """File-imported movements of that member with the same day, amount and currency."""
+        known = db.execute("SELECT identity_key FROM owner_identity WHERE owner=?", (owner,)).fetchone()
         return db.execute(
             """SELECT id, kind, time FROM transactions WHERE owner=? AND day=? AND amount_minor=?
             AND currency=? AND message_id LIKE ? ORDER BY id""",
             (owner, event["day"], event["amount_minor"], event["currency"],
-             FILE_IMPORT_PREFIX.format(owner=owner) + "%"),
+             FILE_IMPORT_PREFIX.format(owner=known["identity_key"] if known else owner) + "%"),
         ).fetchall()
 
     @classmethod
@@ -497,7 +561,7 @@ class Store:
 
     @staticmethod
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
-        """The notice becomes the source of a file-imported movement; her decisions stay."""
+        """The notice becomes the source of a file-imported movement; its decisions stay."""
         db.execute(
             "UPDATE transactions SET message_id=?, merchant=?, account=?, time=? WHERE id=?",
             (message_id, event["merchant"], event["account"], event.get("time"), twin),
@@ -505,7 +569,7 @@ class Store:
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
 
     def import_message(
-        self, message_id: str, events: list[dict], reprocess: bool = False, owner: str = "santiago",
+        self, message_id: str, events: list[dict], reprocess: bool = False, owner: str = PRIMARY_OWNER,
     ) -> None:
         """Import once per notice; reprocess only adds to a notice that left no movement."""
         owner = owner_id(owner)
@@ -1299,7 +1363,7 @@ class Store:
                     id,message_id,day,merchant,account,amount_minor,currency,category,kind,
                     decision,reason,owner) VALUES (:id,:message_id,:day,:merchant,:account,
                     :amount_minor,:currency,:category,:kind,NULL,:reason,:owner)""",
-                    {"owner": "santiago", **event},
+                    {"owner": PRIMARY_OWNER, **event},
                 ).rowcount:
                     inserted.append(event["id"])
                     self._audit(db, "statement-import", event["id"], event["message_id"])
@@ -1316,7 +1380,7 @@ class Store:
         """Upsert each statement's reconciliation figures, audited; an owner never changes."""
         now = datetime.now(timezone.utc).isoformat()
         for check in checks:
-            check = {"owner": "santiago", **check}
+            check = {"owner": PRIMARY_OWNER, **check}
             known = db.execute(
                 "SELECT owner FROM statement_checks WHERE identity=?", (check["identity"],),
             ).fetchone()
@@ -1910,7 +1974,7 @@ class Store:
                     }
         return proposals
 
-    def summary(self, month: str, owner: str = "santiago") -> str:
+    def summary(self, month: str, owner: str = PRIMARY_OWNER) -> str:
         """Plain-text close of one member, or of the household without money between members."""
         owner = owner_id(owner, allow_household=True)
         rows = [

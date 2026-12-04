@@ -281,7 +281,7 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
 
     The notice names nobody, so the model has no merchant to copy and may drop the
     movement. The merchant shows the last four digits; the destination key keeps the
-    whole number, as Manuela's exported records do. They stay pending: a person decides whether it is an expense.
+    whole number, as a member's exported records do. They stay pending: a person decides whether it is an expense.
     """
     proposals = dict(
         _fixed_event(
@@ -413,7 +413,7 @@ def _qr_payments(mail: Mail, preferences: Preferences, source: str) -> list[dict
     """A QR payment: "pagaste $X por codigo QR desde tu cuenta *N a la llave K el D".
 
     The model reads "pagaste ... desde tu cuenta" as a card payment and drops it. The
-    notice names nobody, so the merchant is the key, as in Manuela's exported records.
+    notice names nobody, so the merchant is the key, as in a member's exported records.
     """
     proposals = dict(
         _fixed_event(

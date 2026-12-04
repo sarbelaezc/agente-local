@@ -1,4 +1,4 @@
-"""Household (Santiago + Manuela) behaviour with synthetic data only."""
+"""Household (Titular uno + Titular dos) behaviour with synthetic data only."""
 from __future__ import annotations
 
 import sqlite3
@@ -15,7 +15,7 @@ def store(make_store, categories) -> Store:
     return make_store(categories=categories + ["Domicilios y restaurantes"])
 
 
-def santiago_event(event_id: str, amount: int, **extra) -> dict:
+def titular1_event(event_id: str, amount: int, **extra) -> dict:
     return {
         "id": event_id, "message_id": event_id, "day": "2026-02-10", "merchant": "TIENDA UNO",
         "account": "Tarjeta A", "amount_minor": amount, "currency": "COP", "category": "Compras",
@@ -24,12 +24,12 @@ def santiago_event(event_id: str, amount: int, **extra) -> dict:
 
 
 def member_row(legacy: str, day: str, pesos: int, decision: str | None, **extra) -> dict:
-    """One of Manuela's movements brought from her exported files."""
+    """One of Titular dos's movements brought from their exported files."""
     return {
-        "id": f"manuela:{legacy}", "message_id": f"manuela-import:{legacy}", "owner": "manuela",
+        "id": f"titular2:{legacy}", "message_id": f"titular2-import:{legacy}", "owner": "titular2",
         "day": day, "merchant": "COMERCIO SINTETICO", "account": "TC *0001", "amount_minor": pesos * 100,
         "currency": "COP", "category": "Compras", "kind": "purchase", "decision": decision,
-        "reason": "Importado de Manuela: aprobado en su panel.", **extra,
+        "reason": "Importado de Titular dos: aprobado en su panel.", **extra,
     }
 
 
@@ -40,7 +40,7 @@ def audit_rows(store: Store, action: str | None = None) -> list[sqlite3.Row]:
         return db.execute("SELECT * FROM audit WHERE action=? ORDER BY id", (action,)).fetchall()
 
 
-def test_migration_backs_up_and_keeps_existing_rows_as_santiago(tmp_path):
+def test_migration_backs_up_and_keeps_existing_rows_as_titular1(tmp_path):
     path = tmp_path / "close.sqlite3"
     old = sqlite3.connect(path)
     old.executescript("""
@@ -71,7 +71,7 @@ def test_migration_backs_up_and_keeps_existing_rows_as_santiago(tmp_path):
     copy.close()
     row = store.state()["transactions"][0]
     assert (row["owner"], row["amount_minor"], row["decision"], row["group_key"]) == (
-        "santiago", 12345, "personal", None,
+        "titular1", 12345, "personal", None,
     )
     assert row["between_owners"] == 0 and row["category_uncertain"] == 0
     actions = [entry["action"] for entry in audit_rows(store)]
@@ -80,13 +80,13 @@ def test_migration_backs_up_and_keeps_existing_rows_as_santiago(tmp_path):
     assert len(list(tmp_path.glob("close.sqlite3.backup-*"))) == 1
 
 
-def test_santiago_summary_does_not_change_and_household_has_no_double_count(store):
-    store.import_message("s1", [santiago_event("s1", 500000, decision="personal")])
-    store.import_message("s2", [santiago_event(
+def test_titular1_summary_does_not_change_and_household_has_no_double_count(store):
+    store.import_message("s1", [titular1_event("s1", 500000, decision="personal")])
+    store.import_message("s2", [titular1_event(
         "s2", 700000, kind="transfer", merchant="Transferencia a cuenta *0008", category="Otros gastos",
     )])
     store.decide("s2", "family")
-    store.import_message("s3", [santiago_event(
+    store.import_message("s3", [titular1_event(
         "s3", 90000, kind="card_payment", category="Pago de tarjeta", decision="exclude",
     )])
     summary_before = store.summary("2026-02")
@@ -96,12 +96,12 @@ def test_santiago_summary_does_not_change_and_household_has_no_double_count(stor
         member_row("m2", "2026-02-04", 3000, "family"),
     ])
     assert store.summary("2026-02") == summary_before
-    assert "personal 2000.00; familiar 3000.00" in store.summary("2026-02", "manuela")
+    assert "personal 2000.00; familiar 3000.00" in store.summary("2026-02", "titular2")
 
-    assert store.set_owner_account("santiago", "0007") == 0
-    assert store.set_owner_account("manuela", "0008") == 1  # Santiago's transfer to her account
+    assert store.set_owner_account("titular1", "0007") == 0
+    assert store.set_owner_account("titular2", "0008") == 1  # Titular uno's transfer to Titular dos's account
     assert store.summary("2026-02") == summary_before
-    # Money between members leaves the household view: only Manuela's family spending stays.
+    # Money between members leaves the household view: only Titular dos's family spending stays.
     assert "personal 7000.00; familiar 3000.00" in store.summary("2026-02", "hogar")
     assert len(audit_rows(store, "between-owners-account")) == 1
 
@@ -122,45 +122,45 @@ def test_only_the_newest_database_copies_are_kept(tmp_path):
 
 def test_destination_decision_is_atomic_audited_and_can_be_remembered(store):
     for event_id in ("p1", "p2"):
-        store.import_message(event_id, [santiago_event(event_id, 1000, merchant="Café Central")])
-    store.import_message("usd", [santiago_event("usd", 500, merchant="CAFE CENTRAL", currency="USD")])
+        store.import_message(event_id, [titular1_event(event_id, 1000, merchant="Café Central")])
+    store.import_message("usd", [titular1_event("usd", 500, merchant="CAFE CENTRAL", currency="USD")])
     group = "com:CAFÉ CENTRAL"
     assert {row["group"] for row in store.state()["transactions"]} == {group, "com:CAFE CENTRAL"}
 
-    assert store.decide_group("santiago", group, "personal", remember=True) == 2
+    assert store.decide_group("titular1", group, "personal", remember=True) == 2
     assert [entry["target"] for entry in audit_rows(store, "decision-group-local-user")] == ["p1", "p2"]
     assert audit_rows(store, "group-rule-local-user")[0]["value"] == "personal"
 
-    store.import_message("p3", [santiago_event("p3", 1000, merchant="CAFÉ  central")])
+    store.import_message("p3", [titular1_event("p3", 1000, merchant="CAFÉ  central")])
     decided = {row["id"]: row["decision"] for row in store.state()["transactions"]}
     assert decided["p3"] == "personal"
     assert audit_rows(store, "decision-group-rule")[0]["target"] == "p3"
 
     # One movement fails validation (USD without a rate): nothing in the group changes.
     with pytest.raises(ValueError, match="tasa"):
-        store.decide_group("santiago", "com:CAFE CENTRAL", "personal")
+        store.decide_group("titular1", "com:CAFE CENTRAL", "personal")
     assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["usd"] is None
     with pytest.raises(ValueError, match="Titular"):
         store.decide_group("hogar", group, "personal")
 
-    store.delete_group_rule("santiago", group)
-    store.import_message("p4", [santiago_event("p4", 1000, merchant="Café Central")])
+    store.delete_group_rule("titular1", group)
+    store.import_message("p4", [titular1_event("p4", 1000, merchant="Café Central")])
     assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["p4"] is None
 
 
 def test_between_owners_mark_is_manual_audited_and_remembered(store):
-    store.import_message("t1", [santiago_event("t1", 1000, kind="transfer", merchant="MARIA")])
+    store.import_message("t1", [titular1_event("t1", 1000, kind="transfer", merchant="MARIA")])
     group = "com:MARIA"
-    assert store.mark_between_owners("santiago", group, True, remember=True) == 1
-    store.import_message("t2", [santiago_event("t2", 2000, kind="transfer", merchant="Maria")])
+    assert store.mark_between_owners("titular1", group, True, remember=True) == 1
+    store.import_message("t2", [titular1_event("t2", 2000, kind="transfer", merchant="Maria")])
     marks = {row["id"]: row["between_owners"] for row in store.state()["transactions"]}
     assert marks == {"t1": 1, "t2": 1}
     assert len(audit_rows(store, "between-owners-local-user")) == 1
     assert len(audit_rows(store, "between-owners-group-rule")) == 1
-    store.mark_between_owners("santiago", group, False, remember=True)
+    store.mark_between_owners("titular1", group, False, remember=True)
     assert store.state()["group_rules"] == []
     with pytest.raises(ValueError):
-        store.set_owner_account("santiago", "12345")
+        store.set_owner_account("titular1", "12345")
 
 
 def test_paying_the_other_members_card_is_own_spending_and_never_counts_twice_at_home(store):
@@ -172,13 +172,13 @@ def test_paying_the_other_members_card_is_own_spending_and_never_counts_twice_at
     store.record_statements([], [])
     with store.connect() as db:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(statement_checks)")}
-        values = {**check, "owner": "manuela", "checked_at": "2026-10-01T00:00:00+00:00"}
+        values = {**check, "owner": "titular2", "checked_at": "2026-10-01T00:00:00+00:00"}
         values = {key: value for key, value in values.items() if key in columns}
         db.execute(
             f"INSERT INTO statement_checks ({','.join(values)}) VALUES ({','.join('?' * len(values))})",
             list(values.values()),
         )
-    assert store.other_member_cards("santiago") == {"8243"} and store.other_member_cards("manuela") == frozenset()
+    assert store.other_member_cards("titular1") == {"8243"} and store.other_member_cards("titular2") == frozenset()
     mail = Mail("pay", SENDER, "Alertas", "2026-10-14T17:00:00Z", CARD_NOTICE)
 
     class NoModel:
@@ -187,12 +187,12 @@ def test_paying_the_other_members_card_is_own_spending_and_never_counts_twice_at
 
     own = extract(mail, store.preferences(), NoModel())
     assert [(e["kind"], e["decision"]) for e in own] == [("card_payment", "exclude")]
-    events = extract(mail, store.preferences(), NoModel(), other_cards=store.other_member_cards("santiago"))
+    events = extract(mail, store.preferences(), NoModel(), other_cards=store.other_member_cards("titular1"))
     assert [(e["kind"], e["decision"]) for e in events] == [("transfer", None)]
     store.import_message("pay", events)
     row = store.state()["transactions"][0]
     assert (row["between_owners"], row["decision"]) == (1, None)
-    store.decide_group("santiago", row["group"], "personal", remember=True, category="Otros gastos")
+    store.decide_group("titular1", row["group"], "personal", remember=True, category="Otros gastos")
     assert "personal 218699.00" in store.summary("2026-10")
     assert "218699" not in store.summary("2026-10", "hogar")
     # The next payment to that card follows the person's rule.
@@ -203,11 +203,11 @@ def test_paying_the_other_members_card_is_own_spending_and_never_counts_twice_at
 
 def test_an_income_rule_never_decides_money_sent_to_that_person(store):
     def move(identifier, kind):
-        store.import_message(identifier, [santiago_event(identifier, 100, kind=kind, merchant="PERSONA UNO")])
+        store.import_message(identifier, [titular1_event(identifier, 100, kind=kind, merchant="PERSONA UNO")])
         return next(r for r in store.state()["transactions"] if r["id"] == identifier)
 
     row = move("first", "income")
-    store.decide_group("santiago", row["group"], "income", remember=True)
+    store.decide_group("titular1", row["group"], "income", remember=True)
     assert move("sent", "transfer")["decision"] is None
     assert move("received", "income")["decision"] == "income"
 
@@ -227,15 +227,15 @@ def test_a_card_in_no_statement_is_money_given_away(store):
 
 def card_abono(identifier, amount, currency="USD", suffix="5419", day="2026-04-01"):
     return {
-        "id": f"stmt:{identifier}", "message_id": f"statement:TARJETA_MASTERCARD:{suffix}:2026-04-30:manuela", "day": day,
+        "id": f"stmt:{identifier}", "message_id": f"statement:TARJETA_MASTERCARD:{suffix}:2026-04-30:titular2", "day": day,
         "merchant": "ABONO SUCURSAL VIRTUAL", "account": "Tarjeta de crédito Master", "amount_minor": amount,
-        "currency": currency, "category": "Compras", "kind": "card_payment", "decision": None, "owner": "manuela",
+        "currency": currency, "category": "Compras", "kind": "card_payment", "decision": None, "owner": "titular2",
         "reason": "Leído del extracto.",
     }
 
 
 def pay_card(store, identifier, amount, suffix="5419", day="2026-04-01"):
-    store.import_message(identifier, [santiago_event(
+    store.import_message(identifier, [titular1_event(
         identifier, amount, day=day, kind="transfer", merchant=f"tarjeta de credito *{suffix}",
     )])
 
@@ -246,7 +246,7 @@ def test_a_card_payment_the_other_member_made_becomes_their_third_party_payment(
     pay_card(store, "x", 10000000, suffix="7143", day="2026-04-07")
     store.record_statements([], [
         card_abono("usd", 33000), card_abono("cop", 30000000, "COP", day="2026-04-05"),
-        card_abono("own", 2000, day="2026-04-07"),  # paid from her account: that payment was to another card
+        card_abono("own", 2000, day="2026-04-07"),  # paid from their account: that payment was to another card
     ])
     rows = {row["id"]: row for row in store.state()["transactions"]}
     usd, cop = rows["stmt:usd"], rows["stmt:cop"]
@@ -260,8 +260,8 @@ def test_a_card_payment_the_other_member_made_becomes_their_third_party_payment(
 def test_a_payment_is_taken_once_and_several_wait_for_a_person(store):
     pay_card(store, "p", 120783300)
     # Her notice already shows that money: the line is a copy and stays out.
-    store.import_message("n", [{**santiago_event("n", 120783300, day="2026-04-01", kind="card_payment"),
-                                "merchant": "Abono de ALGUIEN a la tarjeta *5419"}], owner="manuela")
+    store.import_message("n", [{**titular1_event("n", 120783300, day="2026-04-01", kind="card_payment"),
+                                "merchant": "Abono de ALGUIEN a la tarjeta *5419"}], owner="titular2")
     store.decide("n", "third_party_payment")
     store.record_statements([], [card_abono("copy", 33000)])
     for position, name in enumerate(("a", "b")):
@@ -272,8 +272,8 @@ def test_a_payment_is_taken_once_and_several_wait_for_a_person(store):
 
 
 def test_third_party_payment_only_for_card_payments_and_reduces_net(store):
-    store.import_message("c1", [santiago_event("c1", 30000, kind="card_payment", category="Pago de tarjeta")])
-    store.import_message("b1", [santiago_event("b1", 100000, decision="personal")])
+    store.import_message("c1", [titular1_event("c1", 30000, kind="card_payment", category="Pago de tarjeta")])
+    store.import_message("b1", [titular1_event("b1", 100000, decision="personal")])
     with pytest.raises(ValueError, match="abono"):
         store.decide("b1", "third_party_payment")
     store.decide("c1", "third_party_payment")
@@ -284,9 +284,9 @@ def test_third_party_payment_only_for_card_payments_and_reduces_net(store):
 
 def test_person_confirms_an_uncertain_category_from_the_file(store):
     file_imported(store, [member_row("m1", "2026-01-03", 10000, None, category_uncertain=1)])
-    store.decide("manuela:m1", "personal", "Compras")
+    store.decide("titular2:m1", "personal", "Compras")
     rows = {row["id"]: row for row in store.state()["transactions"]}
-    assert rows["manuela:m1"]["category_uncertain"] == 0
+    assert rows["titular2:m1"]["category_uncertain"] == 0
 
 
 def test_destination_rule_remembers_its_category_and_decides_statement_lines(make_store):
@@ -297,7 +297,7 @@ def test_destination_rule_remembers_its_category_and_decides_statement_lines(mak
             amount_minor=5000000, currency=currency, kind="unknown",
         )
     store.record_statements([], [line("a", "05"), line("b", "06")])
-    store.decide_group("santiago", "com:TRASLADO A NEQUI", "personal", remember=True, category="Retiro en efectivo")
+    store.decide_group("titular1", "com:TRASLADO A NEQUI", "personal", remember=True, category="Retiro en efectivo")
 
     store.record_statements([], [line("c", "20"), line("usd", "21", currency="USD")])
 

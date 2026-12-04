@@ -1,7 +1,7 @@
 # Cierre mensual de gastos
 
-Lee los avisos del banco de Santiago (Outlook) y de Manuela (Gmail), propone cada
-movimiento con Ollama local y te deja decidir en un panel cuánto fue gasto, ingreso
+Lee los avisos del banco de los titulares del hogar (Outlook y, si se configura,
+Gmail), propone cada movimiento con Ollama local y te deja decidir en un panel cuánto fue gasto, ingreso
 o inversión. Nada cuenta hasta que una persona lo decide.
 
 Para instalar y configurar, ver [configuracion.md](configuracion.md).
@@ -16,7 +16,7 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
   - [Ingresos](#ingresos)
   - [Inversiones y retiros](#inversiones-y-retiros)
   - [Avisos sin extraer](#avisos-sin-extraer)
-  - [Movimientos de Manuela que vinieron por archivo](#movimientos-de-manuela-que-vinieron-por-archivo)
+  - [Movimientos que vinieron por archivo](#movimientos-que-vinieron-por-archivo)
   - [Cuentas y transferencias entre titulares](#cuentas-y-transferencias-entre-titulares)
   - [Conciliar extractos](#conciliar-extractos)
   - [Conciliación automática del mes](#conciliación-automática-del-mes)
@@ -48,17 +48,21 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
 4. **Totales.** El panel suma solo lo decidido, con enteros en centésimas, nunca
    con aritmética del modelo.
 
-**Titulares.** Cada movimiento tiene un titular: Santiago o Manuela. El panel
-muestra a cada uno por separado o el **Hogar**, que los suma.
+**Titulares.** El hogar tiene uno o más titulares, declarados en `runtime.json`
+(ver [titulares del hogar](configuracion.md#titulares-del-hogar)). Cada uno tiene
+una clave fija por su orden en la lista (`titular1`, `titular2`…) y el nombre que
+le pongas, que es el que muestra el panel. Cada movimiento pertenece a un titular:
+el dueño del buzón o del extracto del que vino. El panel muestra a cada titular por
+separado o el **Hogar**, que los suma.
 
 | Tema | Regla |
 |---|---|
 | Gasto | Personal + familiar − abonos de terceros. El balance es ingresos confirmados − ese gasto |
 | No es gasto | Préstamos (salvo cuotas de crédito decididas), compras rechazadas, promociones, códigos, pagos de tarjeta e inversiones. Transferencias propias o a cuentas excluidas solo admiten Familiar o No cuenta |
 | «Familiar» en Hogar | Un solo rubro del hogar; el detalle muestra el titular de cada movimiento |
-| Entre Santiago y Manuela | Conservan su decisión en la vista de cada titular y no cuentan en Hogar, para no contar dos veces el mismo dinero |
-| Retiro en cajero | Gasto personal para ambos titulares. Por eso el gasto personal de Manuela queda por encima del de su panel anterior en los meses con retiros, exactamente por el monto retirado |
-| Abono de tercero a una tarjeta | Resta del gasto. Solo en pagos a tarjeta. En Santiago solo resta lo que se marque explícitamente |
+| Entre titulares | Conservan su decisión en la vista de cada titular y no cuentan en Hogar, para no contar dos veces el mismo dinero |
+| Retiro en cajero | Gasto personal de quien retira, para cualquier titular |
+| Abono de tercero a una tarjeta | Resta del gasto. Solo en pagos a tarjeta, y solo lo que quede decidido como abono de tercero (a mano o por la [regla del extracto](#cuentas-y-transferencias-entre-titulares)) |
 
 **Monedas y fechas.** No se mezclan monedas: un cierre en COP admite avisos en USD
 solo con una tasa que pones tú. Las fechas con zona horaria se convierten a la
@@ -98,9 +102,9 @@ los buzones y al terminar abre el panel en `http://127.0.0.1:8766` (o reutiliza 
 que esté abierto). Mantén abierta la terminal del panel mientras revisas. Si la
 lectura falló, el panel se abre igual pero se conserva el código de error:
 abrirlo no significa que el recorrido terminara bien. `scan` hace lo mismo sin
-abrir el panel. Si la sesión del Gmail de Manuela venció, ambos abren su inicio
+abrir el panel. Si la sesión de un buzón de Gmail venció, ambos abren su inicio
 de sesión de Google y esperan 15 minutos antes de leer (ver
-[Gmail de Manuela](#gmail-de-manuela)).
+[Buzones de Gmail](#buzones-de-gmail)).
 
 Con `import -Red` el panel que se abre al terminar queda también disponible para tus
 [dispositivos emparejados](configuracion.md#11-paneles-desde-otros-dispositivos-opcional);
@@ -122,7 +126,7 @@ error.
   huellas, sin asuntos ni cuerpos, y se borra al terminar.
 - **Progreso.** En una terminal interactiva se ve una sola barra para todo el
   recorrido, que nunca retrocede
-  (`[#########...] 37% | santiago · Dinero / Bancolombia | 2026-08-02 | 12 avisos`).
+  (`[#########...] 37% | outlook · Dinero / Bancolombia | 2026-08-02 | 12 avisos`).
   Cada buzón ocupa una parte igual. En Outlook esa parte se reparte entre sus
   carpetas, y cada carpeta se anuncia al empezar aunque no traiga avisos
   (`Carpeta 3/15`). En Gmail, la mitad es la revisión de los datos básicos de cada
@@ -374,22 +378,22 @@ lo reintenta); si no trae ninguno, descártalo.
 Los fallos de sesión, de Graph o de Gmail, y cualquier otra validación, sí
 detienen la ejecución.
 
-## Movimientos de Manuela que vinieron por archivo
+## Movimientos que vinieron por archivo
 
-Todos los movimientos de los dos titulares se obtienen del correo, cada uno con su
-API (Outlook de Santiago por Microsoft Graph y Gmail de Manuela por la API de
-Gmail), desde la misma fecha de inicio y con la misma información. El agente no
-importa archivos.
+Todos los movimientos de los titulares se obtienen del correo, cada buzón con su
+API (Outlook por Microsoft Graph y Gmail por la API de Gmail), desde la misma
+fecha de inicio y con la misma información. El agente no importa archivos.
 
-La base local conserva los movimientos de Manuela que llegaron una sola vez desde
-los archivos exportados de su panel anterior (con identificador `manuela:<id>`),
-con las decisiones, categorías y notas que ella aprobó. Al leer su Gmail, cada
-movimiento de un aviso se compara con ellos por día, importe, moneda y tipo (abono
-a tarjeta, ingreso u otra salida; uno «desconocido» vale para cualquiera):
+Una base local puede conservar movimientos de un titular que llegaron una sola vez
+desde los archivos exportados de un panel anterior (su mensaje empieza por
+`<clave>-import:`), con las decisiones, categorías y notas que ese titular aprobó.
+Al leer su buzón, cada movimiento de un aviso se compara con ellos por día,
+importe, moneda y tipo (abono a tarjeta, ingreso u otra salida; uno «desconocido»
+vale para cualquiera):
 
 - **Coincide con uno solo.** Ese movimiento pasa a venir del aviso: toma su
   identificador de mensaje, su comercio, su cuenta y su hora, y conserva la
-  decisión, la categoría y la nota de Manuela. No se crea un movimiento nuevo. Se
+  decisión, la categoría y la nota del titular. No se crea un movimiento nuevo. Se
   audita como `mailbox-complete-file-import`.
 - **Coincide con varios del mismo tipo.** Se completa el único cuya hora esté a un
   minuto o menos de la del aviso.
@@ -419,17 +423,17 @@ Registra las cuentas de cada titular (solo los últimos 4 dígitos, en la base
 local):
 
 ```powershell
-.\scripts\agente-local.ps1 owner-account -Owner santiago -Suffix NNNN
-.\scripts\agente-local.ps1 owner-account -Owner manuela -Suffix NNNN
+.\scripts\agente-local.ps1 owner-account -Owner titular1 -Suffix NNNN
+.\scripts\agente-local.ps1 owner-account -Owner titular2 -Suffix NNNN
 ```
 
 - Registrar una cuenta revisa todos los movimientos existentes: los que nombran
-  una cuenta registrada del otro titular (`*NNNN` o un destino `tr:` que termina en
-  esos dígitos) se marcan **entre Santiago y Manuela**. La marca automática nunca
+  una cuenta registrada de otro titular (`*NNNN` o un destino `tr:` que termina en
+  esos dígitos) se marcan **entre titulares**. La marca automática nunca
   quita una puesta a mano.
 - La marca no decide el movimiento: sigue pendiente hasta que elijas una decisión.
-- **Pagar la tarjeta del otro titular** («Pagaste $X en la tarjeta de credito *NNNN»,
-  cuando solo los extractos del otro titular muestran esa tarjeta) entra como
+- **Pagar la tarjeta de otro titular** («Pagaste $X en la tarjeta de credito *NNNN»,
+  cuando solo los extractos de otro titular muestran esa tarjeta) entra como
   transferencia pendiente entre titulares, no como pago de tarjeta: puede ser gasto
   de quien paga y no cuenta en Hogar, donde ya cuentan las compras. Con «Aplicar
   también a pagos futuros a este destino» la decisión vale para esa tarjeta. Una
@@ -440,13 +444,13 @@ local):
   dólares con la tasa que resulta), queda como «Abono de tercero» entre titulares y no
   cuenta en Hogar (`decision-statement-member-abono`). Un pago que ya tiene su abono no
   se usa otra vez; si hay varios posibles, el abono queda pendiente.
-- También se marca a mano con el botón «Entre Santiago y Manuela» de la tarjeta del
+- También se marca a mano con el botón «Entre titulares» de la tarjeta del
   destino, que vale para pagos futuros a ese destino.
-- **La ficha «Entre Santiago y Manuela» de Hogar** suma cada traslado una sola vez.
+- **La ficha «Entre titulares» de Hogar** suma cada traslado una sola vez.
   El mismo dinero suele dejar un aviso en cada buzón: el que sale (por ejemplo, la
-  transferencia de Santiago a la tarjeta de Manuela) y el que llega (el abono de
-  tercero o el ingreso de Manuela). Cuenta lo que salió, y lo que llegó solo si no
-  hay una salida del otro titular por el mismo valor y en la misma moneda con hasta
+  transferencia de un titular a la tarjeta de otro) y el que llega (el abono de
+  tercero o el ingreso de quien lo recibe). Cuenta lo que salió, y lo que llegó solo si no
+  hay una salida de otro titular por el mismo valor y en la misma moneda con hasta
   3 días de diferencia. Si un traslado cruza el fin de mes, cada mes muestra su lado.
 - Las cuentas propias también se le indican a Ollama, para que una transferencia a
   ellas quede como transferencia propia.
@@ -478,16 +482,16 @@ para conciliar ahora, corre un `import`.
 **Extractos del banco** (cuenta de ahorros, tarjetas en pesos y dólares,
 Fiducuenta, crédito de consumo e hipotecario):
 
-- Se buscan en **todos los buzones** configurados (el Outlook de Santiago por
-  Graph y el Gmail de Manuela por la API de Gmail), solo en los correos de los
+- Se buscan en **todos los buzones** configurados (Outlook por Graph y Gmail por
+  la API de Gmail), solo en los correos de los
   remitentes de `statements.json` y solo los adjuntos con nombre de extracto. En
   Gmail se piden solo los nombres y tamaños de las partes del correo, nunca su
   texto. Un correo de otro remitente detiene la ejecución. Cada PDF se descifra
   con la contraseña de su titular y se lee en memoria; no se guarda.
 - **Cada extracto es del titular del buzón donde llegó**, y sus movimientos solo
-  se comparan con los de ese titular: lo que falta en un extracto de Manuela
-  entra pendiente a nombre de Manuela. Si el mismo extracto de un producto
-  (mismo número y corte) llega a los buzones de los dos, no se sabe de quién es:
+  se comparan con los de ese titular: lo que falta en un extracto de un titular
+  entra pendiente a su nombre. Si el mismo extracto de un producto
+  (mismo número y corte) llega a los buzones de dos titulares, no se sabe de quién es:
   la conciliación se detiene sin importar nada.
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
@@ -510,7 +514,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   [Sugerencias de categoría](#sugerencias-de-categoría-para-pendientes)). Repetir no
   importa nada dos veces.
 - **Prima el extracto.** Si el extracto muestra una compra una sola vez y el panel
-  la tiene dos veces (por ejemplo, el registro de Manuela en pesos y la línea del
+  la tiene dos veces (por ejemplo, el registro de un titular en pesos y la línea del
   extracto en dólares), la otra es un duplicado: un movimiento del mismo titular y
   comercio (comparado sin espacios ni símbolos) con hasta 3 días de diferencia que
   no coincidió con ninguna línea del extracto. Vale para todos los comercios.
@@ -528,7 +532,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   y tus reglas por destino, con las mismas salvaguardas que para los avisos: nunca
   deciden posibles duplicados, compras en USD sin tasa ni cuentas excluidas, ni
   cambian una decisión tomada. Ollama nunca decide.
-- Excepción: las líneas con un texto fijo que los dos titulares confirmaron que
+- Excepción: las líneas con un texto fijo que los titulares confirmaron que
   siempre significa lo mismo quedan decididas al registrar extractos
   (`decision-statement-phrase`), también las que ya estaban pendientes:
 
@@ -589,10 +593,11 @@ Los informes mensuales de cada plan de Invesbot no llegan al correo: los descarg
 banco y los dejas en una carpeta del cierre. El informe lo genera el banco y prima sobre
 lo registrado.
 
-- **Carpetas.** `invesbot\santiago` y `invesbot\manuela`, dentro de la carpeta de datos del
-  cierre (`.local\MonthlyCloseAgent\` por defecto, o la que fije `AGENTE_LOCAL_DATA`). El
-  titular es el de la carpeta, no se lee del PDF. Solo se leen los `*.pdf` de esas dos
-  carpetas, de hasta 10 MB; no hace falta contraseña. Si no hay ningún PDF, no pasa nada.
+- **Carpetas.** `invesbot\<clave del titular>` (`invesbot\titular1`, `invesbot\titular2`…),
+  dentro de la carpeta de datos del cierre (`.local\MonthlyCloseAgent\` por defecto, o la
+  que fije `AGENTE_LOCAL_DATA`). El titular es el de la carpeta, no se lee del PDF. Solo se
+  leen los `*.pdf` de las carpetas de los titulares declarados, de hasta 10 MB; no hace
+  falta contraseña. Si no hay ningún PDF, no pasa nada.
 - **Cuándo se leen.** En cada `scan`, `import` y cierre programado sin `-ReadOnly`, después
   de conciliar los extractos de ahorros (que pueden importar traslados) y de importar los
   créditos. Se leen en memoria, sin Ollama, y se usan todos en cada ejecución, así que un
@@ -709,7 +714,7 @@ curso). Un mes queda **Conciliado** si se cumple todo:
   encuentra un movimiento sin coincidir), el mes vuelve a parcial con el motivo
   (`coverage-reconcile-revoked`).
 - Un mes cerrado que aún no se concilia muestra en su nota el motivo, por ejemplo
-  «falta el extracto de CTA_AHORROS *NNNN de Manuela que cubre el 2026-10-01».
+  «falta el extracto de CTA_AHORROS *NNNN de <nombre del titular> que cubre el 2026-10-01».
 - Nunca reemplaza tu revisión manual: un mes **Revisado** sigue así.
 - **Tarjetas.** Cada extracto lleva el mes de su fecha de corte (a mitad de mes) y
   lista los movimientos desde el corte anterior: el extracto de noviembre trae las
@@ -746,7 +751,7 @@ nómina, el aviso de nómina llega neto y la cuota también cuenta como gasto: e
 descuento restaría dos veces. Registra el crédito una vez:
 
 ```powershell
-.\scripts\agente-local.ps1 payroll-deduction -Owner santiago -Suffix NNNN
+.\scripts\agente-local.ps1 payroll-deduction -Owner titular1 -Suffix NNNN
 ```
 
 Desde entonces, cada cuota de ese crédito decidida Personal o Familiar crea un
@@ -830,8 +835,8 @@ tu sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
 - **Qué hace.** Comprueba las sesiones, lee todos los buzones (solo lo nuevo),
   concilia extractos y créditos y escribe el resumen en `last-close.txt`.
 - **Sesiones vencidas.** Si la de Microsoft venció, se detiene y pide `login`. Si
-  venció la del Gmail de Manuela, abre su inicio de sesión de Google y espera
-  15 minutos (necesita `address` en su buzón); si nadie inicia sesión, se detiene
+  venció la de un buzón de Gmail, abre su inicio de sesión de Google y espera
+  15 minutos (necesita `address` en ese buzón); si nadie inicia sesión, se detiene
   sin importar nada. Con la app de Google en Testing esto pasa casi cada mes.
   Un token de acceso de Google ausente o vacío se rechaza; una renovación sin
   token válido nunca sobrescribe la sesión guardada.
@@ -857,7 +862,7 @@ aprobar):
 ```
 
 Toma el aviso autorizado más reciente entre los últimos mensajes de cada carpeta
-del Outlook de Santiago, sin recorrer el histórico. Repetirlo no duplica nada.
+del Outlook del primer titular, sin recorrer el histórico. Repetirlo no duplica nada.
 
 Si PowerShell no permite scripts, la entrada de Python equivalente es
 (requiere Ollama activo para los comandos que lo usan):
@@ -873,7 +878,7 @@ $env:PYTHONPATH = "src"
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
 equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (**Santiago / Manuela / Hogar**, Hogar por defecto) y
+[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
 desplazarte. Todo se muestra en la moneda del cierre (COP): las compras en
 dólares cuentan con la tasa que les pusiste al decidirlas, y las que aún no la
@@ -1034,7 +1039,7 @@ dispositivos emparejados con su sesión vigente.
 - **Reintentos.** Los fallos momentáneos (red, 429, 500, 502, 503 y 504) se
   reintentan hasta tres veces.
 
-### Gmail de Manuela
+### Buzones de Gmail
 
 - Permiso `gmail.readonly`. El token solo se envía a
   `gmail.googleapis.com/gmail/v1/users/me/`, sin segmentos `.` o `..` en la
@@ -1045,7 +1050,7 @@ dispositivos emparejados con su sesión vigente.
   que Outlook. No se leen adjuntos.
 - Antes de leer cualquier buzón se comprueba la sesión de Gmail. Si venció,
   `scan`, `import` y la tarea programada abren el inicio de sesión de Google en el
-  navegador y esperan 15 minutos a que la titular inicie sesión con la cuenta de
+  navegador y esperan 15 minutos a que su titular inicie sesión con la cuenta de
   `address`; la sesión nueva debe ser de esa cuenta. Sin `address`, o si nadie
   inicia sesión a tiempo, todo se detiene antes de importar. La sesión de
   Microsoft no se renueva así: si venció, se detiene y pide `login`.
@@ -1059,7 +1064,7 @@ Sin `-Start` ni `-End`, `scan`, `import` y la tarea leen solo lo que cambió:
   La primera sincronización lista la carpeta completa y descarta, sin abrirlos, los
   avisos anteriores al inicio. Los mensajes borrados o movidos se ignoran.
 - **Gmail** guarda el `historyId` del buzón y luego pide solo lo añadido.
-- **Inicio.** La primera vez, desde el 1 de enero del año local, igual para los dos
+- **Inicio.** La primera vez, desde el 1 de enero del año local, igual para todos los
   buzones. No hay fecha de fin.
 - **Fallos.** La posición de cada carpeta se guarda solo después de procesar todos
   sus avisos, así que un fallo repite esos cambios sin duplicar nada. Si Graph o
@@ -1077,7 +1082,7 @@ Estas frases fijas se leen con reglas deterministas; el modelo no interviene.
 
 | Frase del aviso | Resultado |
 |---|---|
-| «Pagaste $X en la tarjeta de credito *NNNN desde la cuenta *NNNN, el DD/MM/AAAA» | Si la tarjeta es del otro titular, transferencia pendiente entre titulares; si no está en ningún extracto, transferencia pendiente. Si es propia, pago de tarjeta decidido «No cuenta» (no es gasto: el gasto son las compras). La cuenta queda `Desconocida` |
+| «Pagaste $X en la tarjeta de credito *NNNN desde la cuenta *NNNN, el DD/MM/AAAA» | Si la tarjeta es de otro titular, transferencia pendiente entre titulares; si no está en ningún extracto, transferencia pendiente. Si es propia, pago de tarjeta decidido «No cuenta» (no es gasto: el gasto son las compras). La cuenta queda `Desconocida` |
 | «Transferiste $X [por QR] desde tu cuenta *NNNN a la cuenta *NNNN, el …» | Transferencia pendiente a `cuenta *NNNN`, destino `tr:` con el número completo que escribe el aviso |
 | «Transferiste $X a la llave @alias o número desde tu cuenta …» (Bre-B) | Destino `bb:@alias` o `bb:` con el número completo de la llave |
 | «Pagaste $X por código QR desde tu cuenta *N a la llave K el DD/MM/AAAA a las HH:MM» | Transferencia pendiente «Pago QR a llave K» con la hora, destino `qr:` con la llave completa |
@@ -1107,9 +1112,9 @@ asociada a T.Cred *NNNN». Si algo no se cumple, el aviso sigue las reglas
 normales y puede ir a la cola de revisión.
 
 Las cuentas y las llaves Bre-B y QR de destino se guardan completas, como las
-escribe el aviso y como en lo importado del panel de Manuela, para que un mismo
+escribe el aviso y como en lo importado del panel anterior de un titular, para que un mismo
 destino tenga la misma llave en avisos e importaciones. Si el aviso solo escribe
-los últimos dígitos, se guardan esos. Una cuenta propia o del otro titular se
+los últimos dígitos, se guardan esos. Una cuenta propia o de otro titular se
 reconoce por los últimos 4 dígitos. Si la
 frase no dice el destino o es ambigua, no se asigna; no se adivinan formatos. Al
 modelo se le indica además que «transferiste» o «pagaste» nunca es ingreso y que
@@ -1152,7 +1157,7 @@ etiquetas principales:
 | `decision-local-user`, `decision-group-local-user` | Decisión tuya en el panel, de un movimiento o de un destino |
 | `decision-rule`, `decision-group-rule` | Decisión de una regla por comercio o por destino |
 | `rule-local-user`, `group-rule-local-user`, `group-rule-between-local-user`, `group-rule-delete-local-user` | Regla por comercio o por destino creada, marcada entre titulares o borrada |
-| `decision-manuela`, `group-rule-manuela` | Decisiones importadas del panel anterior de Manuela |
+| `decision-<clave>`, `group-rule-<clave>` | Decisiones importadas del panel anterior de un titular (con su clave de entonces) |
 | `statement-import`, `statement-reclassify` | Movimiento importado de un extracto, o su tipo corregido |
 | `statement-duplicate`, `decision-statement-twin` | Duplicado de una línea del extracto marcado No cuenta, y la decisión que esa línea tomó de él |
 | `category-suggestions` | Sugerencias de categoría guardadas o recalculadas (solo el número) |
@@ -1163,15 +1168,16 @@ etiquetas principales:
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
 | `payroll-deduction-income` | Ingreso espejo de una cuota descontada de la nómina |
-| `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó el otro titular (con el pago) |
+| `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
 | `mailbox-complete-statement` | Movimiento del extracto unido al aviso que llegó después (con el mensaje) |
-| `mailbox-complete-file-import` | Movimiento del archivo de Manuela completado con su aviso de Gmail (con el mensaje) |
-| `mailbox-possible-duplicate` | Aviso de Gmail de Manuela igual a varios movimientos de su archivo, dejado pendiente |
+| `mailbox-complete-file-import` | Movimiento del archivo de un titular completado con su aviso (con el mensaje) |
+| `mailbox-possible-duplicate` | Aviso igual a varios movimientos del archivo de su titular, dejado pendiente |
 | `reprocess-replace-card-payments` | Pagos de tarjeta reemplazados por `-ReprocessEmpty` |
 | `category-merge-local-user` | Categoría unida con `merge-category` |
 | `scheduled-close` | Cierre de la tarea programada |
 | `coverage`, `coverage-reconciled`, `coverage-reconcile-revoked` | Mes revisado a mano; mes conciliado automáticamente; conciliación retirada |
 | `migrate-household` | Migración de una base anterior |
+| `migrate-owner-key` | Claves de un titular cambiadas de su `previous_key` a `titularN` (con la copia de la base) |
 
 **Migración de bases anteriores.** Al abrir una base de una versión anterior, el
 agente la copia a `close.sqlite3.backup-<fecha UTC>` antes de añadir columnas y
@@ -1203,10 +1209,10 @@ archivos de la carpeta nunca se tocan.
   remitentes autorizados, totales coincidentes; importaciones de 2026 con Ollama.
 - Lectura incremental (2026-11-16): primera sincronización de Outlook y Gmail en
   5 minutos sin duplicados y una segunda sin cambios en 44 s.
-- Gmail de Manuela (2026-11-16): inicio de sesión en modo Testing, recorrido de
+- Gmail del titular 2 (2026-11-16): inicio de sesión en modo Testing, recorrido de
   solo lectura (3 avisos cotejados en Gmail) y primera importación con un posible
   duplicado y una transferencia propia, ambos pendientes.
-- Gmail de Manuela desde el 1 de enero (2026-11-22): 609 avisos leídos con espera
+- Gmail del titular 2 desde el 1 de enero (2026-11-22): 609 avisos leídos con espera
   por la cuota de Google y barra de avance en los dos buzones; 422 movimientos del
   archivo completados con su aviso conservando sus decisiones, 7 posibles
   duplicados pendientes; la segunda ejecución solo leyó cambios.
@@ -1216,7 +1222,7 @@ archivos de la carpeta nunca se tocan.
 - Extractos del banco de 2026: leídos sin errores; una segunda ejecución no
   importó nada. Extractos de Protección (2026-11-16): 10 de pensión voluntaria en
   los dos formatos y 2 de cesantías, encadenados sin diferencias mayores a $10.
-- Pensión obligatoria de Manuela (2026-11-22): 8 extractos trimestrales de 2025 y
+- Pensión obligatoria del titular 2 (2026-11-22): 8 extractos trimestrales de 2025 y
   2026 leídos en solo lectura; el saldo inicial deducido de cada trimestre coincide
   con el saldo final del anterior con diferencias de hasta $1.
 - Destinos de pagos ya importados, releyendo los avisos de todos los buzones:
@@ -1229,15 +1235,15 @@ archivos de la carpeta nunca se tocan.
 - Conciliación automática (2026-11-18), con `import` en la base real: enero a
   septiembre de 2026 quedaron conciliados. Octubre sigue parcial: faltan el extracto
   de noviembre de la Amex y el de ahorros del cuarto trimestre.
-- Extractos del Gmail de Manuela (2026-11-18): el lector de Gmail descargó en
+- Extractos del Gmail del titular 2 (2026-11-18): el lector de Gmail descargó en
   solo lectura los PDF de extractos desde diciembre de 2025 (ahorros, Fiducuenta,
   Mastercard, Visa y cesantías).
 - Extractos por titular (2026-11-19), en solo lectura: 111
-  extractos de Santiago y 31 de Manuela, cada buzón con la contraseña de su
+  extractos del titular 1 y 31 del titular 2, cada buzón con la contraseña de su
   titular, sin errores. El lector de ahorros solo leía la primera página de cada
   trimestre (33 líneas; se saltaban entre 88 y 151 por extracto). Corregido, los 20
   extractos de ahorros de los dos titulares cuadran con su resumen. Quedan sin
-  movimiento conocido 206 líneas de ahorros de Santiago y 365 de Manuela,
+  movimiento conocido 206 líneas de ahorros del titular 1 y 365 del titular 2,
   sobre todo abonos diarios de intereses (123 y 153). La siguiente importación
   las deja pendientes y los meses conciliados con esas líneas vuelven a parcial.
 - Abono a tarjeta partido en dos líneas (2026-11-19): un aviso real «…hizo⏎un
@@ -1258,20 +1264,20 @@ archivos de la carpeta nunca se tocan.
 - Las pruebas (`pytest tests\monthly_close`) cubren reglas, importes, zona
   horaria, decisiones, lectores simulados de Graph y Gmail, el lanzador y el panel
   en Chromium (incluido un contraste mínimo de 4,5:1 en ambos temas).
-- Lectura de avisos (2026-11-20), en solo lectura con 60 avisos recientes de
-  Santiago ya importados y decididos: 16 leídos con frase fija y 44 con Ollama
+- Lectura de avisos (2026-11-20), en solo lectura con 60 avisos recientes del
+  titular 1 ya importados y decididos: 16 leídos con frase fija y 44 con Ollama
   (unos 49 s en total), ninguno detenido; importe, fecha y moneda iguales a lo
   guardado en los 60, y tipo en 58. La cuenta era el punto débil: Ollama nombraba
   otra tarjeta en unos 17 de 44 avisos (por ejemplo «Visa» para la Mastercard).
   Con la tarjeta por sus dígitos, la cuenta coincide con los dígitos del aviso en
   todos los que nombran una tarjeta conocida.
-- Tarjeta por sus dígitos en avisos ya importados (2026-11-20): de 547 avisos de Santiago, 234
+- Tarjeta por sus dígitos en avisos ya importados (2026-11-20): de 547 avisos del titular 1, 234
   movimientos de 2026 tenían otra tarjeta que la de sus dígitos (132 Amex que eran
   Mastercard, 51 Visa que eran Mastercard, 23 Mastercard que eran Amex…). En todos,
   los dígitos aparecían en la forma del banco («con tu T.Cred \*NNNN»). Corregidos
   con copia previa; comparado con la copia, solo cambió la cuenta de esos 234 y una
   segunda vista previa no propuso cambios. La tarjeta Visa no tiene dígitos
-  conocidos en los extractos de Santiago, así que sus avisos siguen dependiendo de
+  conocidos en los extractos del titular 1, así que sus avisos siguen dependiendo de
   Ollama.
 
 - Acceso desde otro dispositivo de la red de casa (2026-11-20): regla del
@@ -1293,21 +1299,21 @@ archivos de la carpeta nunca se tocan.
 
 - Importación con el lector de ahorros corregido (2026-11-25): importados los
   extractos de los dos titulares y decididos los pendientes que dejaron.
-- Tarjeta nueva (2026-11-25): la Visa de Manuela quedó registrada como tarjeta
+- Tarjeta nueva (2026-11-25): la Visa del titular 2 quedó registrada como tarjeta
   nueva al responder la pregunta del lector de extractos.
-- Cola de revisión de Manuela (2026-11-25): releída con las frases de pago por QR
-  y de pago desde un producto; no queda nada pendiente de ella.
+- Cola de revisión del titular 2 (2026-11-25): releída con las frases de pago por QR
+  y de pago desde un producto; no queda nada pendiente.
 - Avisos en USD (2026-11-25), según la base real: 220 movimientos de 2026, todos
   con decisión. Las 167 compras que cuentan (121 familiares y 46 personales)
   tienen su tasa y su valor en COP; los 9 sin tasa están excluidos y no suman al
   estimado.
 - Primera ejecución real de la tarea programada (2026-11-30, 22:53): cerró 2026-11
   en unos 3 minutos con resultado 0 y sin ejecuciones perdidas. Leyó Outlook y el
-  Gmail de Manuela solo con cambios, 145 extractos y 3 créditos sin duplicados ni
+  Gmail del titular 2 solo con cambios, 145 extractos y 3 créditos sin duplicados ni
   cambios inesperados, 8 informes de Invesbot sin contar aportes de nuevo, y escribió
   `last-close.txt` con 0 avisos sin extraer y 4 dudas abiertas para decidir en el panel.
-- Informes de Invesbot (2026-11-25), con `import`: 8 informes mensuales de un plan de
-  Santiago (febrero a septiembre) leídos y cuadrados; un «No cuenta» pasó a Inversión
+- Informes de Invesbot (2026-11-25), con `import`: 8 informes mensuales de un plan del
+  titular 1 (febrero a septiembre) leídos y cuadrados; un «No cuenta» pasó a Inversión
   con su auditoría y ningún movimiento se creó. El informe más reciente cuadra con lo
   registrado. Antes, sobre una copia de la base, una segunda ejecución no cambió nada.
 
@@ -1323,6 +1329,10 @@ archivos de la carpeta nunca se tocan.
   para un mismo pago detienen la ejecución sin perder datos.
 - Unir categorías actualiza las sugerencias guardadas sin cambiar decisiones,
   importes ni el origen de las sugerencias.
+- Al cambiar la clave de un titular (`previous_key`), la base se copia y se migra
+  una sola vez; sus extractos, pagos de créditos, informes de Invesbot y movimientos
+  de archivo conservan sus identificadores y no se importan dos veces. Datos de un
+  titular no declarado, o una clave que contradice la migración hecha, detienen todo.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
   los presupuestos inválidos de reintentos y capturas producen errores explícitos.
 
@@ -1330,10 +1340,12 @@ archivos de la carpeta nunca se tocan.
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
-- Renovar con datos reales, desde `import`, la sesión vencida del Gmail de Manuela.
+- Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
+- Titulares declarados en `runtime.json` y migración de sus claves anteriores
+  (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
-  informes de Manuela.
+  informes del titular 2.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
 
 **Limitaciones conocidas**
@@ -1341,5 +1353,5 @@ archivos de la carpeta nunca se tocan.
 - La sesión de Gmail en modo Testing dura 7 días: pasado ese plazo hay que volver
   a iniciar sesión. No se ha probado si pasar la app a producción lo evita.
 - Las transferencias entre titulares no se detectan solas en los datos actuales
-  (los avisos de Santiago no traen la cuenta destino); se marcan a mano por
+  (los avisos del titular 1 no traen la cuenta destino); se marcan a mano por
   destino.

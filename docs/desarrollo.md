@@ -95,6 +95,11 @@ va en `src/shared/`.
   importan. Las fixtures `make_store(**cambios)`, `make_preferences(**cambios)`,
   `preferences` y `mail` (`tests/monthly_close/conftest.py`) dan una tienda y unas
   preferencias configuradas sin repetir la configuración.
+- Titulares del cierre: la fixture automática `two_owners` declara en cada prueba
+  los dos titulares de `OWNERS` (`builders.py`), con claves `titular1` y `titular2`
+  y nombres genéricos, como lo haría `runtime.json`. Una prueba que necesite otro
+  hogar llama a `monthly_close.domain.configure_owners`. Usa siempre claves y
+  nombres genéricos, nunca los de personas reales.
 - Las pruebas del cierre van por tema: `extraction` (leer avisos), `decisions`
   (qué cuenta), `scan` (lectura de buzones y cierre programado), `panel`
   (servidor), `dashboard` (página), `rules`, `statements`, `reconciliation` y las

@@ -50,15 +50,15 @@ def graph_settings(**updates) -> dict:
     return settings
 
 
-GMAIL_BOX = {"name": "manuela", "provider": "gmail", "owner": "manuela", "verified": True}
-OUTLOOK_BOX = {"name": "santiago", "provider": "graph", "owner": "santiago"}
+GMAIL_BOX = {"name": "titular2", "provider": "gmail", "owner": "titular2", "verified": True}
+OUTLOOK_BOX = {"name": "titular1", "provider": "graph", "owner": "titular1"}
 
 
-def test_without_a_mailbox_list_only_santiagos_outlook_is_read_with_its_existing_session():
+def test_without_a_mailbox_list_only_first_members_outlook_is_read_with_its_existing_session():
     [box] = load_mailboxes(graph_settings())
     # The origin and session file of existing installations must not change.
     assert (box.provider, box.owner, box.origin, box.token_cache) == (
-        "graph", "santiago", "outlook.live.com", "graph_token_cache.bin",
+        "graph", "titular1", "outlook.live.com", "graph_token_cache.bin",
     )
     assert box.verified
 
@@ -68,13 +68,13 @@ def test_gmail_mailbox_defaults_keep_its_own_identifiers_and_files():
     outlook, gmail = boxes
     assert primary_graph(boxes) is outlook and outlook.token_cache == "graph_token_cache.bin"
     assert (gmail.origin, gmail.token_cache, gmail.client_secrets) == (
-        "mail.google.com", "gmail_token_manuela.json", "gmail_client_secret.json",
+        "mail.google.com", "gmail_token_titular2.json", "gmail_client_secret.json",
     )
 
 
 @pytest.mark.parametrize("boxes,message", [
     ([OUTLOOK_BOX, {**GMAIL_BOX, "origin": "outlook.live.com"}], "origin"),
-    ([OUTLOOK_BOX, {**GMAIL_BOX, "name": "santiago"}], "name"),
+    ([OUTLOOK_BOX, {**GMAIL_BOX, "name": "titular1"}], "name"),
     ([OUTLOOK_BOX, {**GMAIL_BOX, "token_cache": "graph_token_cache.bin"}], "token_cache"),
     ([OUTLOOK_BOX, {**GMAIL_BOX, "token_cache": "..\\fuera.json"}], "token_cache"),
     ([OUTLOOK_BOX, {**GMAIL_BOX, "client_secrets": "C:/x.json"}], "client_secrets"),
@@ -90,9 +90,9 @@ def test_invalid_mailbox_lists_are_rejected(boxes, message):
         load_mailboxes(graph_settings(mailboxes=boxes))
 
 
-def test_runtime_requires_santiagos_outlook_among_the_mailboxes(tmp_path):
+def test_runtime_requires_first_members_outlook_among_the_mailboxes(tmp_path):
     (tmp_path / "runtime.json").write_text(json.dumps(graph_settings(mailboxes=[GMAIL_BOX])), encoding="utf-8")
-    with pytest.raises(ValueError, match="Outlook de Santiago"):
+    with pytest.raises(ValueError, match="Outlook del primer titular"):
         app.runtime(tmp_path)
 
 
@@ -475,7 +475,7 @@ def test_a_gmail_permission_refusal_is_never_repeated():
 
 def test_gmail_session_is_required_and_only_read_only_scopes_are_kept(tmp_path):
     with pytest.raises(GmailError, match="login"):
-        gmail_client.silent_token(tmp_path / "gmail_token_manuela.json")
+        gmail_client.silent_token(tmp_path / "gmail_token_titular2.json")
 
     class Credentials:
         granted_scopes = ["https://www.googleapis.com/auth/gmail.readonly", "https://mail.google.com/"]
@@ -492,15 +492,15 @@ def test_login_with_a_gmail_mailbox_uses_its_client_and_session_files(tmp_path, 
     monkeypatch.setattr(
         gmail_client, "interactive_login", lambda *args, **kwargs: calls.append((args, kwargs)) or "persona@example.test",
     )
-    message = app.login(tmp_path, graph_settings(mailboxes=[OUTLOOK_BOX, {**GMAIL_BOX, "address": "Persona@Example.test"}]), "manuela")
+    message = app.login(tmp_path, graph_settings(mailboxes=[OUTLOOK_BOX, {**GMAIL_BOX, "address": "Persona@Example.test"}]), "titular2")
     # The new session must belong to the configured account.
     assert calls == [(
-        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_manuela.json"),
+        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_titular2.json"),
         {"expected": "persona@example.test"},
     )]
     assert "solo lectura de Gmail" in message
     with pytest.raises(ValueError, match="no configurado"):
-        app.login(tmp_path, graph_settings(), "manuela")
+        app.login(tmp_path, graph_settings(), "titular2")
 
 
 # ---------------------------------------------------------------- store
@@ -516,7 +516,7 @@ def insert_imported(
         "id": identifier, "message_id": f"{owner}-import:{day}:{amount}:{legacy}", "owner": owner,
         "day": day, "merchant": "Comercio del archivo", "account": "TC *0001", "amount_minor": amount,
         "currency": "COP", "category": category, "kind": kind, "decision": "family",
-        "reason": "importado", "note": "Nota de ella",
+        "reason": "importado", "note": "Nota del titular",
     }])
     return identifier
 
@@ -541,28 +541,28 @@ def test_a_notice_completes_its_only_file_twin_and_flags_several_without_decidin
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
     store.add_rule("TIENDA", "Compras", "personal")
-    twin = insert_imported(store, "manuela", "2026-11-05", 123456)
-    first, second = (insert_imported(store, "manuela", "2026-11-07", 500, legacy) for legacy in "ab")
+    twin = insert_imported(store, "titular2", "2026-11-05", 123456)
+    first, second = (insert_imported(store, "titular2", "2026-11-07", 500, legacy) for legacy in "ab")
     store.import_message("m-a", [
         {**event("a", "2026-11-05", 123456), "time": "10:15"}, event("b", "2026-11-05", 999),
-    ], owner="manuela")
+    ], owner="titular2")
     store.import_message("m-c", [event("c", "2026-11-05", 123456)])
-    store.import_message("m-d", [event("d", "2026-11-07", 500)], owner="manuela")
+    store.import_message("m-d", [event("d", "2026-11-07", 500)], owner="titular2")
     rows = {row["id"]: row for row in store.state()["transactions"]}
     source = sources(store)
 
-    # The notice becomes the source of her movement: its fields, her decision and note.
+    # The notice becomes the source of their movement: its fields, their decision and note.
     assert "a" not in rows
     completed = rows[twin]
     assert (source[twin], completed["merchant"], completed["account"], completed["time"]) == (
         "m-a", "Tienda", "Tarjeta A", "10:15",
     )
-    assert (completed["decision"], completed["category"], completed["note"]) == ("family", "Compras", "Nota de ella")
-    assert rows["b"]["owner"] == "manuela" and rows["b"]["decision"] == "personal"  # no twin: the rule decides
-    assert rows["c"]["owner"] == "santiago" and rows["c"]["note"] is None  # another owner's file movement
+    assert (completed["decision"], completed["category"], completed["note"]) == ("family", "Compras", "Nota del titular")
+    assert rows["b"]["owner"] == "titular2" and rows["b"]["decision"] == "personal"  # no twin: the rule decides
+    assert rows["c"]["owner"] == "titular1" and rows["c"]["note"] is None  # another owner's file movement
     # Several twins: a person compares them; no rule decides it and both stay from the file.
     assert rows["d"]["decision"] is None and rows["d"]["note"].startswith("Posible duplicado de 2 movimientos")
-    assert source[first].startswith("manuela-import:") and source[second].startswith("manuela-import:")
+    assert source[first].startswith("titular2-import:") and source[second].startswith("titular2-import:")
     with store.connect() as db:
         audit = dict(db.execute(
             "SELECT action, target FROM audit WHERE action LIKE 'mailbox-%' ORDER BY id",
@@ -574,19 +574,19 @@ def test_a_notice_only_completes_a_file_movement_of_its_own_kind(tmp_path, prefe
     """A purchase and the payment to the card for the same value on the same day are not copies."""
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
-    bought = insert_imported(store, "manuela", "2026-08-30", 700, "buy")
-    paid = insert_imported(store, "manuela", "2026-08-30", 700, "pay", kind="card_payment")
-    vague = insert_imported(store, "manuela", "2026-09-01", 800, "vague", kind="unknown")
-    other = insert_imported(store, "manuela", "2026-09-02", 900, "income", kind="income")
+    bought = insert_imported(store, "titular2", "2026-08-30", 700, "buy")
+    paid = insert_imported(store, "titular2", "2026-08-30", 700, "pay", kind="card_payment")
+    vague = insert_imported(store, "titular2", "2026-09-01", 800, "vague", kind="unknown")
+    other = insert_imported(store, "titular2", "2026-09-02", 900, "income", kind="income")
     for message, day, amount, kind in (
         ("m-pay", "2026-08-30", 700, "card_payment"), ("m-buy", "2026-08-30", 700, "purchase"),
         ("m-vague", "2026-09-01", 800, "purchase"), ("m-cross", "2026-09-02", 900, "purchase"),
     ):
-        store.import_message(message, [{**event(message, day, amount), "kind": kind}], owner="manuela")
+        store.import_message(message, [{**event(message, day, amount), "kind": kind}], owner="titular2")
     source = sources(store)
     assert (source[bought], source[paid], source[vague]) == ("m-buy", "m-pay", "m-vague")
     # Another kind: never completed and never a silent new movement; a person compares them.
-    assert source[other].startswith("manuela-import:")
+    assert source[other].startswith("titular2-import:")
     crossed = next(row for row in store.state()["transactions"] if row["id"] == "m-cross")
     assert crossed["decision"] is None and crossed["note"].startswith("Posible duplicado de 1 movimiento importado del")
 
@@ -594,17 +594,17 @@ def test_a_notice_only_completes_a_file_movement_of_its_own_kind(tmp_path, prefe
 def test_the_hour_tells_apart_two_file_movements_of_the_same_kind(tmp_path, preferences):
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
-    early, late = (insert_imported(store, "manuela", "2026-09-13", 500, legacy) for legacy in ("a", "b"))
+    early, late = (insert_imported(store, "titular2", "2026-09-13", 500, legacy) for legacy in ("a", "b"))
     with store.connect() as db:
         db.execute("UPDATE transactions SET time='12:25' WHERE id=?", (early,))
         db.execute("UPDATE transactions SET time='15:54' WHERE id=?", (late,))
     for message, hour in (("m-none", None), ("m-far", "12:27"), ("m-late", "15:55")):
         store.import_message(
-            message, [{**event(message, "2026-09-13", 500), "time": hour}], owner="manuela",
+            message, [{**event(message, "2026-09-13", 500), "time": hour}], owner="titular2",
         )
     source = sources(store)
     assert source[late] == "m-late" and "m-late" not in source  # one minute apart: the same movement
-    assert source[early].startswith("manuela-import:")
+    assert source[early].startswith("titular2-import:")
     notes = {row["id"]: row["note"] for row in store.state()["transactions"]}
     assert all(notes[name].startswith("Posible duplicado de 2") for name in ("m-none", "m-far"))
 
@@ -616,7 +616,7 @@ def test_a_late_notice_joins_the_movement_its_statement_already_brought(tmp_path
     def line(identifier: str, merchant: str, amount: int, day: str = "2026-04-13", kind: str = "purchase") -> None:
         store.record_statements([], [{
             **event(identifier, day, amount), "id": f"stmt:{identifier}", "message_id": "statement:x",
-            "merchant": merchant, "kind": kind, "owner": "manuela",
+            "merchant": merchant, "kind": kind, "owner": "titular2",
         }])
 
     line("pizza", "PIZZERIA FICTICIA", 100)
@@ -632,7 +632,7 @@ def test_a_late_notice_joins_the_movement_its_statement_already_brought(tmp_path
         ("m-far", "TIENDA LEJANA", 500, "purchase"),
     ):
         store.import_message(name, [{**event(name, "2026-04-13", amount), "merchant": merchant, "kind": kind,
-                                     "time": "20:41"}], owner="manuela")
+                                     "time": "20:41"}], owner="titular2")
     source = sources(store)
     rows = {row["id"]: row for row in store.state()["transactions"]}
     assert (source["stmt:pizza"], source["stmt:pay"]) == ("m-pizza", "m-pay")
@@ -642,28 +642,28 @@ def test_a_late_notice_joins_the_movement_its_statement_already_brought(tmp_path
     assert rows["m-other"]["note"] is None and rows["m-far"]["note"] is None
     assert rows["m-twice"]["note"].startswith("Posible duplicado de 2 movimientos del extracto")
     # A second purchase of the same value does not join the line already taken.
-    store.import_message("m-again", [{**event("m-again", "2026-04-13", 100), "merchant": "PIZZERIA FICTICIA"}], owner="manuela")
+    store.import_message("m-again", [{**event("m-again", "2026-04-13", 100), "merchant": "PIZZERIA FICTICIA"}], owner="titular2")
     assert "m-again" in sources(store)
 
 
 def test_reprocessing_a_notice_never_deletes_the_file_movement_it_completed(tmp_path, preferences):
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
-    twin = insert_imported(store, "manuela", "2026-11-05", 7000, kind="card_payment", category="Otros gastos")
+    twin = insert_imported(store, "titular2", "2026-11-05", 7000, kind="card_payment", category="Otros gastos")
     guessed = {**event("g", "2026-11-05", 7000), "kind": "card_payment", "category": "Otros gastos"}
-    store.import_message("m-g", [guessed], owner="manuela")
-    store.import_message("m-g", [], reprocess=True, owner="manuela")
+    store.import_message("m-g", [guessed], owner="titular2")
+    store.import_message("m-g", [], reprocess=True, owner="titular2")
     assert [row["id"] for row in store.state()["transactions"]] == [twin]
 
 
 def test_sync_state_is_saved_per_mailbox_and_pruned(tmp_path):
     store = Store(tmp_path / "close.sqlite3")
-    store.save_sync("santiago", "inbox", "a")
-    store.save_sync("santiago", "gone", "b")
-    store.save_sync("manuela", "history", "9")
-    store.save_sync("santiago", "inbox", "c")
-    store.prune_sync("santiago", {"inbox"})
-    assert store.sync_state("santiago") == {"inbox": "c"} and store.sync_state("manuela") == {"history": "9"}
+    store.save_sync("titular1", "inbox", "a")
+    store.save_sync("titular1", "gone", "b")
+    store.save_sync("titular2", "history", "9")
+    store.save_sync("titular1", "inbox", "c")
+    store.prune_sync("titular1", {"inbox"})
+    assert store.sync_state("titular1") == {"inbox": "c"} and store.sync_state("titular2") == {"history": "9"}
 
 
 # ---------------------------------------------------------------- end to end
@@ -705,7 +705,7 @@ def test_incremental_scan_reads_both_mailboxes_from_the_same_start_and_completes
     tmp_path, preferences, monkeypatch, capsys,
 ):
     store, settings, outlook, gmail, model = two_mailboxes(tmp_path, preferences, monkeypatch)
-    twin = insert_imported(store, "manuela", "2026-11-05", 123456)
+    twin = insert_imported(store, "titular2", "2026-11-05", 123456)
     args = (store, tmp_path, settings, preferences, date(2026, 1, 1), date(2026, 11, 17))
 
     app.scan(*args, incremental=True)
@@ -713,15 +713,15 @@ def test_incremental_scan_reads_both_mailboxes_from_the_same_start_and_completes
     rows = store.state()["transactions"]
     # Both mailboxes are read from the same start; every movement now comes from a notice.
     assert sorted((row["owner"], row["day"]) for row in rows) == [
-        ("manuela", "2026-11-03"), ("manuela", "2026-11-05"), ("manuela", "2026-11-06"), ("santiago", "2026-11-13"),
+        ("titular1", "2026-11-13"), ("titular2", "2026-11-03"), ("titular2", "2026-11-05"), ("titular2", "2026-11-06"),
     ]
-    assert not any(origin.startswith("manuela-import:") for origin in sources(store).values())
+    assert not any(origin.startswith("titular2-import:") for origin in sources(store).values())
     completed = next(row for row in rows if row["id"] == twin)
-    assert completed["decision"] == "family" and completed["note"] == "Nota de ella"
+    assert completed["decision"] == "family" and completed["note"] == "Nota del titular"
     assert gmail.raw_reads == ["before", "cutoff", "after"]
-    assert store.sync_state("manuela") == {"history": "900"} and "inbox" in store.sync_state("santiago")
+    assert store.sync_state("titular2") == {"history": "900"} and "inbox" in store.sync_state("titular1")
     output = capsys.readouterr().out
-    assert "Buzon manuela (gmail, titular manuela) desde 2026-01-01." in output
+    assert "Buzon titular2 (gmail, titular Titular dos) desde 2026-01-01." in output
     assert "primera sincronizacion" in output
 
     calls = model.calls
@@ -735,7 +735,7 @@ def test_an_unverified_gmail_mailbox_blocks_imports_but_allows_a_read_only_listi
     tmp_path, preferences, monkeypatch, capsys,
 ):
     store, settings, outlook, gmail, model = two_mailboxes(tmp_path, preferences, monkeypatch, gmail_verified=False)
-    with pytest.raises(ValueError, match="manuela"):
+    with pytest.raises(ValueError, match="titular2"):
         app.scan(store, tmp_path, settings, preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
     assert model.calls == 0
 
@@ -753,7 +753,7 @@ def test_an_unverified_gmail_mailbox_blocks_imports_but_allows_a_read_only_listi
 
     monkeypatch.setattr(app, "GraphClient", lambda token: Listing())
     app.scan(store, tmp_path, settings, preferences, date(2026, 11, 1), date(2026, 12, 1), read_only=True)
-    assert gmail.raw_reads == [] and store.sync_state("manuela") == {}
+    assert gmail.raw_reads == [] and store.sync_state("titular2") == {}
     assert "Gmail: 3 filas verificadas; 3 de remitentes autorizados" in capsys.readouterr().out
 
 

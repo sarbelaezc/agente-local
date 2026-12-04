@@ -1,9 +1,9 @@
 """Destination of an outgoing movement, read from the bank's fixed sentence without the model.
 
-The key groups payments to the same destination, like Manuela's exported keys:
+The key groups payments to the same destination, like the keys of a member's exported records:
 ``tr:`` account, ``bb:`` Bre-B key, ``qr:`` QR payment key and ``fd:`` investment fund.
 Account numbers and Bre-B and QR keys are kept whole, as the bank writes them, so a
-destination has the same key in notices and in Manuela's exported records.
+destination has the same key in notices and in those exported records.
 """
 from __future__ import annotations
 

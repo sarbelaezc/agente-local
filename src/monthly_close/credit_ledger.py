@@ -189,19 +189,22 @@ def contrast_payments(payments: list[Payment], paid: list[tuple[str, int]]) -> l
     return problems
 
 
-def events(config: LedgerConfig, payments: list[Payment], category: str) -> list[dict]:
+def events(
+    config: LedgerConfig, payments: list[Payment], category: str, identity_key: str | None = None,
+) -> list[dict]:
     """One pending loan movement per payment, marked as payroll or own payment.
 
     Fortnightly instalments are payroll deductions; a capital payment is payroll only in
     the configured bonus months, otherwise it came from the person's own account.
     legacy_id lets the store keep a matching historical payment's id and decisions.
+    identity_key (Store.identity_key) keeps the ids of an owner whose key changed.
     """
     result = []
     for payment in payments:
         payroll = config.payroll and (not payment.extra or payment.day.month in config.bonus_months)
         source = "own" if not payroll else ("bonus" if payment.extra else "payroll")
         legacy_identity = f"{config.suffix}|{payment.day.isoformat()}|{payment.total_minor}|{int(payment.extra)}"
-        identity = f"{config.owner}|{config.product}|{legacy_identity}"
+        identity = f"{identity_key or config.owner}|{config.product}|{legacy_identity}"
         merchant = (
             f"Abono a capital crédito {config.name} *{config.suffix}" if payment.extra
             else f"Cuota {'quincenal ' if config.payroll else ''}crédito {config.name} *{config.suffix}"

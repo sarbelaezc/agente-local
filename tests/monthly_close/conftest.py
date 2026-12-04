@@ -5,11 +5,17 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from builders import SENDER, settings
-from monthly_close.domain import Preferences
+from builders import OWNERS, SENDER, settings
+from monthly_close.domain import Preferences, configure_owners
 from monthly_close.extraction import Mail
 from monthly_close.server import create_server
 from monthly_close.store import Store
+
+
+@pytest.fixture(autouse=True)
+def two_owners() -> None:
+    """A household of two members, as runtime.json would declare it; reset for every test."""
+    configure_owners(OWNERS)
 
 
 @pytest.fixture

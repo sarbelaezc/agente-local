@@ -126,7 +126,7 @@ def test_only_the_savings_statement_is_read_in_layout_mode(monkeypatch, tmp_path
     box = app.load_mailboxes({})[0]
     for name in ("Extracto_1_202603_CTA_AHORROS_0001.pdf", "Extracto_1_202603_TARJETA_AMEX_0002.pdf"):
         with pytest.raises(ValueError):
-            app._read_statement(name, name.encode(), {"santiago": "clave"}, date(2026, 1, 1), box)
+            app._read_statement(name, name.encode(), {"titular1": "clave"}, date(2026, 1, 1), box)
     assert modes == [("Extracto_1_202603_CTA_AHORROS_0001.pdf", True), ("Extracto_1_202603_TARJETA_AMEX_0002.pdf", False)]
 
 
@@ -191,7 +191,7 @@ def test_internal_pairing_never_removes_another_owners_movement():
     ])
     card = st.Statement("TARJETA_MASTERCARD", "0002", day, day, [
         st.Movement(day, "ABONO", -100, "COP", "card_payment"),
-    ], owner="manuela")
+    ], owner="titular2")
     assert len(st.pair_internal([savings, card])) == 2
 
 
@@ -222,13 +222,13 @@ def test_same_money_in_two_statements_is_counted_once():
     assert len(candidates) == 5 + 4 + 1 - 2
 
 
-def row(event_id: str, day: str, amount: int, currency: str = "COP", owner: str = "santiago") -> dict:
+def row(event_id: str, day: str, amount: int, currency: str = "COP", owner: str = "titular1") -> dict:
     return {"id": event_id, "day": day, "amount_minor": amount, "currency": currency, "owner": owner}
 
 
 def test_reconcile_matches_known_movements_once_and_from_the_start_date():
     card = st.parse("TARJETA_MASTERCARD", "202601", CARD)
-    rows = [row("a", "2026-01-05", 4500000), row("b", "2026-01-04", 4500000), row("m", "2026-01-03", 1234, "USD", "manuela")]
+    rows = [row("a", "2026-01-05", 4500000), row("b", "2026-01-04", 4500000), row("m", "2026-01-03", 1234, "USD", "titular2")]
     report = st.reconcile([card], rows, date(2026, 1, 1))
     assert [(c.movement.description, matched) for c, matched in report.matched] == [("TIENDA FICTICIA", "b")]
     assert [c.movement.description for c in report.missing] == ["CUOTA DE MANEJO", "ABONO SUCURSAL VIRTUAL", "SERVICIO FICTICIO"]
@@ -248,10 +248,10 @@ def purchase(event_id: str, day: str, amount: int, merchant: str, **changes) -> 
 def test_a_purchase_the_statement_shows_once_in_another_currency_is_a_duplicate():
     card = st.parse("TARJETA_MASTERCARD", "202601", CARD)
     rows = [
-        {**purchase("dup", "2026-01-08", 4567800, "SERVICIO FICTICIO E"), "owner": "santiago"},
+        {**purchase("dup", "2026-01-08", 4567800, "SERVICIO FICTICIO E"), "owner": "titular1"},
         # Another merchant, or the same one too many days away, is never taken for it.
-        {**purchase("other", "2026-01-08", 4567800, "OTRA TIENDA"), "owner": "santiago"},
-        {**purchase("far", "2026-01-02", 4567800, "SERVICIOFICTICIO"), "owner": "santiago"},
+        {**purchase("other", "2026-01-08", 4567800, "OTRA TIENDA"), "owner": "titular1"},
+        {**purchase("far", "2026-01-02", 4567800, "SERVICIOFICTICIO"), "owner": "titular1"},
     ]
     report = st.reconcile([card], rows, date(2026, 1, 1))
     assert [(c.movement.description, line, twin) for c, line, twin in report.twins] == [
@@ -417,8 +417,8 @@ def test_gmail_statement_files_refuse_what_cannot_be_verified(sender, since, dat
 
 
 TWO_MAILBOXES = {"mailboxes": [
-    {"name": "santiago", "provider": "graph", "owner": "santiago"},
-    {"name": "manuela", "provider": "gmail", "owner": "manuela", "verified": True},
+    {"name": "titular1", "provider": "graph", "owner": "titular1"},
+    {"name": "titular2", "provider": "gmail", "owner": "titular2", "verified": True},
 ]}
 
 
@@ -432,7 +432,7 @@ def run_reconcile(
     which password each attachment was opened with, when given.
     """
     (tmp_path / "statements.json").write_text(json.dumps({
-        "passwords": {"santiago": "clave-santiago", "manuela": "clave-manuela"},
+        "passwords": {"titular1": "clave-titular1", "titular2": "clave-titular2"},
         "approved_senders": ["banco@example.test"],
     }), encoding="utf-8")
     tried = [] if tried is None else tried
@@ -477,53 +477,53 @@ def test_each_mailbox_statements_reconcile_against_its_owners_movements(store, t
         "id": "visa-purchase", "message_id": "m-1", "day": "2026-01-03", "merchant": "TIENDA FICTICIA",
         "account": "Tarjeta A", "amount_minor": 4500000, "currency": "COP", "category": "Compras",
         "kind": "purchase", "decision": "personal", "reason": "sintetico",
-    }], owner="manuela")
+    }], owner="titular2")
     texts = {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD, "Extracto_1_202601_FIDUCUENTA_0003.pdf": FUND}
     tried = []
     result = run_reconcile(
         store, tmp_path, preferences, monkeypatch, texts, settings=TWO_MAILBOXES,
-        by_mailbox={"santiago": ["Extracto_1_202601_FIDUCUENTA_0003.pdf"], "manuela": ["Extracto_1_202601_TARJETA_VISA_0002.pdf"]},
+        by_mailbox={"titular1": ["Extracto_1_202601_FIDUCUENTA_0003.pdf"], "titular2": ["Extracto_1_202601_TARJETA_VISA_0002.pdf"]},
         tried=tried,
     )
     assert result["statements"] == 2 and result["matched"] == 1
     # Each mailbox's statements are opened only with its owner's password.
     assert sorted(tried) == [
-        ("Extracto_1_202601_FIDUCUENTA_0003.pdf", "clave-santiago"),
-        ("Extracto_1_202601_TARJETA_VISA_0002.pdf", "clave-manuela"),
+        ("Extracto_1_202601_FIDUCUENTA_0003.pdf", "clave-titular1"),
+        ("Extracto_1_202601_TARJETA_VISA_0002.pdf", "clave-titular2"),
     ]
     checks = {row["product"]: row["owner"] for row in store.state()["statement_checks"]}
-    assert checks == {"TARJETA_VISA": "manuela", "FIDUCUENTA": "santiago"}
+    assert checks == {"TARJETA_VISA": "titular2", "FIDUCUENTA": "titular1"}
     owners = {row["account"]: row["owner"] for row in store.state()["transactions"] if row["id"].startswith("stmt:")}
-    assert owners == {"Tarjeta de crédito Visa": "manuela", "Fiducuenta": "santiago"}
+    assert owners == {"Tarjeta de crédito Visa": "titular2", "Fiducuenta": "titular1"}
 
 
 def test_a_statement_in_two_owners_mailboxes_stops_without_importing(store, tmp_path, preferences, monkeypatch):
     texts = {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD}
-    with pytest.raises(ValueError, match="buzones de santiago y manuela"):
+    with pytest.raises(ValueError, match="buzones de titular1 y titular2"):
         run_reconcile(store, tmp_path, preferences, monkeypatch, texts, settings=TWO_MAILBOXES)
     assert store.state()["transactions"] == [] and store.state()["statement_checks"] == []
 
 
 def test_a_statement_that_does_not_open_with_its_owners_password_stops(store, tmp_path, preferences, monkeypatch):
-    """A statement of Santiago that reaches Manuela's mailbox is never counted as hers."""
+    """A statement of Titular uno that reaches Titular dos's mailbox is never counted as theirs."""
     name = "Extracto_1_202601_TARJETA_VISA_0002.pdf"
-    with pytest.raises(ValueError, match="buzon manuela: .*Se probo solo la de manuela"):
+    with pytest.raises(ValueError, match="buzon titular2: .*Se probo solo la de titular2"):
         run_reconcile(
             store, tmp_path, preferences, monkeypatch, {name: CARD},
-            settings=TWO_MAILBOXES, by_mailbox={"manuela": [name]}, opens={name: "clave-santiago"},
+            settings=TWO_MAILBOXES, by_mailbox={"titular2": [name]}, opens={name: "clave-titular1"},
         )
     assert store.state()["transactions"] == [] and store.state()["statement_checks"] == []
 
 
 def test_a_mailbox_without_its_owners_password_stops(store, tmp_path, preferences, monkeypatch):
     monkeypatch.setattr(app, "statement_settings", lambda data_dir: {
-        "passwords": {"santiago": "clave-santiago"}, "approved_senders": ["banco@example.test"],
+        "passwords": {"titular1": "clave-titular1"}, "approved_senders": ["banco@example.test"],
     })
-    with pytest.raises(ValueError, match="Falta la contrasena de los extractos de manuela"):
+    with pytest.raises(ValueError, match="Falta la contrasena de los extractos de titular2"):
         run_reconcile(
             store, tmp_path, preferences, monkeypatch, {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD},
             settings=TWO_MAILBOXES,
-            by_mailbox={"manuela": ["Extracto_1_202601_TARJETA_VISA_0002.pdf"]},
+            by_mailbox={"titular2": ["Extracto_1_202601_TARJETA_VISA_0002.pdf"]},
         )
 
 
@@ -533,8 +533,8 @@ def test_each_owners_proteccion_statement_is_kept_apart(store, tmp_path, prefere
     result = run_reconcile(store, tmp_path, preferences, monkeypatch, texts, settings=TWO_MAILBOXES)
     assert result["statements"] == 2
     checks = sorted((row["owner"], row["identity"]) for row in store.state()["statement_checks"])
-    assert [owner for owner, _ in checks] == ["manuela", "santiago"]
-    assert checks[0][1] == checks[1][1] + ":manuela"
+    assert [owner for owner, _ in checks] == ["titular1", "titular2"]
+    assert checks[1][1] == checks[0][1] + ":titular2"
 
 
 def test_reconcile_imports_what_only_the_statements_show(store, tmp_path, preferences, monkeypatch):
@@ -553,7 +553,7 @@ def test_unreadable_statement_stops_without_importing(store, tmp_path, preferenc
         "Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf": CARD,
         "Extracto_1_202602_CREDITO_4444.pdf": "formato desconocido",
     }
-    with pytest.raises(ValueError, match="CREDITO 202602 del buzon santiago"):
+    with pytest.raises(ValueError, match="CREDITO 202602 del buzon principal"):
         run_reconcile(store, tmp_path, preferences, monkeypatch, texts)
     assert store.state()["transactions"] == []
 
@@ -565,14 +565,14 @@ def test_statement_settings_require_password_and_exact_senders(tmp_path):
     with pytest.raises(ValueError, match="password") as error:
         app.statement_settings(tmp_path)
     assert "clave" not in str(error.value)
-    # The older single password is Santiago's.
+    # The older single password is Titular uno's.
     (tmp_path / "statements.json").write_text(json.dumps({
-        "password": "clave-a", "passwords": {"manuela": "clave-b"}, "approved_senders": ["Banco@Example.test"],
+        "password": "clave-a", "passwords": {"titular2": "clave-b"}, "approved_senders": ["Banco@Example.test"],
     }), encoding="utf-8")
     assert app.statement_settings(tmp_path) == {
-        "passwords": {"santiago": "clave-a", "manuela": "clave-b"}, "approved_senders": ["banco@example.test"],
+        "passwords": {"titular1": "clave-a", "titular2": "clave-b"}, "approved_senders": ["banco@example.test"],
     }
-    for passwords in (["clave-a"], {"otra": "clave"}, {"manuela": 7}, {"manuela": ""}):
+    for passwords in (["clave-a"], {"otra": "clave"}, {"titular2": 7}, {"titular2": ""}):
         (tmp_path / "statements.json").write_text(json.dumps({
             "passwords": passwords, "approved_senders": ["banco@example.test"],
         }), encoding="utf-8")
@@ -586,7 +586,7 @@ def test_statement_settings_require_password_and_exact_senders(tmp_path):
 def test_panel_shows_statement_checks_and_balances(store, start_panel, new_page):
     statements = [st.parse("FIDUCUENTA", "202601", FUND), st.parse("HIPOTECARIO", "202601", MORTGAGE)]
     visa = st.parse("TARJETA_VISA", "202601", CARD)
-    visa.owner = "manuela"
+    visa.owner = "titular2"
     report = st.reconcile(statements + [visa], [], date(2026, 1, 1))
     checks = report.checks()
     for check in checks:
@@ -597,7 +597,7 @@ def test_panel_shows_statement_checks_and_balances(store, start_panel, new_page)
     page = new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(f"{url}/?month=2026-01&currency=COP&owner=santiago")
+    page.goto(f"{url}/?month=2026-01&currency=COP&owner=titular1")
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
     blocks = page.locator("#statements-card details.statement-section")
     # Each block folds to its heading and total; one with movements no notice had opens itself.
@@ -613,11 +613,11 @@ def test_panel_shows_statement_checks_and_balances(store, start_panel, new_page)
     # The person's choice is kept while the panel redraws.
     blocks.filter(has_text="Créditos").locator("summary").click()
     page.locator("#owner-switch").get_by_role("button", name="Hogar").click()
-    page.locator("#owner-switch").get_by_role("button", name="Santiago").click()
+    page.locator("#owner-switch").get_by_role("button", name="Titular uno").click()
     text = page.locator("#statements-card").inner_text()
     assert "Hipotecario" in text
     assert "Fiducuenta *0003" in text and "Visa" not in text
-    page.locator("#owner-switch").get_by_role("button", name="Manuela").click()
+    page.locator("#owner-switch").get_by_role("button", name="Titular dos").click()
     summary = page.locator("#statements-card summary").filter(has_text="Tarjetas y cuentas")
     expect(summary).to_contain_text(re.compile(r"1 extracto, (cuadra|1 con movimientos sin aviso)"))
     if not summary.evaluate("node => node.parentElement.open"):
@@ -631,20 +631,20 @@ def test_panel_shows_statement_checks_and_balances(store, start_panel, new_page)
     text = card.inner_text()
     assert "Tarjetas y cuentas" in text and "Inversiones" in text and "Créditos" in text
     # In the household view each statement carries its owner's tag.
-    for name, owner in (("Visa *0002", "Manuela"), ("Fiducuenta *0003", "Santiago")):
+    for name, owner in (("Visa *0002", "Titular dos"), ("Fiducuenta *0003", "Titular uno")):
         expect(card.locator(".statement-name").filter(has_text=name).locator(".owner-tag")).to_have_text(owner)
     assert "0/0" not in text
     assert not errors
 
 
 def test_year_view_shows_how_investments_and_credits_moved(store, start_panel, new_page):
-    # Month-end balances: a fund that grows, a credit that goes down, and one of Manuela's.
+    # Month-end balances: a fund that grows, a credit that goes down, and one of Titular dos's.
     balances = [
-        ("santiago", "FIDUCUENTA", "0003", "2025-12-31", 100_000_00), ("santiago", "FIDUCUENTA", "0003", "2026-02-28", 130_000_00),
-        ("santiago", "CREDITO", "0004", "2026-01-31", 900_000_00), ("santiago", "CREDITO", "0004", "2026-03-31", 850_000_00),
-        ("manuela", "FIDUCUENTA", "0005", "2026-02-28", 50_000_00),
+        ("titular1", "FIDUCUENTA", "0003", "2025-12-31", 100_000_00), ("titular1", "FIDUCUENTA", "0003", "2026-02-28", 130_000_00),
+        ("titular1", "CREDITO", "0004", "2026-01-31", 900_000_00), ("titular1", "CREDITO", "0004", "2026-03-31", 850_000_00),
+        ("titular2", "FIDUCUENTA", "0005", "2026-02-28", 50_000_00),
         # A product with no statement in the year is left out.
-        ("santiago", "CREDITO", "0006", "2025-06-30", 10_000_00),
+        ("titular1", "CREDITO", "0006", "2025-06-30", 10_000_00),
     ]
     with store.connect() as db:
         for owner, product, suffix, end, balance in balances:
@@ -713,13 +713,13 @@ def test_year_view_shows_how_investments_and_credits_moved(store, start_panel, n
     expect(investments.locator(".balance-focus")).to_have_count(0)
     assert tips() == total
     investments.locator("details.balance-products > summary").click()
-    # Manuela has no credits: her investments are centred instead of leaving an empty column.
-    page.locator("#owner-switch").get_by_role("button", name="Manuela").click()
+    # Titular dos has no credits: their investments are centred instead of leaving an empty column.
+    page.locator("#owner-switch").get_by_role("button", name="Titular dos").click()
     expect(credits).to_be_hidden()
     expect(page.locator(".balance-grid")).to_have_class(re.compile(r"\bsingle\b"))
     card, chart = page.locator("#balances-card").bounding_box(), investments.bounding_box()
     assert abs((chart["x"] - card["x"]) - (card["x"] + card["width"] - chart["x"] - chart["width"])) < 4
-    page.locator("#owner-switch").get_by_role("button", name="Santiago").click()
+    page.locator("#owner-switch").get_by_role("button", name="Titular uno").click()
     expect(page.locator(".balance-grid")).not_to_have_class(re.compile(r"\bsingle\b"))
     assert "*0005" not in investments.inner_text()
     assert not errors
@@ -729,7 +729,7 @@ def test_payroll_deducted_instalment_adds_matching_payroll_income(store):
     report = st.reconcile([credit], [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
     loan = store.state()["transactions"][0]
-    assert store.set_payroll_deduction("santiago", "4444") == 0  # pending instalment: nothing yet
+    assert store.set_payroll_deduction("titular1", "4444") == 0  # pending instalment: nothing yet
     store.decide(loan["id"], "family")
     twins = [r for r in store.state()["transactions"] if r["id"].startswith("payroll:")]
     assert [(t["decision"], t["category"], t["amount_minor"], t["day"]) for t in twins] == [
@@ -744,7 +744,7 @@ def test_payroll_deducted_instalment_adds_matching_payroll_income(store):
         actions = [row[0] for row in db.execute("SELECT value FROM audit WHERE action='payroll-deduction-income'")]
     assert actions == ["added", "removed"]
     with pytest.raises(ValueError):
-        store.set_payroll_deduction("santiago", "44a4")
+        store.set_payroll_deduction("titular1", "44a4")
 
 
 def test_payroll_deduction_applies_to_already_decided_instalments(store):
@@ -752,8 +752,8 @@ def test_payroll_deduction_applies_to_already_decided_instalments(store):
     report = st.reconcile([credit], [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
     store.decide(store.state()["transactions"][0]["id"], "personal")
-    assert store.set_payroll_deduction("santiago", "4444") == 1
-    assert store.set_payroll_deduction("santiago", "4444") == 0
+    assert store.set_payroll_deduction("titular1", "4444") == 1
+    assert store.set_payroll_deduction("titular1", "4444") == 0
 
 
 def test_only_the_ordinary_instalment_counts_as_payroll_and_the_extra_waits(store):
@@ -763,7 +763,7 @@ def test_only_the_ordinary_instalment_counts_as_payroll_and_the_extra_waits(stor
         "TOTAL 450,000.00 451,000.00", "TOTAL 1,900,000.00 400,000.00"))
     report = st.reconcile([january, june], [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
-    store.set_payroll_deduction("santiago", "4444")
+    store.set_payroll_deduction("titular1", "4444")
     loans = sorted((r for r in store.state()["transactions"] if r["kind"] == "loan"), key=lambda r: r["day"])
     for loan in loans:
         store.decide(loan["id"], "family")
@@ -780,14 +780,14 @@ def test_only_the_ordinary_instalment_counts_as_payroll_and_the_extra_waits(stor
     assert not any(r["id"].endswith(big["id"]) and r["id"] != big["id"] for r in store.state()["transactions"])
 
 
-@pytest.mark.parametrize("owner", ["santiago", "manuela"])
+@pytest.mark.parametrize("owner", ["titular1", "titular2"])
 def test_payroll_uses_only_the_credits_owners_statement_due(store, owner):
     own = replace(st.parse("CREDITO", "202602", CREDIT), owner=owner)
     report = st.reconcile([own], [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
     other = replace(
         st.parse("CREDITO", "202601", CREDIT.replace("2/05/2026", "1/05/2026")),
-        owner="manuela" if owner == "santiago" else "santiago", due_minor=100, movements=[],
+        owner="titular2" if owner == "titular1" else "titular1", due_minor=100, movements=[],
     )
     store.record_statements(st.Reconciliation([other], [], []).checks(), [])
     loan = next(r for r in store.state()["transactions"] if r["kind"] == "loan")
@@ -1067,11 +1067,11 @@ def test_reconcile_corrects_pending_movements_it_imported_with_an_old_kind(store
 
 
 def test_own_card_payment_wording_is_decided_not_counted_only_on_card_statements(store):
-    def line(event_id, merchant, account, owner="santiago", kind="card_payment"):
+    def line(event_id, merchant, account, owner="titular1", kind="card_payment"):
         return statement_line(event_id, merchant, account=account, owner=owner, kind=kind, amount_minor=5000000)
     store.record_statements([], [
         line("amex", "ABONO SUCURSAL VIRTUAL", "Tarjeta de crédito Amex"),
-        line("visa", "Abono  sucursal-virtual", "Tarjeta de crédito Visa", owner="manuela"),
+        line("visa", "Abono  sucursal-virtual", "Tarjeta de crédito Visa", owner="titular2"),
         line("savings", "ABONO SUCURSAL VIRTUAL", "Cuenta de ahorros"),
         line("other", "ABONO SUCURSAL VIRTUAL REF 123", "Tarjeta de crédito Master"),
         line("buy", "ABONO SUCURSAL VIRTUAL", "Tarjeta de crédito Master", kind="purchase"),
@@ -1134,7 +1134,7 @@ def test_statement_purchases_arrive_with_a_proposed_category_but_pending(store):
 def test_savings_interest_and_own_card_payments_are_decided_by_their_fixed_wording(store):
     def line(event_id, merchant, account, kind):
         category = "Otros ingresos" if kind == "income" else "Otros gastos"
-        return statement_line(event_id, merchant, account=account, kind=kind, category=category, owner="manuela")
+        return statement_line(event_id, merchant, account=account, kind=kind, category=category, owner="titular2")
     store.record_statements([], [
         line("interest", "ABONO INTERESES AHORROS", "Cuenta de ahorros", "income"),
         line("master", "PAGO SUC VIRT TC MASTER DOLAR", "Cuenta de ahorros", "card_payment"),
@@ -1154,7 +1154,7 @@ def test_rules_never_decide_a_statement_line_marked_as_possible_duplicate(store)
     store.record_statements([], [{
         "id": "stmt:dup", "message_id": "statement:x", "day": "2026-01-10", "merchant": "TIENDA DOBLE",
         "account": "Tarjeta de crédito Visa", "amount_minor": 1000, "currency": "COP",
-        "category": "Otros gastos", "kind": "purchase", "decision": None, "owner": "santiago",
+        "category": "Otros gastos", "kind": "purchase", "decision": None, "owner": "titular1",
         "reason": "Leído del extracto.",
     }])
     with store.connect() as db:
@@ -1170,7 +1170,7 @@ def test_a_fund_addition_never_matches_a_withdrawal_of_the_same_value_and_day():
         st.Movement(day, "ADICION", 100, "COP", "investment"),
         st.Movement(day, "RETIRO TRASLA", -100, "COP", "investment_withdrawal"),
     ])
-    base = {"owner": "santiago", "day": "2026-05-26", "amount_minor": 100, "currency": "COP", "kind": "unknown"}
+    base = {"owner": "titular1", "day": "2026-05-26", "amount_minor": 100, "currency": "COP", "kind": "unknown"}
     notice = {**base, "id": "out", "merchant": "Retiraste $1.00", "decision": "investment_withdrawal"}
     candidates = st.pair_internal([fund])
     matched, missing = st.match_existing(candidates, [notice])
@@ -1197,7 +1197,7 @@ def test_equal_lines_of_one_statement_are_different_movements_but_not_across_sta
     # The first one keeps the id it had before equal lines were told apart.
     assert st.line_id(candidates[0]) == st.line_id(st.Candidate(first, top_up))
     # Each takes its own notice; with one notice, the other is imported.
-    row = {"id": "a", "owner": "santiago", "day": "2026-05-27", "amount_minor": 100, "currency": "COP",
+    row = {"id": "a", "owner": "titular1", "day": "2026-05-27", "amount_minor": 100, "currency": "COP",
            "kind": "purchase", "merchant": "RECARGA", "decision": "personal"}
     matched, missing = st.match_existing(candidates, [row])
     assert (len(matched), len(missing)) == (1, 1)
@@ -1218,7 +1218,7 @@ def test_money_entering_savings_never_matches_money_leaving_it():
         st.Movement(day, "TRANSF A ALGUIEN", 100, "COP", "transfer"),
         st.Movement(day, "TRASLADO", 300, "COP", "unknown"),
     ])
-    base = {"owner": "santiago", "day": "2026-09-23", "currency": "COP", "merchant": "X"}
+    base = {"owner": "titular1", "day": "2026-09-23", "currency": "COP", "merchant": "X"}
     spent = {**base, "id": "spent", "amount_minor": 100, "kind": "transfer", "decision": "personal"}
     received = {**base, "id": "received", "amount_minor": 100, "kind": "income", "decision": None}
     unsure = {**base, "id": "unsure", "amount_minor": 300, "kind": "unknown", "decision": None}
@@ -1352,7 +1352,7 @@ def test_card_digits_name_only_configured_card_accounts(tmp_path, make_preferenc
     monkeypatch.setattr(store, "card_statement_suffixes", lambda owner: [
         ("TARJETA_VISA", "0002"), ("TARJETA_AMEX", "0005"),
     ])
-    assert app.card_accounts(store, "santiago", preferences) == {"0002": "Tarjeta de crédito Visa"}
+    assert app.card_accounts(store, "titular1", preferences) == {"0002": "Tarjeta de crédito Visa"}
 
 
 def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_reported(
@@ -1371,7 +1371,7 @@ def test_the_payroll_income_follows_a_later_known_ordinary_instalment(store):
     june = st.parse("CREDITO", "202602", CREDIT.replace("TOTAL 450,000.00 451,000.00", "TOTAL 400,000.00 400,000.00"))
     report = st.reconcile([june], [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
-    store.set_payroll_deduction("santiago", "4444")
+    store.set_payroll_deduction("titular1", "4444")
     loan = next(row for row in store.state()["transactions"] if row["kind"] == "loan")
     store.decide(loan["id"], "family")
     payroll = "payroll:" + loan["id"]
