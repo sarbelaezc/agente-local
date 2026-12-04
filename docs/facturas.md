@@ -28,8 +28,9 @@ Para instalar y configurar, ver
 
 1. **Candidatos.** Por Microsoft Graph lista los correos de la Bandeja de entrada
    con adjuntos, de los últimos días indicados, cuyo remitente, asunto o vista
-   previa mencionan factura, invoice, recibo, CFDI o comprobante. Listarlos no
-   abre ningún correo. Los de `excluded_senders` se ignoran. Se examinan como
+   previa mencionan factura, invoice, recibo, CFDI, comprobante o documento
+   electrónico (sin importar tildes ni mayúsculas). Listarlos no abre ningún
+   correo. Los de `excluded_senders` se ignoran. Se examinan como
    máximo 500 correos con adjuntos en el rango, aunque no parezcan facturas o les
    falte remitente o asunto; si hay más, se detiene y pide reducir `-Days`.
 2. **Extracción.** Descarga los adjuntos PDF, XML y ZIP en una carpeta temporal y
