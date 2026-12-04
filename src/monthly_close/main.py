@@ -240,7 +240,7 @@ class _ClearProgress(logging.Filter):
 def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | None = None) -> None:
     """Check every Gmail session before reading any mailbox, so a run stops before importing.
 
-    With relogin_minutes (the scheduled close), an expired session opens Google's
+    With relogin_minutes (scan, import and the scheduled close), an expired session opens Google's
     sign-in in the browser and waits that long for the mailbox owner; the new session
     must belong to the mailbox's configured address. Otherwise the run stops.
     """
@@ -948,6 +948,7 @@ def run(args: argparse.Namespace) -> None:
     scan(
         store, data_dir, settings, preferences, start, end,
         read_only=args.read_only, reprocess_empty=args.reprocess_empty, incremental=incremental,
+        relogin_minutes=RELOGIN_MINUTES,
     )
     if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)

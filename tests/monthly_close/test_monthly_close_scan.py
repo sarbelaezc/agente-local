@@ -519,7 +519,8 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     monkeypatch.setattr(app, "run_complements", lambda *args: calls.append("complements"))
     app.run(command(configured_dir, "scan", start="2026-01-01", end="2026-02-01"))
     assert calls[0] == ((date(2026, 1, 1), date(2026, 2, 1)),
-                        {"read_only": False, "reprocess_empty": False, "incremental": False})
+                        {"read_only": False, "reprocess_empty": False, "incremental": False,
+                         "relogin_minutes": app.RELOGIN_MINUTES})
     assert calls[1] == "complements" and "Importacion terminada" in capsys.readouterr().out
     calls.clear()
     app.run(command(configured_dir, "scan", read_only=True))
