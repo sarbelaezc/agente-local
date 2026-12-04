@@ -45,7 +45,7 @@ def statement_instalments(store: Store) -> int:
 
 @pytest.fixture
 def setup(tmp_path, categories):
-    def build(rows=ROWS, bonus_months=(6, 12), statement_owner="santiago"):
+    def build(rows=ROWS, bonus_months=(6, 12), statement_owner="titular1"):
         folder = tmp_path / f"case{len(list(tmp_path.iterdir()))}"
         folder.mkdir()
         book = Workbook()
@@ -56,7 +56,7 @@ def setup(tmp_path, categories):
             sheet.append(row)
         book.save(folder / "pagos.xlsx")
         (folder / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-            "owner": "santiago", "suffix": "4444", "name": "Carro de prueba", "path": str(folder / "pagos.xlsx"),
+            "owner": "titular1", "suffix": "4444", "name": "Carro de prueba", "path": str(folder / "pagos.xlsx"),
             "sheet": "Hoja1", "bonus_months": list(bonus_months), "category": "Transporte", "payroll": True,
         }]), encoding="utf-8")
         store = Store(folder / "close.sqlite3")
@@ -119,7 +119,7 @@ def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
     folder, store, preferences = setup()
     config = credit_ledger.load_configs(folder)[0]
     payments = credit_ledger.read_payments(config, date(2026, 1, 1))[:1]
-    configs = [config, replace(config, owner="manuela"), replace(config, product="HIPOTECARIO")]
+    configs = [config, replace(config, owner="titular2"), replace(config, product="HIPOTECARIO")]
     for item in configs:
         events = credit_ledger.events(item, payments, "Transporte")
         assert store.import_credit_ledger(item.owner, item.suffix, events, item.product)["imported"] == 1
@@ -131,7 +131,7 @@ def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
             for r in db.execute("SELECT owner,message_id FROM transactions WHERE id LIKE 'ledger:%'")
         }
     assert scopes == {
-        ("santiago", "CREDITO"), ("manuela", "CREDITO"), ("santiago", "HIPOTECARIO"),
+        ("titular1", "CREDITO"), ("titular2", "CREDITO"), ("titular1", "HIPOTECARIO"),
     }
     for item in configs:
         assert store.import_credit_ledger(
@@ -139,7 +139,7 @@ def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
         )["imported"] == 0
 
 
-@pytest.mark.parametrize("owner,product", [("manuela", "CREDITO"), ("santiago", "HIPOTECARIO")])
+@pytest.mark.parametrize("owner,product", [("titular2", "CREDITO"), ("titular1", "HIPOTECARIO")])
 def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, product):
     folder, store, preferences = setup()
     config = replace(credit_ledger.load_configs(folder)[0], owner=owner, product=product)
@@ -149,7 +149,7 @@ def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, produ
     legacy_id = "ledger:" + sha256(legacy_identity.encode()).hexdigest()
     store.import_credit_ledger(owner, config.suffix, [{**event, "id": legacy_id}], product)
     store.decide(legacy_id, "family", "Compras")
-    other = replace(config, owner="santiago", product="CREDITO")
+    other = replace(config, owner="titular1", product="CREDITO")
     assert store.import_credit_ledger(
         other.owner, other.suffix, credit_ledger.events(other, [payment], "Transporte"), other.product,
     )["imported"] == 1
@@ -161,7 +161,7 @@ def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, produ
 
 
 def test_a_register_cannot_be_validated_with_another_owners_statements(setup):
-    folder, store, preferences = setup(statement_owner="manuela")
+    folder, store, preferences = setup(statement_owner="titular2")
     before = store.state()["transactions"]
     with pytest.raises(ValueError, match="Faltan extractos"):
         app.import_credit_ledgers(store, folder, preferences)
@@ -195,19 +195,19 @@ def test_two_saved_ids_for_the_same_payment_stop_without_losing_decisions(setup)
 
 
 def test_a_register_matches_its_owners_statements(setup):
-    folder, store, preferences = setup(statement_owner="manuela")
+    folder, store, preferences = setup(statement_owner="titular2")
     raw = json.loads((folder / credit_ledger.LEDGERS_FILE).read_text(encoding="utf-8"))
-    raw[0]["owner"] = "manuela"
+    raw[0]["owner"] = "titular2"
     (folder / credit_ledger.LEDGERS_FILE).write_text(json.dumps(raw), encoding="utf-8")
     app.import_credit_ledgers(store, folder, preferences)
     assert len(ledger_rows(store)) == 3
-    assert {r["owner"] for r in ledger_rows(store)} == {"manuela"}
+    assert {r["owner"] for r in ledger_rows(store)} == {"titular2"}
 
 
 def test_a_payment_corrected_in_the_register_replaces_the_old_one_and_keeps_its_decision(setup):
     folder, store, preferences = setup()
     app.import_credit_ledgers(store, folder, preferences)
-    store.set_payroll_deduction("santiago", "4444")
+    store.set_payroll_deduction("titular1", "4444")
     first, extra, last = ledger_rows(store)
     store.decide(first["id"], "family", "Compras")
     store.decide(extra["id"], "exclude")  # the person had marked it «No cuenta»
@@ -267,7 +267,7 @@ def test_payroll_income_only_for_fortnights_and_pending_for_bonus_extras(setup):
     for bonus_months, extra_twin in [((6, 12), False), ((1,), True)]:
         folder, store, preferences = setup(bonus_months=bonus_months)
         app.import_credit_ledgers(store, folder, preferences)
-        store.set_payroll_deduction("santiago", "4444")
+        store.set_payroll_deduction("titular1", "4444")
         for row in store.state()["transactions"]:
             if row["id"].startswith("ledger:"):
                 store.decide(row["id"], "family")
@@ -312,7 +312,7 @@ def test_sheet_with_header_below_and_without_capital_payment_column(tmp_path):
     sheet.append(["", 2, datetime(2026, 6, 3), 0, 1470000, 0, 1470000])
     sheet.append(["", 3, datetime(2026, 11, 15), 0, 0, 0, 0])
     book.save(tmp_path / "libro.xlsx")
-    config = credit_ledger.LedgerConfig("santiago", "4444", "Consumo", tmp_path / "libro.xlsx", "Libre Consumo", (6, 12), payroll=True)
+    config = credit_ledger.LedgerConfig("titular1", "4444", "Consumo", tmp_path / "libro.xlsx", "Libre Consumo", (6, 12), payroll=True)
     payments = credit_ledger.read_payments(config, date(2026, 1, 1))
     assert [(p.day.isoformat(), p.capital_minor, p.total_minor, p.extra) for p in payments] == [
         ("2026-01-15", 3102100, 12663700, False), ("2026-06-03", 147000000, 147000000, True),
@@ -323,7 +323,7 @@ def test_sheet_with_header_below_and_without_capital_payment_column(tmp_path):
 
 def test_a_damaged_register_stops_with_a_controlled_error(tmp_path):
     (tmp_path / "libro.xlsx").write_bytes(b"not a workbook")
-    config = credit_ledger.LedgerConfig("santiago", "4444", "Consumo", tmp_path / "libro.xlsx", "Hoja", (6, 12), payroll=True)
+    config = credit_ledger.LedgerConfig("titular1", "4444", "Consumo", tmp_path / "libro.xlsx", "Hoja", (6, 12), payroll=True)
     with pytest.raises(credit_ledger.LedgerError, match="No se pudo abrir"):
         credit_ledger.read_payments(config)
 
@@ -334,7 +334,7 @@ def test_register_settings_are_validated(tmp_path):
     with pytest.raises(credit_ledger.LedgerError):
         credit_ledger.load_configs(tmp_path)
     (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "Santiago", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+        "owner": "Titular uno", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
     with pytest.raises(credit_ledger.LedgerError, match="titular"):
         credit_ledger.load_configs(tmp_path)
 
@@ -357,7 +357,7 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
     sheet.append(["", 1, datetime(2026, 2, 26), 480000.1234567, 1000000.4100001, 20000, 1500000.53])
     book.save(tmp_path / "hipotecario.xlsx")
     (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "santiago", "suffix": "3344", "name": "Hipotecario", "path": str(tmp_path / "hipotecario.xlsx"),
+        "owner": "titular1", "suffix": "3344", "name": "Hipotecario", "path": str(tmp_path / "hipotecario.xlsx"),
         "sheet": "Pagos Reales", "category": "Vivienda", "product": "HIPOTECARIO", "contrast": "payments",
     }]), encoding="utf-8")
     store = Store(tmp_path / "close.sqlite3")
@@ -379,7 +379,7 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
     rows = [r for r in store.state()["transactions"] if r["id"].startswith("ledger:")]
     assert [(r["day"], r["amount_minor"], r["category"]) for r in rows] == [("2026-02-26", 150000053, "Vivienda")]
     assert "pagado desde tu cuenta" in rows[0]["reason"]
-    store.set_payroll_deduction("santiago", "3344")
+    store.set_payroll_deduction("titular1", "3344")
     store.decide(rows[0]["id"], "family")
     assert not any(r["id"].startswith("payroll") for r in store.state()["transactions"])  # not a payroll credit
 
@@ -395,14 +395,14 @@ def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, mo
     calls.clear()
     (tmp_path / "statements.json").write_text("{}", encoding="utf-8")
     (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "santiago", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
     app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
     assert calls == ["extractos", "registros", "conciliacion"]
 
 
 # ---------------------------------------------------------------- every refusal of a register
 
-BASE = {"owner": "santiago", "suffix": "4444", "name": "Carro", "path": "pagos.xlsx", "sheet": "Hoja1"}
+BASE = {"owner": "titular1", "suffix": "4444", "name": "Carro", "path": "pagos.xlsx", "sheet": "Hoja1"}
 
 
 @pytest.mark.parametrize("raw,error", [
@@ -465,7 +465,7 @@ def test_empty_cells_count_as_zero_and_payments_are_contrasted_with_the_statemen
 def test_a_payroll_income_leaves_when_its_register_payment_stops_counting(setup):
     folder, store, preferences = setup()
     app.import_credit_ledgers(store, folder, preferences)
-    store.set_payroll_deduction("santiago", "4444")
+    store.set_payroll_deduction("titular1", "4444")
     first = ledger_rows(store)[0]
     store.decide(first["id"], "family", "Compras")
     assert any(row["id"] == "payroll:" + first["id"] for row in store.state()["transactions"])

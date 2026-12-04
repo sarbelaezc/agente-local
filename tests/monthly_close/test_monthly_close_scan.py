@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builders import CARD_NOTICE, FakeExtractionModel
+from builders import CARD_NOTICE, OWNERS, FakeExtractionModel
 from monthly_close import main as app
 from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_client import GmailSessionError
@@ -364,21 +364,21 @@ def test_one_bar_covers_the_whole_run_and_never_goes_back():
     progress = app.Progress(date(2026, 1, 1), date(2026, 11, 1), stream=screen, oldest_first=True, mailboxes=2)
     bar = lambda: screen.getvalue().rsplit(chr(13), 1)[-1]  # noqa: E731
 
-    progress.mailbox(0, "santiago")
+    progress.mailbox(0, "titular1")
     progress.folder(("Dinero",), 2, 4)
-    assert bar().startswith("[###.....................]  12% | santiago · Dinero | Carpeta 2/4")
+    assert bar().startswith("[###.....................]  12% | titular1 · Dinero | Carpeta 2/4")
     progress.update(("Dinero",), date(2026, 11, 1))  # the second folder read to the end
-    assert bar().startswith("[######..................]  25% | santiago · Dinero | 2026-11-01 | 1 avisos")
+    assert bar().startswith("[######..................]  25% | titular1 · Dinero | 2026-11-01 | 1 avisos")
     progress.folder(("Spam",), 3, 4)
     progress.update(("Spam",), date(2026, 1, 1))  # an older notice never moves the bar back
     assert "25%" in bar()
 
-    progress.mailbox(1, "manuela")
+    progress.mailbox(1, "titular2")
     progress.listing("Gmail", 6, 12)
-    assert bar().startswith("[###############.........]  62% | manuela · Gmail | Revisando lista: 6/12 mensajes")
+    assert bar().startswith("[###############.........]  62% | titular2 · Gmail | Revisando lista: 6/12 mensajes")
     progress.listing("Gmail", 12, 12)
     progress.update(("Gmail",), date(2026, 11, 1))
-    assert bar().startswith("[########################] 100% | manuela · Gmail | 2026-11-01")
+    assert bar().startswith("[########################] 100% | titular2 · Gmail | 2026-11-01")
 
 
 def test_an_expired_session_stops_before_recording_coverage(tmp_path, preferences, monkeypatch):
@@ -431,7 +431,8 @@ def command(tmp_path, name, **options):
 @pytest.fixture
 def configured_dir(tmp_path, preferences):
     Store(tmp_path / "close.sqlite3").configure(preferences.to_dict())
-    (tmp_path / "runtime.json").write_text(json.dumps(RUNTIME), encoding="utf-8")
+    household = [{"name": name} for name in OWNERS.values()]
+    (tmp_path / "runtime.json").write_text(json.dumps({**RUNTIME, "owners": household}), encoding="utf-8")
     return tmp_path
 
 
@@ -483,7 +484,7 @@ def test_serve_with_the_network_also_stops_the_network_server(configured_dir, mo
 
 @pytest.mark.parametrize("name,options,error", [
     ("merge-category", {}, "--from y --to"),
-    ("payroll-deduction", {"owner": "santiago"}, "--owner y --suffix"),
+    ("payroll-deduction", {"owner": "titular1"}, "--owner y --suffix"),
     ("owner-account", {"suffix": "1234"}, "--owner y --suffix"),
 ])
 def test_commands_without_their_options_stop(configured_dir, name, options, error):
@@ -493,12 +494,12 @@ def test_commands_without_their_options_stop(configured_dir, name, options, erro
 
 def test_the_maintenance_commands_report_what_they_changed(configured_dir, capsys, categories):
     app.run(command(configured_dir, "merge-category", source_category=categories[0], target_category=categories[1]))
-    app.run(command(configured_dir, "payroll-deduction", owner="santiago", suffix="4444"))
-    app.run(command(configured_dir, "owner-account", owner="manuela", suffix="1234"))
+    app.run(command(configured_dir, "payroll-deduction", owner="titular1", suffix="4444"))
+    app.run(command(configured_dir, "owner-account", owner="titular2", suffix="1234"))
     output = capsys.readouterr().out
     assert f"Categoria «{categories[0]}» unida a «{categories[1]}»: 0 movimientos" in output
-    assert "Credito *4444 descontado por nomina de santiago" in output
-    assert "Cuenta *1234 asignada a manuela" in output
+    assert "Credito *4444 descontado por nomina de titular1" in output
+    assert "Cuenta *1234 asignada a titular2" in output
 
 
 def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, capsys):
@@ -534,7 +535,7 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
 
 @pytest.mark.parametrize("arguments,error", [
     (["summary", "--reprocess-empty"], "--reprocess-empty"),
-    (["scan", "--mailbox", "manuela"], "--mailbox"),
+    (["scan", "--mailbox", "titular2"], "--mailbox"),
     (["summary", "--read-only"], "--read-only"),
     (["scan", "--lan"], "--lan"),
 ])

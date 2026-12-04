@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 
 SENDER = "avisos@example.test"
+# The household most tests use: two members with generic names.
+OWNERS = {"titular1": "Titular uno", "titular2": "Titular dos"}
 
 # The answers of step zero that most tests share; tests override only what they check.
 SETTINGS = {
@@ -42,7 +44,7 @@ def statement_line(event_id: str, merchant: str, **overrides) -> dict:
         "id": f"stmt:{event_id}", "message_id": "statement:x", "day": "2026-01-10",
         "merchant": merchant, "account": "Tarjeta de crédito Visa", "amount_minor": 1000,
         "currency": "COP", "category": "Otros gastos", "kind": "purchase",
-        "decision": None, "owner": "santiago", "reason": "Leído del extracto.", **overrides,
+        "decision": None, "owner": "titular1", "reason": "Leído del extracto.", **overrides,
     }
 
 
@@ -54,7 +56,7 @@ FILE_IMPORT_COLUMNS = (
 
 
 def file_imported(store, rows: list[dict]) -> None:
-    """Movements as the one-off import of Manuela's exported files left them in the database."""
+    """Movements as the one-off import of a member's exported files left them in the database."""
     defaults = {"time": None, "account_label": None, "group_key": None, "note": None, "category_uncertain": 0}
     with store.connect() as db:
         for row in rows:

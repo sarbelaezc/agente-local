@@ -108,7 +108,7 @@ def test_approver_is_loaded_from_config(tmp_path):
         "graph_client_id: 11111111-2222-3333-4444-555555555555\n"
         "workbook: book.xlsx\n"
         "backup_dir: backups\n"
-        "approver: '  Santiago   Arbelaez '\n",
+        "approver: '  Persona   Aprobadora '\n",
         encoding="utf-8",
     )
-    assert load_settings(config).approver == "Santiago Arbelaez"
+    assert load_settings(config).approver == "Persona Aprobadora"

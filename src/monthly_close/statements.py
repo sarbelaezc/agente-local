@@ -19,6 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
+from monthly_close.domain import PRIMARY_OWNER
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
 # Protección names its attachments "<id>_PensionVoluntaria_202610.pdf".
@@ -83,15 +84,20 @@ class Statement:
     contributions_minor: int | None = None
     withdrawals_minor: int | None = None
     returns_minor: int | None = None
-    owner: str = "santiago"  # the owner of the mailbox the statement arrived in
+    owner: str = PRIMARY_OWNER  # the owner of the mailbox the statement arrived in
+    # The key the owner's identifiers are built with (Store.identity_key): it outlives a
+    # change of owner key, so statements read again never import their lines twice.
+    identity_key: str | None = None
 
     @property
     def identity(self) -> str:
         identity = f"{self.product}:{self.suffix}:{self.period_end.isoformat()}"
-        # Santiago's statements keep the identity they had before every mailbox was read,
-        # because the movements they imported derive their ids from it. Protección
+        # The first member's statements keep the identity they had before every mailbox was
+        # read, because the movements they imported derive their ids from it. Protección
         # statements have no product number, so the owner tells two people's apart.
-        return identity if self.owner == "santiago" else f"{identity}:{self.owner}"
+        if self.owner == PRIMARY_OWNER:
+            return identity
+        return f"{identity}:{self.identity_key or self.owner}"
 
 
 def _us_amount(text: str) -> int:
@@ -687,7 +693,7 @@ def _opposite_savings(candidate: Candidate, row: dict) -> bool:
 
 
 def match_existing(
-    candidates: list[Candidate], rows: list[dict], owner: str = "santiago",
+    candidates: list[Candidate], rows: list[dict], owner: str = PRIMARY_OWNER,
 ) -> tuple[list[tuple[Candidate, str]], list[Candidate]]:
     """Pair each statement movement with one existing movement of the same owner, amount and nearby date."""
     free = [

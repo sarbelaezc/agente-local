@@ -112,8 +112,8 @@ def test_a_failed_command_leaves_its_reason_in_the_log(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- Gmail sessions
 
 
-GMAIL = {"name": "manuela", "provider": "gmail", "owner": "manuela", "verified": True}
-OUTLOOK = {"name": "santiago", "provider": "graph", "owner": "santiago"}
+GMAIL = {"name": "titular2", "provider": "gmail", "owner": "titular2", "verified": True}
+OUTLOOK = {"name": "titular1", "provider": "graph", "owner": "titular1"}
 
 
 def boxes(**gmail):
@@ -155,11 +155,11 @@ def test_the_scheduled_close_opens_the_google_sign_in_and_waits(tmp_path, monkey
     )
     app.check_sessions(tmp_path, boxes(address="persona@example.test"), relogin_minutes=15)
     assert calls == [(
-        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_manuela.json"),
+        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_titular2.json"),
         {"timeout_seconds": 900, "expected": "persona@example.test"},
     )]
     output = capsys.readouterr().out
-    assert "se espera 15 minutos a que Manuela inicie sesion" in output and "Sesion de Google renovada" in output
+    assert "se espera 15 minutos a que Titular dos inicie sesion" in output and "Sesion de Google renovada" in output
 
 
 def test_the_scheduled_close_needs_the_mailbox_address_to_ask_for_a_sign_in(tmp_path, monkeypatch):
@@ -178,7 +178,7 @@ def test_a_valid_gmail_session_and_outlook_only_need_nothing(tmp_path, monkeypat
 
 def test_a_missing_gmail_session_is_a_session_error(tmp_path):
     with pytest.raises(gmail_client.GmailSessionError, match="ausente"):
-        gmail_client.silent_token(tmp_path / "gmail_token_manuela.json")
+        gmail_client.silent_token(tmp_path / "gmail_token_titular2.json")
 
 
 class FakeCredentials:
@@ -340,7 +340,7 @@ def test_an_invalid_log_file_stops_before_running(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("box,message", [
-    ({"name": "Manuela"}, "name"),
+    ({"name": "Titular dos"}, "name"),
     ({"name": "facturas"}, "reservado"),
     ({"origin": "otra origen"}, "origin"),
 ])
@@ -384,7 +384,7 @@ def saved_session(tmp_path, monkeypatch, credentials=None, unreadable=False):
                 raise ValueError("json invalido")
             return credentials
 
-    path = tmp_path / "gmail_token_manuela.json"
+    path = tmp_path / "gmail_token_titular2.json"
     path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(
         gmail_client, "_google", lambda: (Loader, lambda: "request", (RevokedError, OfflineError), (None, None)),

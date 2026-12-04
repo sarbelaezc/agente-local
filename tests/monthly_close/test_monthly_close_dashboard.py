@@ -230,7 +230,7 @@ def test_every_text_of_the_panel_starts_in_uppercase(dashboard):
         movement("tr1", "PERSONA", message_id="x", day=day, kind="transfer", group_key="tr:1234"),
         movement("tr2", "PERSONA", message_id="x", day=month + "-08", kind="transfer", group_key="tr:1234"),
         movement("loan", "Cuota credito", message_id="x", day=day, kind="loan"),
-    ], owner="manuela")
+    ], owner="titular2")
     store.decide("inc", "income", "Otros ingresos")
     store.decide("inv", "investment")
     store.decide("wd", "investment_withdrawal")
@@ -238,7 +238,7 @@ def test_every_text_of_the_panel_starts_in_uppercase(dashboard):
     page.reload()
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
     lowercase = set()
-    for owner in ["hogar", "santiago", "manuela"]:
+    for owner in ["hogar", "titular1", "titular2"]:
         page.locator(f'[data-owner="{owner}"]').first.click()
         for tab in ["month", "year", "decisions"]:
             page.locator("#tab-" + tab).click()
@@ -306,7 +306,7 @@ def test_a_copied_third_party_payment_asks_first_and_the_between_mark_says_it_do
     card.get_by_role("button", name="Abono de tercero", exact=True).click()
     assert len(asked) == 1 and "se contaría dos veces" in asked[0]
     with page.expect_response(lambda response: response.url.endswith("/api/between-owners")):
-        card.get_by_role("button", name="Entre Santiago y Manuela", exact=True).click()
+        card.get_by_role("button", name="Entre titulares", exact=True).click()
     expect(page.locator("body")).to_contain_text("La marca no lo decide: elige también una decisión.")
     row = next(row for row in store.state()["transactions"] if row["id"] == "copy")
     assert (row["between_owners"], row["decision"]) == (1, None)
@@ -927,13 +927,13 @@ def test_income_and_balance_cards_show_their_split_and_coverage(dashboard):
     ])
     metrics = page.locator("#month-metrics .metric.hero")
     income = metrics.filter(has_text="Ingresos").first
-    for owner in ("hogar", "santiago"):
+    for owner in ("hogar", "titular1"):
         page.goto(page.url.split("?")[0] + f"?month={month}&owner={owner}")
         expect(page.locator("main")).to_have_attribute("aria-busy", "false")
         # The kinds of income, also in Hogar; never who earned it.
         expect(income.locator(".split-legend")).to_contain_text("Nómina")
         expect(income.locator(".split-legend")).to_contain_text("Otros ingresos")
-        expect(income.locator(".split-legend")).not_to_contain_text("Santiago")
+        expect(income.locator(".split-legend")).not_to_contain_text("Titular uno")
     # Spending decided is 1500,57: 1000,00 of income covers 67 % of it.
     balance = metrics.filter(has_text="Balance")
     expect(balance.get_by_role("img")).to_have_attribute("aria-label", "Los ingresos cubren el 67 % del gasto")
@@ -1050,7 +1050,7 @@ def test_a_new_card_number_is_asked_in_decisions_with_the_option_of_a_new_card(d
 
     def card(product: str, suffix: str, start: str) -> dict:
         return {
-            "identity": f"{product}|{suffix}|{start}", "owner": "santiago", "product": product, "suffix": suffix,
+            "identity": f"{product}|{suffix}|{start}", "owner": "titular1", "product": product, "suffix": suffix,
             "period_start": start, "period_end": start[:8] + "28", "movements": 0, "matched": 0, "missing": 0,
             "balance_minor": None,
         }
@@ -1196,7 +1196,7 @@ def test_saved_suggestions_survive_a_reload_and_the_owner_switch_filters_the_vie
     def purchase(event_id, merchant, day):
         return movement(event_id, merchant, day=f"{month}-0{day}", amount_minor=1000000)
     store.import_message("p-s", [purchase("s1", "PEAJE NORTE", 6)])
-    store.import_message("p-m", [purchase("m1", "TIENDA SOL", 7)], owner="manuela")
+    store.import_message("p-m", [purchase("m1", "TIENDA SOL", 7)], owner="titular2")
     store.save_category_suggestions({"s1": {"category": "Transporte", "source": "history"}}, replace=True)
     page.reload()
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
@@ -1206,7 +1206,7 @@ def test_saved_suggestions_survive_a_reload_and_the_owner_switch_filters_the_vie
     expect(card.locator('[data-suggestion-source="history"]')).to_be_visible()
 
     # The decisions follow the owner chosen at the top of the panel.
-    page.locator("#owner-switch button[data-owner='manuela']").click()
+    page.locator("#owner-switch button[data-owner='titular2']").click()
     expect(page.locator("#pending-list").get_by_text("PEAJE NORTE")).to_have_count(0)
     expect(page.locator("#pending-list").get_by_text("TIENDA SOL")).to_be_visible()
 
@@ -1272,7 +1272,7 @@ def test_invesbot_plans_are_investments_with_their_figures(dashboard):
     def report(period: str, balance: int, returns: int, expected: int, recorded: int,
                plan: str = "Plan Ficticio") -> dict:
         return {
-            "identity": f"INVESBOT|{plan}|{period}", "owner": "santiago", "product": "INVESBOT",
+            "identity": f"INVESBOT|{plan}|{period}", "owner": "titular1", "product": "INVESBOT",
             "suffix": plan, "period_start": f"{period}-01", "period_end": f"{period}-28",
             "movements": 0, "matched": 0, "missing": 0, "balance_minor": balance, "opening_minor": 100000000,
             "contributions_minor": 80000000, "withdrawals_minor": 0, "returns_minor": returns,

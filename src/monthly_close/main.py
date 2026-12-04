@@ -8,7 +8,7 @@ import logging
 import sys
 import traceback
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
@@ -25,7 +25,10 @@ from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
-from monthly_close.domain import EMAIL, OWNERS, Preferences, received_local
+from monthly_close.domain import (
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Household, Preferences, configure_owners, parse_owners,
+    received_local,
+)
 from monthly_close.extraction import EvidenceError, extract, income_category
 from monthly_close.graph_client import (
     AUTHORITIES, CLIENT_ID, GraphClient, interactive_login, silent_token,
@@ -43,6 +46,28 @@ from monthly_close.store import Store
 
 def default_data_dir() -> Path:
     return data_root() / "MonthlyCloseAgent"
+
+
+def load_household(data_dir: Path) -> Household:
+    """Household members from runtime.json; one generic member when it does not exist yet.
+
+    Read before anything else, even by the panel, because the database is migrated to
+    these keys when it opens. An invalid list stops everything.
+    """
+    path = data_dir / "runtime.json"
+    if not path.is_file():
+        return parse_owners(None)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Configuracion de ejecucion invalida.")
+    return parse_owners(raw.get("owners"))
+
+
+def open_store(data_dir: Path) -> Store:
+    """The close's database with the household of runtime.json, migrated to its keys if needed."""
+    household = load_household(data_dir)
+    configure_owners(household.owners)
+    return Store(data_dir / "close.sqlite3", household.previous_keys)
 
 
 def runtime(data_dir: Path) -> dict:
@@ -72,7 +97,8 @@ def runtime(data_dir: Path) -> dict:
         raise ValueError("max_messages debe estar entre 1 y 10000.")
     if not isinstance(raw.get("ollama_model"), str) or not raw["ollama_model"].strip():
         raise ValueError("Configura ollama_model.")
-    primary_graph(load_mailboxes(raw))  # validates the mailbox list; Santiago's Outlook is required
+    parse_owners(raw.get("owners"))  # open_store already applied the same list
+    primary_graph(load_mailboxes(raw))  # validates the mailbox list; the first member's Outlook is required
     return raw
 
 
@@ -80,7 +106,7 @@ def runtime(data_dir: Path) -> dict:
 def open_source(
     data_dir: Path, settings: dict, approved_senders: list[str], mailbox: Mailbox | None = None,
 ) -> Iterator:
-    """Read-only reader of one mailbox (Santiago's Outlook by default), using its saved session."""
+    """Read-only reader of one mailbox (the first member's Outlook by default), using its saved session."""
     box = mailbox or primary_graph(load_mailboxes(settings))
     if box.provider == "gmail":
         client = GmailClient(gmail_client.silent_token(data_dir / box.token_cache))
@@ -122,8 +148,8 @@ def months(start: date, end: date) -> list[str]:
 
 
 CLOSING_HOUR = 22
-# The scheduled close opens Google's sign-in when Manuela's Gmail session expired and
-# waits this long for her before stopping.
+# The scheduled close opens Google's sign-in when a member's Gmail session expired and
+# waits this long for them before stopping.
 RELOGIN_MINUTES = 15
 
 
@@ -259,7 +285,7 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
                 ) from exc
             print(
                 f"La sesion de Gmail del buzon {box.name} vencio. Se abre el inicio de sesion de Google "
-                f"en el navegador; se espera {relogin_minutes} minutos a que {box.owner.capitalize()} inicie sesion.",
+                f"en el navegador; se espera {relogin_minutes} minutos a que {OWNERS[box.owner]} inicie sesion.",
                 flush=True,
             )
             account = gmail_client.interactive_login(
@@ -313,7 +339,7 @@ def scan(
     progress = Progress(start, end, oldest_first=incremental, mailboxes=len(boxes))
     for position, box in enumerate(boxes):
         if len(boxes) > 1:
-            print(f"Buzon {box.name} ({box.provider}, titular {box.owner}) desde {start.isoformat()}.", flush=True)
+            print(f"Buzon {box.name} ({box.provider}, titular {OWNERS[box.owner]}) desde {start.isoformat()}.", flush=True)
         progress.mailbox(position, box.name if len(boxes) > 1 else "")
         _scan_mailbox(store, data_dir, settings, box, preferences, start, end, mode, model, progress)
 
@@ -333,7 +359,8 @@ def _scan_mailbox(
         [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
-        + ([box.name] if box.name != "santiago" else []) + (["incremental"] if mode.incremental else []),
+        + ([box.name] if box != primary_graph(load_mailboxes(settings)) else [])
+        + (["incremental"] if mode.incremental else []),
         sort_keys=True, ensure_ascii=False,
     ).encode()).hexdigest()
     failed_ids: set[str] = set()
@@ -569,8 +596,8 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
         return
     model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
     proposals = extract(
-        mail, preferences, model, store.own_account_suffixes("santiago"),
-        card_accounts=card_accounts(store, "santiago", preferences),
+        mail, preferences, model, store.own_account_suffixes(PRIMARY_OWNER),
+        card_accounts=card_accounts(store, PRIMARY_OWNER, preferences),
     )
     store.import_message(mail.id, proposals)
     for month in {event["day"][:7] for event in proposals}:
@@ -588,7 +615,7 @@ def statement_settings(data_dir: Path) -> dict:
     """Local statement settings: each owner's PDF password and the exact approved senders.
 
     passwords maps each owner to the password of their statements; the older
-    password key is Santiago's. The file lives in the local data folder, outside
+    password key is the first member's. The file lives in the local data folder, outside
     Git; its values are never printed.
     """
     path = data_dir / STATEMENTS_FILE
@@ -600,10 +627,10 @@ def statement_settings(data_dir: Path) -> dict:
     senders = raw.get("approved_senders")
     passwords = raw.get("passwords", {})
     if not isinstance(passwords, dict) or set(passwords) - set(OWNERS) or (
-        "password" in raw and "santiago" in passwords
+        "password" in raw and PRIMARY_OWNER in passwords
     ):
         raise ValueError(f"{STATEMENTS_FILE}: passwords debe tener una contrasena por titular ({', '.join(OWNERS)}).")
-    passwords = {**({"santiago": raw["password"]} if "password" in raw else {}), **passwords}
+    passwords = {**({PRIMARY_OWNER: raw["password"]} if "password" in raw else {}), **passwords}
     if (
         not passwords or any(not isinstance(item, str) or not item for item in passwords.values())
         or not isinstance(senders, list) or not senders
@@ -632,7 +659,9 @@ def reconcile_statements(
                 for name, content in reader.statement_files(
                     sender, since, statements_module.STATEMENT_NAME, statements_module.MAX_PDF_BYTES,
                 ):
-                    statement = _read_statement(name, content, config["passwords"], start, box)
+                    statement = _read_statement(
+                        name, content, config["passwords"], start, box, store.identity_key(box.owner),
+                    )
                     if statement is None:
                         continue
                     key = (statement.product, statement.suffix, statement.period_end)
@@ -680,6 +709,7 @@ def reconcile_statements(
 
 def _read_statement(
     name: str, content: bytes, passwords: dict[str, str], start: date, box: Mailbox,
+    identity_key: str | None = None,
 ) -> statements_module.Statement | None:
     """One statement attachment of a mailbox, or None when it is not a statement to reconcile.
 
@@ -705,6 +735,7 @@ def _read_statement(
             "si el extracto es de otra persona, no se cuenta como suyo."
         ) from exc
     statement.owner = box.owner
+    statement.identity_key = identity_key
     return statement
 
 
@@ -757,7 +788,8 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
         balances = periods
         category = config.category if config.category in preferences.categories else preferences.categories[-1]
         result = store.import_credit_ledger(
-            config.owner, config.suffix, credit_ledger.events(config, payments, category), config.product,
+            config.owner, config.suffix,
+            credit_ledger.events(config, payments, category, store.identity_key(config.owner)), config.product,
             first.replace(day=1).isoformat(),
         )
         lines.append(
@@ -778,6 +810,8 @@ def import_invesbot_reports(store: Store, data_dir: Path) -> list[str]:
     reports = invesbot.read_reports(data_dir)
     if not reports:
         return []
+    keys = store.identity_keys()
+    reports = [replace(r, identity_key=keys[r.owner]) if r.owner in keys else r for r in reports]
     plans_by_owner: dict[str, set[str]] = {}
     for report in reports:
         plans_by_owner.setdefault(report.owner, set()).add(report.plan)
@@ -851,7 +885,9 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
 
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
-    store = Store(data_dir / "close.sqlite3")
+    store = open_store(data_dir)
+    if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
+        raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
     if args.command == "serve":
         try:
             settings = runtime(data_dir)
@@ -877,7 +913,7 @@ def run(args: argparse.Namespace) -> None:
     if args.command == "summary":
         month = args.month or datetime.now().strftime("%Y-%m")
         datetime.strptime(month, "%Y-%m")
-        print(store.summary(month, args.owner or "santiago"))
+        print(store.summary(month, args.owner or PRIMARY_OWNER))
         return
     if args.command == "merge-category":
         if not args.source_category or not args.target_category:
@@ -966,11 +1002,11 @@ def main() -> None:
     )
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
     parser.add_argument(
-        "--owner", choices=["santiago", "manuela", "hogar"],
-        help="Con summary, titular u hogar (por defecto santiago); con owner-account, titular.",
+        "--owner",
+        help=f"Con summary, titular (titular1, titular2…) u hogar (por defecto {PRIMARY_OWNER}); con owner-account, titular.",
     )
     parser.add_argument("--suffix", help="Con owner-account, ultimos cuatro digitos de la cuenta.")
-    parser.add_argument("--mailbox", help="Con login, nombre del buzon de runtime.json (por defecto Outlook de Santiago).")
+    parser.add_argument("--mailbox", help="Con login, nombre del buzon de runtime.json (por defecto Outlook del primer titular).")
     parser.add_argument(
         "--log-file", type=Path,
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",
