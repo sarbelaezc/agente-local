@@ -496,7 +496,7 @@ Fiducuenta, crédito de consumo e hipotecario):
 - **Número de la tarjeta.** Cada movimiento de compra con tarjeta de crédito guarda
   su franquicia y sus últimos 4 dígitos para el
   [gasto por medio de pago](#el-panel). El número sale del aviso («con tu T.Cred
-  *NNNN», solo si nombra una tarjeta; no en ingresos ni pagos de tarjeta) o de
+  *NNNN», solo si nombra exactamente un número de tarjeta de crédito; no en ingresos ni pagos de tarjeta) o de
   los extractos, nunca del modelo. En cada conciliación, cada línea de un extracto
   de tarjeta (Visa, Master, Amex) que coincide con un movimiento, o que se importa
   por faltar, le da su franquicia y su número solo si aún no tiene número (o añade
@@ -1309,12 +1309,6 @@ archivos de la carpeta nunca se tocan.
   conocidos en los extractos del titular 1, así que sus avisos siguen dependiendo de
   Ollama.
 
-**Pendiente de validar con datos reales**
-
-- Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
-  cada movimiento: implementado y probado con datos sintéticos; falta comprobarlo
-  con los avisos y extractos reales.
-
 - Acceso desde otro dispositivo de la red de casa (2026-11-20): regla del
   firewall creada, red marcada como privada, entrada al panel con `serve -Red` y
   una decisión guardada desde el celular, con su nombre en la columna `device` de
@@ -1368,6 +1362,8 @@ archivos de la carpeta nunca se tocan.
   una sola vez; sus extractos, pagos de créditos, informes de Invesbot y movimientos
   de archivo conservan sus identificadores y no se importan dos veces. Datos de un
   titular no declarado, o una clave que contradice la migración hecha, detienen todo.
+- Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
+  cada movimiento, tomado del aviso o del extracto.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
   los presupuestos inválidos de reintentos y capturas producen errores explícitos.
 
@@ -1375,6 +1371,8 @@ archivos de la carpeta nunca se tocan.
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
+- Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
+  con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
 - Titulares declarados en `runtime.json` y migración de sus claves anteriores
   (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
