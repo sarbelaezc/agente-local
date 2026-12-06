@@ -209,7 +209,7 @@ class InvoiceWorkbook:
     ) -> list[RecordResult]:
         """Commit only reviewed records, with backup, conflict detection and verification."""
         if not invoices:
-            raise WorkbookError("No approved invoices were supplied")
+            raise WorkbookError("No hay facturas aprobadas para registrar")
         for invoice in invoices:
             invoice.validate()
         if self.path.suffix.lower() != ".xlsx":
@@ -270,7 +270,7 @@ class InvoiceWorkbook:
                     continue
                 if legacy and not invoice.confirmed_new:
                     raise WorkbookError(
-                        f"Possible historical duplicate in rows {legacy}; review before recording"
+                        f"Posible duplicado histórico en las filas {legacy}; revísalo antes de registrar"
                     )
                 row = max(sheet.max_row + 1, 3)
                 values = (
