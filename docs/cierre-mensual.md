@@ -505,9 +505,9 @@ Fiducuenta, crédito de consumo e hipotecario):
   empareja solo por titular, moneda, valor y fecha, el extracto no da su tarjeta a
   un ingreso ni a un movimiento de la cuenta de ahorros, de otro producto que no es
   tarjeta (Fiducuenta, créditos, Protección) o de una cuenta excluida. Queda auditado como
-  `card-from-statement`. Los avisos anteriores sin extracto completan su número con
-  el siguiente corte; un movimiento sin evidencia queda «Sin identificar». No se
-  releen los buzones para completarlos.
+  `card-from-statement`. Así, cada aviso y cada extracto dan su número al leerse. Un
+  movimiento con tarjeta cuyo número no dio ninguno de los dos aparece como «… sin
+  número»; uno sin tarjeta ni cuenta conocida queda «Sin identificar».
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
   con un importe vacío o sin los dos decimales esperados detiene la lectura;
@@ -1205,6 +1205,7 @@ etiquetas principales:
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
 | `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
+| `card-from-notice` | Número de la tarjeta de un movimiento importado antes de guardar las tarjetas, tomado de su aviso al releerlo |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
 | `payroll-deduction-income` | Ingreso espejo de una cuota descontada de la nómina |
 | `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
