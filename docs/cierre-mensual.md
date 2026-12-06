@@ -530,8 +530,11 @@ Fiducuenta, crédito de consumo e hipotecario):
   un ingreso ni a un movimiento de la cuenta de ahorros, de otro producto que no es
   tarjeta (Fiducuenta, créditos, Protección) o de una cuenta excluida. Queda auditado como
   `card-from-statement`. Así, cada aviso y cada extracto dan su número al leerse. Un
-  movimiento con tarjeta cuyo número no dio ninguno de los dos aparece como «… sin
-  número»; uno sin tarjeta ni cuenta conocida queda «Sin identificar».
+  movimiento que vino por archivo sin número guardado y cuya cuenta es «TC \*NNNN»
+  cuenta como esa tarjeta, con la franquicia que los extractos de su titular dan a
+  ese número; el movimiento guardado no cambia. Un movimiento con tarjeta cuyo número
+  no dio ninguno de los dos aparece como «… sin número»; uno sin tarjeta ni cuenta
+  conocida queda «Sin identificar».
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
   con un importe vacío o sin los dos decimales esperados detiene la lectura;

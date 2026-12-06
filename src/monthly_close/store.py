@@ -93,6 +93,8 @@ MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # payments leave the savings account) and Protección only figures, so they do not count.
 COVERAGE_PRODUCTS = {"CTA_AHORROS", "FIDUCUENTA", *CARD_PRODUCTS}
 # Short names of the cards in the panel; a number without a known brand is just a card.
+# Movements imported once from a file name their card only in the account ("TC *5419").
+ACCOUNT_CARD = re.compile(r"TC \*(\d{4})")
 CARD_NAMES = {"TARJETA_VISA": "Visa", "TARJETA_MASTERCARD": "Mastercard", "TARJETA_AMEX": "Amex"}
 
 # Household columns added to databases created before owners existed. The defaults keep
@@ -1954,7 +1956,8 @@ class Store:
         """Set each movement's "card" to the key of its card series; return the cards used.
 
         A number without a brand takes the only card brand its owner's statements show
-        with that number; otherwise it stays a card of its own without a brand.
+        with that number; otherwise it stays a card of its own without a brand. A movement
+        without a stored number whose account is "TC *NNNN" is that card.
         """
         root = Store._series_root(db)
         firsts = Store._card_firsts(db)
@@ -1964,13 +1967,17 @@ class Store:
         used: dict[tuple[str, str, str], None] = {}
         for row in rows:
             row["card"] = None
-            if row["card_suffix"] is None:
-                continue
+            suffix = row["card_suffix"]
+            if suffix is None:
+                named = ACCOUNT_CARD.fullmatch(row["account"] or "")
+                if named is None:
+                    continue
+                suffix = named.group(1)
             product = row["card_product"]
             if product is None:
-                found = brands.get((row["owner"], row["card_suffix"]), set())
+                found = brands.get((row["owner"], suffix), set())
                 product = next(iter(found)) if len(found) == 1 else ""
-            key = root((row["owner"], product, row["card_suffix"])) if product else (row["owner"], "", row["card_suffix"])
+            key = root((row["owner"], product, suffix)) if product else (row["owner"], "", suffix)
             used[key] = None
             row["card"] = "|".join(key)
         cards = []
