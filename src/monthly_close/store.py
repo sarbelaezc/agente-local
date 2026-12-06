@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from shared.local_panel import remote_device
 from monthly_close import invesbot
 from monthly_close.destinations import QR_NOT_OWN_REASON
-from monthly_close.statements import TWIN_DAYS, names_merchant
+from monthly_close.statements import CARD_PRODUCTS, TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, NON_EXPENSES,
     OWNERS, PRIMARY_OWNER, Preferences, clean_text, owner_id,
@@ -91,8 +91,9 @@ OWNER_TABLES = (
 MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # Statements that list every movement of a product. Credits only bring balances (their
 # payments leave the savings account) and Protección only figures, so they do not count.
-CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 COVERAGE_PRODUCTS = {"CTA_AHORROS", "FIDUCUENTA", *CARD_PRODUCTS}
+# Short names of the cards in the panel; a number without a known brand is just a card.
+CARD_NAMES = {"TARJETA_VISA": "Visa", "TARJETA_MASTERCARD": "Mastercard", "TARJETA_AMEX": "Amex"}
 
 # Household columns added to databases created before owners existed. The defaults keep
 # every existing movement as the first member's, with its amount and decision untouched.
@@ -1821,17 +1822,12 @@ class Store:
             )
 
     @staticmethod
-    def _join_card_series(
-        db: sqlite3.Connection, periods: dict[tuple[str, str, str], list[tuple[date, date, int]]],
-    ) -> tuple[dict, dict[tuple[str, str, str], str], set[tuple[str, str, str]]]:
-        """One series per card across its number changes, its display name, and unanswered numbers."""
-        links, unanswered = {}, set()
-        for row in db.execute("SELECT * FROM card_series"):
-            key = (row["owner"], row["product"], row["suffix"])
-            if row["decided_at"] is None:
-                unanswered.add(key)
-            elif row["replaces"]:
-                links[key] = (row["owner"], *row["replaces"].split(":", 1))
+    def _series_root(db: sqlite3.Connection) -> Callable[[tuple[str, str, str]], tuple[str, str, str]]:
+        """The first number of the card a (owner, product, suffix) continues, by the person's answers."""
+        links = {
+            (row["owner"], row["product"], row["suffix"]): (row["owner"], *row["replaces"].split(":", 1))
+            for row in db.execute("SELECT * FROM card_series WHERE decided_at IS NOT NULL AND replaces<>''")
+        }
 
         def root(key: tuple[str, str, str]) -> tuple[str, str, str]:
             seen = {key}
@@ -1840,6 +1836,18 @@ class Store:
                 seen.add(key)
             return key
 
+        return root
+
+    @staticmethod
+    def _join_card_series(
+        db: sqlite3.Connection, periods: dict[tuple[str, str, str], list[tuple[date, date, int]]],
+    ) -> tuple[dict, dict[tuple[str, str, str], str], set[tuple[str, str, str]]]:
+        """One series per card across its number changes, its display name, and unanswered numbers."""
+        unanswered = {
+            (row["owner"], row["product"], row["suffix"])
+            for row in db.execute("SELECT owner,product,suffix FROM card_series WHERE decided_at IS NULL")
+        }
+        root = Store._series_root(db)
         joined: dict[tuple[str, str, str], list[tuple[date, date, int]]] = {}
         members: dict[tuple[str, str, str], list[tuple[str, str, str]]] = {}
         for key in sorted(periods, key=lambda k: min(start for start, _, _ in periods[k])):
@@ -1924,19 +1932,60 @@ class Store:
                 )
             self._audit(db, "coverage", month, status)
 
+    @staticmethod
+    def _card_keys(db: sqlite3.Connection, rows: list[dict]) -> list[dict]:
+        """Set each movement's "card" to the key of its card series; return the cards used.
+
+        A number without a brand takes the only card brand its owner's statements show
+        with that number; otherwise it stays a card of its own without a brand.
+        """
+        root = Store._series_root(db)
+        firsts = Store._card_firsts(db)
+        brands: dict[tuple[str, str], set[str]] = {}
+        for owner, product, suffix in firsts:
+            brands.setdefault((owner, suffix), set()).add(product)
+        used: dict[tuple[str, str, str], None] = {}
+        for row in rows:
+            row["card"] = None
+            if row["card_suffix"] is None:
+                continue
+            product = row["card_product"]
+            if product is None:
+                found = brands.get((row["owner"], row["card_suffix"]), set())
+                product = next(iter(found)) if len(found) == 1 else ""
+            key = root((row["owner"], product, row["card_suffix"])) if product else (row["owner"], "", row["card_suffix"])
+            used[key] = None
+            row["card"] = "|".join(key)
+        cards = []
+        for key in sorted(used):
+            owner, product, _ = key
+            numbers = sorted(
+                (first, member[2]) for member, first in firsts.items() if member[0] == owner and root(member) == key
+            )
+            suffixes = [suffix for _, suffix in numbers] or [key[2]]
+            name = CARD_NAMES.get(product, "Tarjeta")
+            cards.append({
+                "key": "|".join(key), "owner": owner,
+                "label": f"{name} " + " / ".join(f"*{suffix}" for suffix in suffixes),
+            })
+        return cards
+
     def state(self) -> dict:
         with self.connect() as db:
             raw = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
             config = json.loads(raw["value"]) if raw else None
+            transactions = [
+                {**dict(row), "group": group_of(row)} for row in db.execute(
+                    f"SELECT {STATE_COLUMNS} FROM transactions ORDER BY day,id"
+                )
+            ]
+            cards = self._card_keys(db, transactions)
             return {
                 "configured": config is not None, "config": config,
                 "categories": config["categories"] if config else [],
                 "income_categories": INCOME_CATEGORIES,
-                "transactions": [
-                    {**dict(row), "group": group_of(row)} for row in db.execute(
-                        f"SELECT {STATE_COLUMNS} FROM transactions ORDER BY day,id"
-                    )
-                ],
+                "transactions": transactions,
+                "cards": cards,
                 "owners": [{"id": key, "label": label} for key, label in OWNERS.items()],
                 "owner_accounts": [
                     dict(row) for row in db.execute("SELECT * FROM owner_accounts ORDER BY owner,suffix")

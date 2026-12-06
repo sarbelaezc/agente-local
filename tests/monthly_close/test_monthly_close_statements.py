@@ -497,6 +497,26 @@ def test_each_mailbox_statements_reconcile_against_its_owners_movements(store, t
     assert owners == {"Tarjeta de crédito Visa": "titular2", "Fiducuenta": "titular1"}
 
 
+def test_reconciliation_stores_the_card_of_matched_and_imported_lines(store, tmp_path, preferences, monkeypatch):
+    store.import_message("m-1", [{
+        "id": "visa-purchase", "message_id": "m-1", "day": "2026-01-03", "merchant": "TIENDA FICTICIA",
+        "account": "Tarjeta A", "amount_minor": 4500000, "currency": "COP", "category": "Compras",
+        "kind": "purchase", "decision": "personal", "reason": "sintetico",
+    }], owner="titular2")
+    texts = {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD, "Extracto_1_202601_FIDUCUENTA_0003.pdf": FUND}
+    run_reconcile(
+        store, tmp_path, preferences, monkeypatch, texts, settings=TWO_MAILBOXES,
+        by_mailbox={"titular1": ["Extracto_1_202601_FIDUCUENTA_0003.pdf"], "titular2": ["Extracto_1_202601_TARJETA_VISA_0002.pdf"]},
+    )
+    rows = store.state()["transactions"]
+    cards = {row["id"]: (row["card_product"], row["card_suffix"]) for row in rows}
+    assert cards["visa-purchase"] == ("TARJETA_VISA", "0002")
+    visa = [row["id"] for row in rows if row["id"].startswith("stmt:") and row["account"] == "Tarjeta de crédito Visa"]
+    assert visa and all(cards[ident] == ("TARJETA_VISA", "0002") for ident in visa)
+    fund = [row["id"] for row in rows if row["id"].startswith("stmt:") and row["account"] == "Fiducuenta"]
+    assert fund and all(cards[ident] == (None, None) for ident in fund)
+
+
 def test_a_statement_in_two_owners_mailboxes_stops_without_importing(store, tmp_path, preferences, monkeypatch):
     texts = {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD}
     with pytest.raises(ValueError, match="buzones de titular1 y titular2"):
