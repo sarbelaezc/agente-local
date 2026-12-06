@@ -152,19 +152,24 @@ def test_between_members_mark_leaves_money_out_of_household_only(household):
 
 def test_a_pending_transfer_with_a_twin_of_the_other_member_hints_the_mark_without_saving(household):
     page, store, _ = household
-    # Titular uno sends 3.000; two days earlier Titular dos received the same money.
+
+    def sent(event_id: str, amount: int, suffix: str) -> dict:
+        return {"id": event_id, "message_id": "s5", "day": f"{MONTH}-20", "merchant": f"Transferencia a cuenta *{suffix}",
+                "account": "Tarjeta A", "amount_minor": amount, "currency": "COP", "category": "Otros gastos",
+                "kind": "transfer", "decision": None, "reason": "Sintetico.", "group_key": f"tr:{suffix}"}
+
     store.import_message("s5", [
-        {"id": "s5", "message_id": "s5", "day": f"{MONTH}-20", "merchant": "Transferencia a cuenta *0003",
-         "account": "Tarjeta A", "amount_minor": 300000, "currency": "COP", "category": "Otros gastos",
-         "kind": "transfer", "decision": None, "reason": "Sintetico.", "group_key": "tr:0003"},
-        # Same amount sent by both members: money in the same direction is not a twin.
-        {"id": "s6", "message_id": "s5", "day": f"{MONTH}-20", "merchant": "Transferencia a cuenta *0004",
-         "account": "Tarjeta A", "amount_minor": 12300, "currency": "COP", "category": "Otros gastos",
-         "kind": "transfer", "decision": None, "reason": "Sintetico.", "group_key": "tr:0004"},
+        sent("s5", 300000, "0003"),  # Titular dos received it naming Titular uno two days earlier.
+        sent("s6", 12300, "0004"),  # Titular dos sent the same amount: same direction, no twin.
+        sent("s7", 45000, "0006"),  # Titular dos received it as a payment to a card.
+        sent("s8", 61000, "0007"),  # Titular dos received the same value from a third party.
     ])
-    file_imported(store, [
-        member("received", 300000, "income", None, category="Otros ingresos"),  # day 18
+    file_imported(store, [  # all on day 18
+        member("received", 300000, "income", None, category="Otros ingresos", merchant="Transferencia de TITULAR UNO"),
         member("sentsame", 12300, "transfer", None, category="Otros gastos", group_key="tr:0005"),
+        member("cardabon", 45000, "card_payment", "third_party_payment", category="Pago de tarjeta",
+               merchant="ABONO SUCURSAL VIRTUAL"),
+        member("insurer1", 61000, "income", "income", category="Consignación", merchant="SEGUROS SINTETICOS"),
     ])
     page.reload()
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
@@ -176,6 +181,10 @@ def test_a_pending_transfer_with_a_twin_of_the_other_member_hints_the_mark_witho
         "Parece un traslado con Titular dos: el 18 mar le llegó el mismo valor. Si es así, marca «Entre titulares»."
     )
     expect(pending.locator(".decision-card").filter(has_text="*0004").locator(".between-hint")).to_have_count(0)
+    expect(pending.locator(".decision-card").filter(has_text="*0006").locator(".between-hint")).to_contain_text(
+        "Parece un traslado con Titular dos"
+    )
+    expect(pending.locator(".decision-card").filter(has_text="*0007").locator(".between-hint")).to_have_count(0)
     # The hint saves nothing: the movement stays unmarked and undecided.
     saved = next(tx for tx in store.state()["transactions"] if tx["id"] == "s5")
     assert saved["between_owners"] == 0 and saved["decision"] is None

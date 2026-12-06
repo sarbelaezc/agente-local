@@ -3196,13 +3196,27 @@
       function receivedLeg(tx) {
         return tx.decision === "income" || tx.decision === "third_party_payment" || (tx.decision == null && tx.kind === "income");
       }
+      function foldText(text) { return String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(); }
+      function namesOwner(tx, owner) {
+        const label = foldText(ownerLabel(owner)).trim();
+        if (!label) return false;
+        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "u").test(foldText(tx.merchant));
+      }
+      // Money that arrives as a payment to a card comes from whoever paid it; any other income
+      // must name the sending member, so a third party's payment of the same value is no twin.
+      function sameMoney(tx, other) {
+        const [leg, sender] = receivedLeg(tx) ? [tx, other] : [other, tx];
+        return leg.kind === "card_payment" || namesOwner(leg, sender.owner);
+      }
       function betweenHint(entry) {
         if (!entry.rows.every(tx => counterpartKinds.has(tx.kind) && tx.between_owners !== 1)) return null;
         const others = safeArray(state.data && state.data.transactions).filter(other => other
           && other.owner !== entry.owner && counterpartKinds.has(other.kind) && Number.isSafeInteger(other.amount_minor));
         for (const tx of entry.rows) {
           const twin = others.find(other => other.amount_minor === tx.amount_minor && txCurrency(other) === txCurrency(tx)
-            && receivedLeg(other) !== receivedLeg(tx) && Math.abs(Date.parse(other.day) - Date.parse(tx.day)) <= 3 * 86400000);
+            && receivedLeg(other) !== receivedLeg(tx) && Math.abs(Date.parse(other.day) - Date.parse(tx.day)) <= 3 * 86400000
+            && sameMoney(tx, other));
           if (twin) {
             const moved = receivedLeg(twin) ? "le llegó" : "envió";
             return el("p", "hint between-hint", `Parece un traslado con ${ownerLabel(twin.owner)}: el ${shortDate(twin.day)} `

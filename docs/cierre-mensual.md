@@ -473,7 +473,9 @@ local):
 - **Pista de traslado.** En **Decisión**, una tarjeta pendiente sin la marca muestra
   «Parece un traslado con <titular>…» cuando otro titular tiene un movimiento del
   mismo valor y moneda, con hasta 3 días de diferencia y en sentido contrario (uno
-  sale y el otro llega). Es la misma regla de la ficha de Hogar. Solo informa: no
+  sale y el otro llega). Lo que llega debe ser un abono a una tarjeta o nombrar al
+  titular que envía por el nombre de `runtime.json`: un ingreso del mismo valor
+  pagado por un tercero (un fondo, una aseguradora) no cuenta. Solo informa: no
   marca, no decide ni guarda nada; si es un traslado, pulsa «Entre titulares».
 - **La ficha «Entre titulares» de Hogar** suma cada traslado una sola vez.
   El mismo dinero suele dejar un aviso en cada buzón: el que sale (por ejemplo, la
@@ -1446,8 +1448,12 @@ archivos de la carpeta nunca se tocan.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
 - Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
   ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
-- Pista de traslado entre titulares: verificada solo con pruebas sintéticas;
-  falta ver en el panel con datos reales cuántas pistas salen y si alguna es falsa.
+- Pista de traslado entre titulares en un pendiente real: hoy no hay pendientes
+  de esos tipos. Aplicada en solo lectura al historial (2026-12-06), la regla
+  encuentra 20 de las 27 marcas puestas a mano y señala un solo movimiento sin
+  marca, que es un traslado real decidido «No cuenta». En los datos reales, la
+  parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
+  titular solo está probado con pruebas sintéticas.
 
 **Limitaciones conocidas**
 
