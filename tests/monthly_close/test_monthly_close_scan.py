@@ -237,23 +237,28 @@ def test_reprocess_only_adds_to_notices_that_left_no_movement(tmp_path, preferen
 
 
 @pytest.mark.parametrize(("stamp", "zone", "last_closed", "expected"), [
-    # On time: the last local day from 22:00, with leap years and daylight saving time.
-    ("2026-02-28T22:00:00-05:00", "America/Bogota", "2026-01", "2026-02"),
-    ("2028-02-29T23:59:00-05:00", "America/Bogota", "2028-01", "2028-02"),
-    ("2026-04-30T22:00:00+02:00", "Europe/Madrid", "2026-03", "2026-04"),
-    ("2026-03-31T22:00:00+02:00", "Europe/Madrid", "2026-02", "2026-03"),
-    # Before the closing moment the previous month is the one due, and it is closed.
-    ("2026-03-30T22:00:00+02:00", "Europe/Madrid", "2026-02", None),
-    ("2026-02-28T21:59:00-05:00", "America/Bogota", "2026-01", None),
+    # On time: day 2 of the next month from 22:00, across years, leap years and daylight saving time.
+    ("2026-03-02T22:00:00-05:00", "America/Bogota", "2026-01", "2026-02"),
+    ("2028-03-02T23:59:00-05:00", "America/Bogota", "2028-01", "2028-02"),
+    ("2027-01-02T22:00:00-05:00", "America/Bogota", "2026-11", "2026-12"),
+    ("2026-04-02T22:00:00+02:00", "Europe/Madrid", "2026-02", "2026-03"),
+    # Before the closing moment the month before the last one is due, and it is closed:
+    # the last day of a month no longer closes it.
+    ("2026-02-28T22:00:00-05:00", "America/Bogota", "2026-01", None),
+    ("2026-03-01T23:00:00-05:00", "America/Bogota", "2026-01", None),
+    ("2026-03-02T21:59:00-05:00", "America/Bogota", "2026-01", None),
+    # A missed close of the month before is still caught up before day 2.
+    ("2026-03-01T08:00:00-05:00", "America/Bogota", "2025-12", "2026-01"),
     # The computer was off at the closing hour: the next run closes the month that ended.
-    ("2026-03-01T08:00:00-05:00", "America/Bogota", "2026-01", "2026-02"),
     ("2026-03-05T19:00:00-05:00", "America/Bogota", "2026-01", "2026-02"),
-    # Never closed before: the most recent month that ended.
+    # Never closed before: the most recent month whose close is due.
     ("2026-03-05T19:00:00-05:00", "America/Bogota", None, "2026-02"),
+    ("2026-03-01T10:00:00-05:00", "America/Bogota", None, "2026-01"),
     # A month already closed is never closed again.
-    ("2026-02-28T23:00:00-05:00", "America/Bogota", "2026-02", None),
-    # UTC already in March, but still February 28 at 22:30 in Bogota.
-    ("2026-03-01T03:30:00+00:00", "America/Bogota", "2026-01", "2026-02"),
+    ("2026-03-02T23:00:00-05:00", "America/Bogota", "2026-02", None),
+    # UTC already on March 3, but still March 2 at 22:30 (or 21:30) in Bogota.
+    ("2026-03-03T03:30:00+00:00", "America/Bogota", "2026-01", "2026-02"),
+    ("2026-03-03T02:30:00+00:00", "America/Bogota", "2026-01", None),
 ])
 def test_due_month_follows_the_local_close_and_catches_up_after_a_missed_run(stamp, zone, last_closed, expected):
     assert due_close_month(datetime.fromisoformat(stamp), zone, last_closed) == expected
@@ -292,7 +297,7 @@ def test_scheduled_close_persists_self_contained_summary(tmp_path, preferences, 
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2028, 2, 29, 22, tzinfo=tz)
+            return datetime(2028, 3, 2, 22, tzinfo=tz)
 
     monkeypatch.setattr(app, "datetime", Clock)
     monkeypatch.setattr(app, "runtime", lambda path: {})
@@ -301,7 +306,7 @@ def test_scheduled_close_persists_self_contained_summary(tmp_path, preferences, 
     app.run(Namespace(data_dir=tmp_path, command="scheduled"))
     # The close reads only what changed since the previous run and may ask for a Gmail sign-in.
     assert scanned[0][-3:] == (
-        date(2028, 2, 1), date(2028, 3, 1), {"incremental": True, "relogin_minutes": app.RELOGIN_MINUTES},
+        date(2028, 2, 1), date(2028, 3, 3), {"incremental": True, "relogin_minutes": app.RELOGIN_MINUTES},
     )
     assert "Cierre 2028-02" in (tmp_path / "last-close.txt").read_text(encoding="utf-8")
     assert store.last_close() == "2028-02"

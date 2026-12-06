@@ -879,10 +879,12 @@ lista. Decisiones e importes no cambian; las sugerencias conservan su origen.
 ## Cierre y tarea programada
 
 La [tarea programada](configuracion.md#9-tarea-programada-del-cierre-opcional)
-corre el **último día de cada mes a las 22:00**. Si el equipo estaba apagado o sin
-tu sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
+corre el **día 2 de cada mes a las 22:00** y cierra el mes anterior, así ya llegaron
+los avisos de las compras de su último día. Si el equipo estaba apagado o sin tu
+sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
 
-- **Qué mes cierra.** El último mes cuyo cierre ya venció y que no se ha cerrado.
+- **Qué mes cierra.** El último mes cuyo cierre ya venció (el día 2 del mes
+  siguiente desde las 22:00, en la zona del paso 0) y que no se ha cerrado.
   Cada cierre queda registrado y auditado (`scheduled-close`), así que nunca cierra
   dos veces el mismo mes. Si se perdieron varios meses, cierra solo el más
   reciente; la lectura incremental igual importa todo lo pendiente.
@@ -899,8 +901,9 @@ tu sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
 - **Requisitos.** Tu sesión de Windows abierta y Ollama instalado. Tiene un límite
   de 2 horas y no se detiene por estar con batería.
 
-Un cierre a las 22:00 no incluye compras posteriores: vuelve a importar ese mes al
-día siguiente antes de conciliarlo. Para ver el resumen de un mes en la terminal
+Si cambias el día o la hora del cierre al actualizar el código, vuelve a correr
+`.\scripts\register-monthly-close.ps1` para reemplazar la tarea registrada. Para ver
+el resumen de un mes en la terminal
 (gasto confirmado, familiar, ingresos, balance y dudas, nunca totales sin
 aprobar):
 
@@ -1436,6 +1439,8 @@ archivos de la carpeta nunca se tocan.
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
+- Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
+  ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
 
 **Limitaciones conocidas**
 
