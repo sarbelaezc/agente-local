@@ -762,6 +762,55 @@ def test_opening_a_payment_method_shows_its_categories(dashboard):
     expect(chart.locator(".legend-row").filter(has_text="Sin identificar")).to_have_count(1)
 
 
+def test_switching_owner_resets_the_open_payment_method(dashboard):
+    page, store, month, _ = dashboard
+    import_card_purchases(page, store, month)
+    chart = page.locator("#category-chart")
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    chart.locator(".legend-row").filter(has_text="Visa *0002").click()
+    expect(chart.get_by_role("button", name="Todos los medios")).to_be_visible()
+    page.locator("#owner-switch button[data-owner='titular1']").click()
+    expect(chart.get_by_role("button", name="Todos los medios")).to_have_count(0)
+    expect(chart.locator(".legend-row").filter(has_text="Visa *0002")).to_have_count(1)
+
+
+def test_the_year_follows_the_payment_method_switch(dashboard):
+    page, store, month, _ = dashboard
+    year, number = month.split("-")
+    other = f"{year}-{'02' if number == '01' else '01'}"
+    store.import_message("visa-year", [
+        movement("visa-a", "FARMACIA", message_id="visa-year", day=month + "-09", amount_minor=12000,
+                 category="Salud y farmacia", decision="personal", card_product="TARJETA_VISA", card_suffix="0002"),
+        movement("visa-b", "TAXI", message_id="visa-year", day=other + "-09", amount_minor=3000,
+                 category="Transporte", decision="personal", card_product="TARJETA_VISA", card_suffix="0002"),
+        movement("unknown", "TIENDA", message_id="visa-year", day=month + "-09", amount_minor=500,
+                 account="Desconocida", decision="personal"),
+    ])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#tab-year").click()
+    ranking = page.locator("#year-categories")
+    legend = page.locator("#year-category-legend .legend-label")
+    page.locator("#year-breakdown-switch").get_by_role("button", name="Medio de pago", exact=True).click()
+    expect(ranking).to_contain_text("Visa *0002")
+    expect(page.get_by_role("heading", name="Totales mensuales por medio de pago")).to_be_visible()
+    media = legend.all_text_contents()
+    assert any("Visa *0002" in label for label in media), media
+    assert "Tarjeta A" in media
+    assert media[-1] == "Sin identificar"
+    assert "Transporte" not in media
+
+    ranking.locator(".bar-row").filter(has_text="Visa *0002").click()
+    expect(ranking.get_by_role("button", name="Todos los medios")).to_be_visible()
+    expect(legend).to_have_count(2)
+    assert sorted(legend.all_text_contents()) == ["Salud y farmacia", "Transporte"]
+
+    page.get_by_role("tab", name="Mes", exact=True).click()
+    expect(page.locator("#month-breakdown-switch").get_by_role("button", name="Medio de pago", exact=True)
+           ).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("heading", name="Gasto por medio de pago")).to_be_visible()
+
+
 def test_a_movement_line_names_its_card(dashboard):
     page, store, month, _ = dashboard
     import_card_purchases(page, store, month)
