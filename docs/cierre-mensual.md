@@ -854,6 +854,18 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 - Los créditos registrados se le indican a Ollama, para que un aviso de pago a
   ellos se clasifique como préstamo.
 
+**Crédito nuevo.** No hace falta configurarlo para que cuente: cada conciliación
+importa pendiente la cuota que muestra su extracto y su saldo aparece en
+«Créditos». Si después configuras su registro, el registro manda, como arriba.
+
+**Crédito saldado.** Puedes dejarlo en `credit_ledgers.json` o quitarlo, junto con
+su Excel. Las cuotas que su registro ya importó se conservan con sus decisiones, y
+los extractos de los periodos que el registro cubrió (hasta su último pago
+importado) nunca vuelven a importar esas cuotas. Si llega un extracto de un periodo
+posterior, su cuota entra desde el extracto. Quita el registro solo cuando el
+crédito esté saldado: mientras siga activo, el extracto muestra solo el último pago
+de cada periodo.
+
 ## Unir categorías
 
 ```powershell
@@ -986,7 +998,13 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   titular («Mastercard *1234 · <titular>»), así que dos tarjetas de la misma
   franquicia nunca se juntan. Un movimiento con tarjeta cuyo número aún no se conoce
   va con el titular en «Tarjeta de crédito Master sin número» hasta que el siguiente
-  extracto le dé su número. Tocar un
+  extracto le dé su número. Un crédito nunca es un medio de pago: cada cuota va
+  donde salió el dinero. Las del registro en Excel van en «Nómina» si se
+  descontaron de la nómina o de la prima, y en «Cuenta de ahorros» si salieron de tu
+  cuenta. Las que solo dio el extracto del crédito van en «Sin identificar», porque
+  el extracto no dice de dónde se pagaron. El débito que muestra un aviso o el
+  extracto de ahorros va en su cuenta. Así, un crédito nuevo o saldado no cambia la
+  lista de medios. Tocar un
   medio, en la dona o en la lista, muestra sus categorías en la misma tarjeta;
   «Todos los medios» vuelve. Tocar una categoría lleva al detalle como siempre.
   Una tarjeta con número nuevo que respondiste como reemplazo cuenta como una sola,

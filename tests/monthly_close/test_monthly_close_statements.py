@@ -1387,6 +1387,46 @@ def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_re
     assert "Atencion: meses que dejaron de estar conciliados: 2026-02." in output
 
 
+def test_a_credit_is_never_the_payment_medium_of_its_instalments(store):
+    store.import_message("ledger:CREDITO:4444:payroll", [statement_line(
+        "payroll", "Cuota quincenal", id="ledger:a", message_id="ledger:CREDITO:4444:payroll",
+        account="Crédito Carro", kind="loan")])
+    store.import_message("ledger:CREDITO:4444:bonus", [statement_line(
+        "bonus", "Abono a capital", id="ledger:b", message_id="ledger:CREDITO:4444:bonus",
+        account="Crédito Carro", kind="loan")])
+    store.import_message("ledger:HIPOTECARIO:3344:own", [statement_line(
+        "own", "Cuota", id="ledger:c", message_id="ledger:HIPOTECARIO:3344:own",
+        account="Crédito Casa", kind="loan")])
+    # A new credit without a register: its statement does not say where the money came from.
+    new = st.parse("CREDITO", "202602", CREDIT)
+    report = st.reconcile([new], [], date(2026, 1, 1))
+    store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
+    store.import_message("debit", [statement_line(
+        "debit", "Pago de credito", id="debit", message_id="debit", account="Cuenta de ahorros", kind="loan")])
+    store.import_message("buy", [statement_line("buy", "Tienda", id="buy", message_id="buy")])
+    paid = {row["id"]: row["paid_with"] for row in store.state()["transactions"]}
+    assert (paid["ledger:a"], paid["ledger:b"], paid["ledger:c"]) == ("Nómina", "Nómina", "Cuenta de ahorros")
+    statement_loan = next(row for row in store.state()["transactions"] if row["id"].startswith("stmt:"))
+    assert statement_loan["kind"] == "loan" and statement_loan["paid_with"] == ""
+    assert paid["debit"] is None and paid["buy"] is None  # their account already says it
+    assert "message_id" not in store.state()["transactions"][0]
+
+
+def test_a_removed_register_still_covers_the_statements_up_to_its_last_payment(store):
+    store.import_message("ledger:CREDITO:4444:payroll", [statement_line(
+        "payroll", "Cuota quincenal", id="ledger:a", message_id="ledger:CREDITO:4444:payroll",
+        account="Crédito Carro", kind="loan", day="2026-02-03")])
+    covered = st.parse("CREDITO", "202602", CREDIT)
+    later = st.parse("CREDITO", "202603", CREDIT.replace("2/05/2026", "3/05/2026"))
+    other = st.parse("CREDITO", "202602", CREDIT.replace("5550004444", "5550005555"))
+    ends = store.register_ends()
+    assert ends == {("titular1", "CREDITO", "4444"): "2026-02-03"}
+    app.drop_register_movements([covered, later, other], [], ends)
+    assert covered.movements == []  # the register gave this period
+    assert [m.hint for m in later.movements] == ["loan"]  # after the register: the statement is the source
+    assert [m.hint for m in other.movements] == ["loan"]  # a credit without a register
+
+
 def test_the_payroll_income_follows_a_later_known_ordinary_instalment(store):
     june = st.parse("CREDITO", "202602", CREDIT.replace("TOTAL 450,000.00 451,000.00", "TOTAL 400,000.00 400,000.00"))
     report = st.reconcile([june], [], date(2026, 1, 1))

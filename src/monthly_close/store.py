@@ -95,6 +95,11 @@ COVERAGE_PRODUCTS = {"CTA_AHORROS", "FIDUCUENTA", *CARD_PRODUCTS}
 # Short names of the cards in the panel; a number without a known brand is just a card.
 # Movements imported once from a file name their card only in the account ("TC *5419").
 ACCOUNT_CARD = re.compile(r"TC \*(\d{4})")
+# How a loan instalment was paid, from where it came: a payment register says it per
+# payment; a credit's own statement does not. A credit is never a payment medium.
+REGISTER_SOURCE = re.compile(r"ledger:[A-Z_]+:\d{4}:(payroll|bonus|own)")
+CREDIT_STATEMENT = re.compile(r"statement:(CREDITO|HIPOTECARIO):")
+PAID_WITH = {"payroll": "Nómina", "bonus": "Nómina", "own": "Cuenta de ahorros"}
 CARD_NAMES = {"TARJETA_VISA": "Visa", "TARJETA_MASTERCARD": "Mastercard", "TARJETA_AMEX": "Amex"}
 
 # Household columns added to databases created before owners existed. The defaults keep
@@ -210,6 +215,20 @@ def merchant_rule_for(row: sqlite3.Row | dict, rules: list[dict]) -> dict | None
 
 # The payment of a card as its notice names it (see extraction.CARD_PAYMENT).
 OTHER_CARD = re.compile(r"tarjeta\s+de\s+cr[eé]dito\s+\*(\d{4})", re.IGNORECASE)
+
+
+def paid_with(kind: str, message_id: str) -> str | None:
+    """The payment medium of a loan instalment, never the credit itself.
+
+    "Nómina" or "Cuenta de ahorros" from a payment register, "" (unknown) from the
+    credit's own statement, and None when the movement's account already says it.
+    """
+    if kind != "loan":
+        return None
+    source = REGISTER_SOURCE.fullmatch(message_id)
+    if source:
+        return PAID_WITH[source.group(1)]
+    return "" if CREDIT_STATEMENT.match(message_id) else None
 
 
 def counterpart_owner(row: sqlite3.Row | dict, accounts: dict[str, str]) -> str | None:
@@ -446,6 +465,23 @@ class Store:
                 WHERE month=?""", (day[:7],),
             )
             self._audit(db, "extraction-pending", message_id, field)
+
+    def register_ends(self) -> dict[tuple[str, str, str], str]:
+        """Last payment day each credit's register imported, by (owner, product, suffix).
+
+        It stays after the register is removed from the configuration, so the credit's
+        statements never bring back the instalments the register already gave.
+        """
+        ends: dict[tuple[str, str, str], str] = {}
+        with self.connect() as db:
+            for row in db.execute(
+                "SELECT owner,message_id,MAX(day) AS last FROM transactions "
+                "WHERE message_id LIKE 'ledger:%' GROUP BY owner,message_id",
+            ):
+                _, product, suffix, _ = row["message_id"].split(":")
+                key = (row["owner"], product, suffix)
+                ends[key] = max(ends.get(key, ""), row["last"])
+        return ends
 
     def movement_ids(self) -> set[str]:
         """Ids of every stored movement, to count what a run added."""
@@ -1999,8 +2035,11 @@ class Store:
             raw = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
             config = json.loads(raw["value"]) if raw else None
             transactions = [
-                {**dict(row), "group": group_of(row)} for row in db.execute(
-                    f"SELECT {STATE_COLUMNS} FROM transactions ORDER BY day,id"
+                {
+                    **{key: row[key] for key in row.keys() if key != "message_id"},
+                    "group": group_of(row), "paid_with": paid_with(row["kind"], row["message_id"]),
+                } for row in db.execute(
+                    f"SELECT {STATE_COLUMNS},message_id FROM transactions ORDER BY day,id"
                 )
             ]
             cards = self._card_keys(db, transactions)

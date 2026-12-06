@@ -713,10 +713,7 @@ def reconcile_statements(
                             f"{statement.owner}; no se sabe de quien es. Detenido sin importar."
                         )
                     found.setdefault(statement.identity, statement)
-    with_register = {(config.owner, config.product, config.suffix) for config in credit_ledger.load_configs(data_dir)}
-    for statement in found.values():
-        if (statement.owner, statement.product, statement.suffix) in with_register:
-            statement.movements = []  # its payment register is the source; balances still count
+    drop_register_movements(found.values(), credit_ledger.load_configs(data_dir), store.register_ends())
     report = statements_module.reconcile(list(found.values()), store.state()["transactions"], start)
     events = [
         statements_module.missing_event(
@@ -748,6 +745,22 @@ def reconcile_statements(
         "reclassified": reclassified,
         "categories_proposed": proposed,
     }
+
+
+def drop_register_movements(
+    found, configs: list[credit_ledger.LedgerConfig], ends: dict[tuple[str, str, str], str],
+) -> None:
+    """Leave out the instalments a credit's payment register gives; balances still count.
+
+    A configured register is the source of every period. A register removed from the
+    configuration (a paid-off credit) still covers the periods up to its last imported
+    payment, so those statements never import its instalments twice.
+    """
+    configured = {(config.owner, config.product, config.suffix) for config in configs}
+    for statement in found:
+        key = (statement.owner, statement.product, statement.suffix)
+        if key in configured or ends.get(key, "") >= statement.period_start.isoformat():
+            statement.movements = []
 
 
 def _read_statement(
