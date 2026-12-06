@@ -55,6 +55,38 @@ def test_a_statement_adds_the_brand_to_the_same_number(make_store):
     assert audited(store, "card-from-statement") == ["TARJETA_VISA:*0002"]
 
 
+def test_a_statement_never_labels_a_savings_account_movement(make_store):
+    store = make_store()
+    purchase(store, "a", account="Cuenta de ahorros")
+    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
+    assert card_of(store, "a") == (None, None)
+    assert audited(store, "card-from-statement") == []
+
+
+def test_a_statement_never_labels_an_excluded_account_movement(make_store):
+    store = make_store(excluded_accounts=["Cuenta B"])
+    purchase(store, "a", account="Cuenta B", decision="exclude")
+    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
+    assert card_of(store, "a") == (None, None)
+    assert audited(store, "card-from-statement") == []
+
+
+def test_a_statement_never_labels_an_income(make_store):
+    store = make_store()
+    purchase(store, "a", kind="income", decision="income", category="Otros ingresos")
+    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
+    assert card_of(store, "a") == (None, None)
+    assert audited(store, "card-from-statement") == []
+
+
+def test_a_statement_labels_a_purchase_of_an_unknown_account(make_store):
+    store = make_store()
+    purchase(store, "a", account="Desconocida")
+    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
+    assert card_of(store, "a") == ("TARJETA_VISA", "0002")
+    assert audited(store, "card-from-statement") == ["TARJETA_VISA:*0002"]
+
+
 def test_statement_events_keep_their_card(make_store):
     store = make_store()
     store.record_statements([], [statement_line("x", "TIENDA", card_product="TARJETA_VISA", card_suffix="0002")])

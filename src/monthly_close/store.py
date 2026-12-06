@@ -14,7 +14,7 @@ from typing import Callable, Iterator
 from shared.local_panel import remote_device
 from monthly_close import invesbot
 from monthly_close.destinations import QR_NOT_OWN_REASON
-from monthly_close.statements import CARD_PRODUCTS, TWIN_DAYS, names_merchant
+from monthly_close.statements import CARD_PRODUCTS, PRODUCTS, TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, NON_EXPENSES,
     OWNERS, PRIMARY_OWNER, Preferences, clean_text, owner_id,
@@ -1390,12 +1390,19 @@ class Store:
 
     @staticmethod
     def _set_statement_cards(db: sqlite3.Connection, cards: list[tuple[str, str, str]]) -> None:
-        """Fill the card a statement shows; it never replaces a number the notice gave."""
+        """Fill the card a statement shows; it never replaces a number the notice gave.
+
+        A statement line is matched by owner, amount and date only, so it may pair with an
+        income or a movement of a non-card product or an excluded account: those keep no card.
+        """
+        settings = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
+        excluded = Preferences.parse(json.loads(settings["value"])).excluded_accounts if settings else []
+        not_cards = {label for key, label in PRODUCTS.items() if key not in CARD_PRODUCTS} | set(excluded)
         for row_id, product, suffix in cards:
             row = db.execute(
-                "SELECT card_product, card_suffix FROM transactions WHERE id=?", (row_id,),
+                "SELECT card_product, card_suffix, kind, account FROM transactions WHERE id=?", (row_id,),
             ).fetchone()
-            if row is None:
+            if row is None or row["kind"] == "income" or row["account"] in not_cards:
                 continue
             if row["card_suffix"] is None:
                 db.execute(
