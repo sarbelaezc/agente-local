@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from shared.local_panel import remote_device
 from monthly_close import invesbot
 from monthly_close.destinations import QR_NOT_OWN_REASON
-from monthly_close.statements import TWIN_DAYS, names_merchant
+from monthly_close.statements import CARD_PRODUCTS, PRODUCTS, TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, NON_EXPENSES,
     OWNERS, PRIMARY_OWNER, Preferences, clean_text, owner_id,
@@ -91,8 +91,9 @@ OWNER_TABLES = (
 MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 # Statements that list every movement of a product. Credits only bring balances (their
 # payments leave the savings account) and Protección only figures, so they do not count.
-CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 COVERAGE_PRODUCTS = {"CTA_AHORROS", "FIDUCUENTA", *CARD_PRODUCTS}
+# Short names of the cards in the panel; a number without a known brand is just a card.
+CARD_NAMES = {"TARJETA_VISA": "Visa", "TARJETA_MASTERCARD": "Mastercard", "TARJETA_AMEX": "Amex"}
 
 # Household columns added to databases created before owners existed. The defaults keep
 # every existing movement as the first member's, with its amount and decision untouched.
@@ -104,11 +105,13 @@ HOUSEHOLD_COLUMNS = {
     "account_label": "TEXT",
     "category_uncertain": "INTEGER NOT NULL DEFAULT 0",
     "between_owners": "INTEGER NOT NULL DEFAULT 0",
+    "card_product": "TEXT",
+    "card_suffix": "TEXT",
 }
 STATE_COLUMNS = (
     "id,day,merchant,account,amount_minor,currency,category,kind,decision,reason,"
     "exchange_rate,cop_amount_minor,owner,group_key,time,note,account_label,"
-    "category_uncertain,between_owners"
+    "category_uncertain,between_owners,card_product,card_suffix"
 )
 INVESTMENT_FIGURES = ("opening_minor", "contributions_minor", "withdrawals_minor", "returns_minor")
 # Invesbot only: contributions the report implies against those recorded as movements.
@@ -563,8 +566,9 @@ class Store:
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
         """The notice becomes the source of a file-imported movement; its decisions stay."""
         db.execute(
-            "UPDATE transactions SET message_id=?, merchant=?, account=?, time=? WHERE id=?",
-            (message_id, event["merchant"], event["account"], event.get("time"), twin),
+            "UPDATE transactions SET message_id=?, merchant=?, account=?, time=?,"
+            " card_suffix=COALESCE(card_suffix, ?) WHERE id=?",
+            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"), twin),
         )
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
 
@@ -628,10 +632,14 @@ class Store:
                 db.execute(
                     """INSERT INTO transactions (
                     id,message_id,day,merchant,account,amount_minor,currency,
-                    category,kind,decision,reason,group_key,time,note,owner) VALUES (
+                    category,kind,decision,reason,group_key,time,note,owner,card_product,card_suffix) VALUES (
                     :id,:message_id,:day,:merchant,:account,:amount_minor,:currency,
-                    :category,:kind,:decision,:reason,:group_key,:time,:note,:owner)""",
-                    {"group_key": None, "time": None, "note": None, **event, "owner": owner},
+                    :category,:kind,:decision,:reason,:group_key,:time,:note,:owner,
+                    :card_product,:card_suffix)""",
+                    {
+                        "group_key": None, "time": None, "note": None, "card_product": None, "card_suffix": None,
+                        **event, "owner": owner,
+                    },
                 )
                 db.execute(
                     """UPDATE coverage SET status='partial',
@@ -1343,6 +1351,7 @@ class Store:
 
     def record_statements(
         self, checks: list[dict], events: list[dict], twins: list[tuple[str, str]] | None = None,
+        cards: list[tuple[str, str, str]] | None = None,
     ) -> int:
         """Store each statement's reconciliation and import the movements it alone shows.
 
@@ -1351,6 +1360,7 @@ class Store:
         reconciliation imports nothing twice, because every imported id is derived from the
         statement line and existing ids are skipped. twins pairs a statement line's id with
         another movement that duplicates it: the statement prevails (see _settle_twin).
+        cards holds (movement id, product, suffix) read from statements; see _set_statement_cards.
         """
         inserted: list[str] = []
         with self.connect() as db:
@@ -1361,20 +1371,48 @@ class Store:
                 if db.execute(
                     """INSERT OR IGNORE INTO transactions (
                     id,message_id,day,merchant,account,amount_minor,currency,category,kind,
-                    decision,reason,owner) VALUES (:id,:message_id,:day,:merchant,:account,
-                    :amount_minor,:currency,:category,:kind,NULL,:reason,:owner)""",
-                    {"owner": PRIMARY_OWNER, **event},
+                    decision,reason,owner,card_product,card_suffix) VALUES (:id,:message_id,:day,:merchant,
+                    :account,:amount_minor,:currency,:category,:kind,NULL,:reason,:owner,
+                    :card_product,:card_suffix)""",
+                    {"owner": PRIMARY_OWNER, "card_product": None, "card_suffix": None, **event},
                 ).rowcount:
                     inserted.append(event["id"])
                     self._audit(db, "statement-import", event["id"], event["message_id"])
             self._flag_between_owners(db, inserted)
             for line_id, twin_id in twins or []:
                 self._settle_twin(db, line_id, twin_id)
+            self._set_statement_cards(db, cards or [])
             # Fixed wordings the owners confirmed first; then the person's own rules, with the
             # same safeguards as for notices. Ollama never decides.
             self._decide_fixed_statement_lines(db)
         self.apply_rules()
         return len(inserted)
+
+    @staticmethod
+    def _set_statement_cards(db: sqlite3.Connection, cards: list[tuple[str, str, str]]) -> None:
+        """Fill the card a statement shows; it never replaces a number the notice gave.
+
+        A statement line is matched by owner, amount and date only, so it may pair with an
+        income or a movement of a non-card product or an excluded account: those keep no card.
+        """
+        settings = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
+        excluded = Preferences.parse(json.loads(settings["value"])).excluded_accounts if settings else []
+        not_cards = {label for key, label in PRODUCTS.items() if key not in CARD_PRODUCTS} | set(excluded)
+        for row_id, product, suffix in cards:
+            row = db.execute(
+                "SELECT card_product, card_suffix, kind, account FROM transactions WHERE id=?", (row_id,),
+            ).fetchone()
+            if row is None or row["kind"] == "income" or row["account"] in not_cards:
+                continue
+            if row["card_suffix"] is None:
+                db.execute(
+                    "UPDATE transactions SET card_product=?, card_suffix=? WHERE id=?", (product, suffix, row_id),
+                )
+            elif row["card_suffix"] == suffix and row["card_product"] is None:
+                db.execute("UPDATE transactions SET card_product=? WHERE id=?", (product, row_id))
+            else:
+                continue
+            Store._audit(db, "card-from-statement", row_id, f"{product}:*{suffix}")
 
     def _record_checks(self, db: sqlite3.Connection, checks: list[dict]) -> None:
         """Upsert each statement's reconciliation figures, audited; an owner never changes."""
@@ -1791,17 +1829,12 @@ class Store:
             )
 
     @staticmethod
-    def _join_card_series(
-        db: sqlite3.Connection, periods: dict[tuple[str, str, str], list[tuple[date, date, int]]],
-    ) -> tuple[dict, dict[tuple[str, str, str], str], set[tuple[str, str, str]]]:
-        """One series per card across its number changes, its display name, and unanswered numbers."""
-        links, unanswered = {}, set()
-        for row in db.execute("SELECT * FROM card_series"):
-            key = (row["owner"], row["product"], row["suffix"])
-            if row["decided_at"] is None:
-                unanswered.add(key)
-            elif row["replaces"]:
-                links[key] = (row["owner"], *row["replaces"].split(":", 1))
+    def _series_root(db: sqlite3.Connection) -> Callable[[tuple[str, str, str]], tuple[str, str, str]]:
+        """The first number of the card a (owner, product, suffix) continues, by the person's answers."""
+        links = {
+            (row["owner"], row["product"], row["suffix"]): (row["owner"], *row["replaces"].split(":", 1))
+            for row in db.execute("SELECT * FROM card_series WHERE decided_at IS NOT NULL AND replaces<>''")
+        }
 
         def root(key: tuple[str, str, str]) -> tuple[str, str, str]:
             seen = {key}
@@ -1810,6 +1843,18 @@ class Store:
                 seen.add(key)
             return key
 
+        return root
+
+    @staticmethod
+    def _join_card_series(
+        db: sqlite3.Connection, periods: dict[tuple[str, str, str], list[tuple[date, date, int]]],
+    ) -> tuple[dict, dict[tuple[str, str, str], str], set[tuple[str, str, str]]]:
+        """One series per card across its number changes, its display name, and unanswered numbers."""
+        unanswered = {
+            (row["owner"], row["product"], row["suffix"])
+            for row in db.execute("SELECT owner,product,suffix FROM card_series WHERE decided_at IS NULL")
+        }
+        root = Store._series_root(db)
         joined: dict[tuple[str, str, str], list[tuple[date, date, int]]] = {}
         members: dict[tuple[str, str, str], list[tuple[str, str, str]]] = {}
         for key in sorted(periods, key=lambda k: min(start for start, _, _ in periods[k])):
@@ -1894,19 +1939,60 @@ class Store:
                 )
             self._audit(db, "coverage", month, status)
 
+    @staticmethod
+    def _card_keys(db: sqlite3.Connection, rows: list[dict]) -> list[dict]:
+        """Set each movement's "card" to the key of its card series; return the cards used.
+
+        A number without a brand takes the only card brand its owner's statements show
+        with that number; otherwise it stays a card of its own without a brand.
+        """
+        root = Store._series_root(db)
+        firsts = Store._card_firsts(db)
+        brands: dict[tuple[str, str], set[str]] = {}
+        for owner, product, suffix in firsts:
+            brands.setdefault((owner, suffix), set()).add(product)
+        used: dict[tuple[str, str, str], None] = {}
+        for row in rows:
+            row["card"] = None
+            if row["card_suffix"] is None:
+                continue
+            product = row["card_product"]
+            if product is None:
+                found = brands.get((row["owner"], row["card_suffix"]), set())
+                product = next(iter(found)) if len(found) == 1 else ""
+            key = root((row["owner"], product, row["card_suffix"])) if product else (row["owner"], "", row["card_suffix"])
+            used[key] = None
+            row["card"] = "|".join(key)
+        cards = []
+        for key in sorted(used):
+            owner, product, _ = key
+            numbers = sorted(
+                (first, member[2]) for member, first in firsts.items() if member[0] == owner and root(member) == key
+            )
+            suffixes = [suffix for _, suffix in numbers] or [key[2]]
+            name = CARD_NAMES.get(product, "Tarjeta")
+            cards.append({
+                "key": "|".join(key), "owner": owner,
+                "label": f"{name} " + " / ".join(f"*{suffix}" for suffix in suffixes),
+            })
+        return cards
+
     def state(self) -> dict:
         with self.connect() as db:
             raw = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
             config = json.loads(raw["value"]) if raw else None
+            transactions = [
+                {**dict(row), "group": group_of(row)} for row in db.execute(
+                    f"SELECT {STATE_COLUMNS} FROM transactions ORDER BY day,id"
+                )
+            ]
+            cards = self._card_keys(db, transactions)
             return {
                 "configured": config is not None, "config": config,
                 "categories": config["categories"] if config else [],
                 "income_categories": INCOME_CATEGORIES,
-                "transactions": [
-                    {**dict(row), "group": group_of(row)} for row in db.execute(
-                        f"SELECT {STATE_COLUMNS} FROM transactions ORDER BY day,id"
-                    )
-                ],
+                "transactions": transactions,
+                "cards": cards,
                 "owners": [{"id": key, "label": label} for key, label in OWNERS.items()],
                 "owner_accounts": [
                     dict(row) for row in db.execute("SELECT * FROM owner_accounts ORDER BY owner,suffix")

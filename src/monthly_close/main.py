@@ -692,7 +692,11 @@ def reconcile_statements(
         proposals, model_failed = propose_statement_categories(store, model, events)
         if model_failed:
             print("Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores.", flush=True)
-    imported = store.record_statements(report.checks(), events, twins)
+    cards = [
+        (row_id, candidate.statement.product, candidate.statement.suffix)
+        for candidate, row_id in report.matched if candidate.statement.product in statements_module.CARD_PRODUCTS
+    ]
+    imported = store.record_statements(report.checks(), events, twins, cards)
     if proposals:
         # Kept so the panel can say where each proposed category came from.
         store.save_category_suggestions(proposals, replace=False)

@@ -161,6 +161,10 @@
     .owner-switch { display: inline-flex; gap: 6px; }
     .owner-switch button { min-height: 38px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--surf); color: var(--ink2); font-size: 14px; }
     .owner-switch button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+    /* «Categoría | Medio de pago» in a chart card's header, the same pills as the owner switch. */
+    .breakdown-switch button { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+    .medium-back { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .medium-back strong { overflow-wrap: anywhere; }
     .month-chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; scrollbar-width: none; }
     .chip { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; background: var(--surf); color: var(--ink2); font-size: 14px; }
     .chip:hover { border-color: var(--ink2); }
@@ -173,7 +177,7 @@
     .link-button:hover { text-decoration-color: currentColor; }
     /* The income card's link to the list of incomes, further down in «Ingresos por tipo». */
     .metric .card-jump { margin-top: 8px; color: var(--ink2); font-size: 13px; font-weight: 500; }
-    .legend-row.link-button { width: 100%; text-decoration: none; }
+    .legend-row.link-button, .bar-row.link-button { width: 100%; text-decoration: none; }
     .legend-row.link-button:hover .legend-label > span:last-child { text-decoration: underline; }
     svg .jump { cursor: pointer; }
     .coverage-line { margin: 0 0 10px; font-size: 12.5px; }
@@ -254,7 +258,7 @@
     .day-cell.today { outline: 2px solid var(--ink); outline-offset: -1px; }
     .day-number { display: block; color: var(--ink); font-size: 12px; font-weight: 600; text-align: left; }
     .day-amount { display: block; color: var(--ink); font-size: 10.5px; font-weight: 700; overflow-wrap: anywhere; }
-    .legend, .rank-list, .account-list { display: flex; flex-direction: column; gap: 6px; }
+    .legend, .rank-list { display: flex; flex-direction: column; gap: 6px; }
     /* Legend under a chart, flowing in rows like in the reference dashboard's yearly view. */
     .legend-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; color: var(--ink2); font-size: 12.5px; }
     .legend-inline .legend-label { color: var(--ink2); gap: 6px; }
@@ -522,7 +526,7 @@
               <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3>Gasto por categoría</h3><p>Parte del gasto personal y familiar del mes</p></div></div>
+              <div class="card-header"><div><h3 id="category-chart-title">Gasto por categoría</h3><p id="category-chart-note">Parte del gasto personal y familiar del mes</p></div><div id="month-breakdown-switch"></div></div>
               <div id="category-chart" class="chart-wrap"></div>
             </article>
             <article class="card">
@@ -545,10 +549,6 @@
             <article class="card" id="statements-card" hidden>
               <div class="card-header"><div><h3>Extractos y saldos</h3><p>Conciliación con los extractos del banco y último saldo conocido de inversiones y créditos</p></div></div>
               <div id="statement-sections"></div>
-            </article>
-            <article class="card">
-              <div class="card-header"><div><h3>Cuentas de pago</h3><p>Según los datos disponibles en la importación</p></div></div>
-              <div id="account-ranking" class="account-list"></div>
             </article>
             <article class="card">
               <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por importe decidido</p></div></div>
@@ -589,7 +589,7 @@
             </div>
           </article>
           <article class="card">
-            <div class="card-header"><div><h3>Categorías del año</h3><p>Gasto personal y familiar decidido; el porcentaje es sobre el total de categorías.</p></div></div>
+            <div class="card-header"><div><h3 id="year-categories-title">Categorías del año</h3><p id="year-categories-note">Gasto personal y familiar decidido; el porcentaje es sobre el total de categorías.</p></div><div id="year-breakdown-switch"></div></div>
             <div id="year-categories" class="rank-list"></div>
           </article>
           <article class="card">
@@ -597,7 +597,7 @@
             <div id="year-merchant-ranking" class="rank-list"></div>
           </article>
           <article class="card">
-            <div class="card-header"><div><h3>Totales mensuales por categoría</h3><p>Cada columna apila las categorías decididas, de mayor a menor gasto del año.</p></div></div>
+            <div class="card-header"><div><h3 id="year-chart-title">Totales mensuales por categoría</h3><p id="year-chart-note">Cada columna apila las categorías decididas, de mayor a menor gasto del año.</p></div></div>
             <div id="year-chart" class="chart-wrap"></div>
             <div id="year-category-legend" class="legend-inline"></div>
           </article>
@@ -699,6 +699,11 @@
         months: [],
         selectedDay: null, // { key: "month|owner", day }
         categoryColors: new Map(),
+        // How the spending charts split the money: by category or by card or account ("medium").
+        breakdown: initialParams.get("by") === "medio" ? "medium" : "category",
+        // The medium whose categories are open; it never goes in the URL.
+        medium: null,
+        mediumColors: new Map(),
         pendingLimit: 50,
         historyLimit: 50,
         failureLimit: 50
@@ -710,6 +715,7 @@
       const ownerColors = [palette[0], palette[3], palette[2], palette[4]];
       // The seven spending categories keep the colors they have in the reference dashboard.
       const sharedCategories = ["Domicilios y restaurantes", "Compras", "Salud y farmacia", "Transporte", "Suscripciones", "Mercado y tiendas", "Otros gastos"];
+      const earthColors = ["#9a8c7a", "#6f8796", "#a5765a", "#6e8f78", "#8d7a99", "#a08f4f", "#7d7d7d"];
       function cssColor(name) {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#8a8984";
       }
@@ -721,12 +727,45 @@
         const others = Array.from(categories).filter(category => !sharedCategories.includes(category)).sort((a, b) => a.localeCompare(b, "es"));
         const colors = new Map(sharedCategories.map((category, index) => [category, cssColor(`--s${index + 1}`)]));
         // Categories outside the shared seven get muted earth tones, so they never look like one of them.
-        const earth = ["#9a8c7a", "#6f8796", "#a5765a", "#6e8f78", "#8d7a99", "#a08f4f", "#7d7d7d"];
-        others.forEach((category, index) => colors.set(category, earth[index % earth.length]));
+        others.forEach((category, index) => colors.set(category, earthColors[index % earthColors.length]));
         return colors;
       }
       function categoryColor(category) {
         return state.categoryColors.get(category);
+      }
+      function cardLabel(key) {
+        const card = safeArray(state.data && state.data.cards).find(item => item && item.key === key);
+        return card && typeof card.label === "string" ? card.label : null;
+      }
+      // The card of a movement, else its account, else nothing known.
+      function mediumOf(tx) {
+        const card = typeof tx.card === "string" ? cardLabel(tx.card) : null;
+        if (card) {
+          const owner = tx.card.split("|")[0];
+          return { key: tx.card, label: state.owner === "hogar" ? `${card} · ${ownerLabel(owner)}` : card };
+        }
+        const account = typeof tx.account === "string" ? tx.account.trim() : "";
+        if (!account || account.toLocaleLowerCase("es") === "desconocida") return { key: "none", label: "Sin identificar" };
+        // Each member's account is their own (two members may both pay with a Mastercard);
+        // a card whose number is not known yet says so instead of looking like a whole brand.
+        const name = /^tarjeta de cr[eé]dito\b/i.test(account) ? `${itemText(account)} sin número` : itemText(account);
+        return {
+          key: `account:${tx.owner}:${account}`,
+          label: state.owner === "hogar" ? `${name} · ${ownerLabel(tx.owner)}` : name,
+        };
+      }
+      // Every medium keeps its colour in every view: the category palette, in the order of the keys.
+      function mediumColorsFor(data) {
+        const keys = new Set();
+        safeArray(data.transactions).forEach(tx => {
+          if (tx && typeof tx === "object") keys.add(mediumOf(tx).key);
+        });
+        keys.delete("none");
+        const all = [...sharedCategories.map((_, index) => cssColor(`--s${index + 1}`)), ...earthColors];
+        return new Map(Array.from(keys).sort().map((key, index) => [key, all[index % all.length]]));
+      }
+      function mediumColor(key) {
+        return key === "none" ? "var(--muted)" : state.mediumColors.get(key) || "var(--muted)";
       }
       const monthNames = Array.from({ length: 12 }, (_, month) =>
         new Intl.DateTimeFormat("es", { month: "short", timeZone: "UTC" })
@@ -937,6 +976,8 @@
         url.searchParams.set("month", state.month);
         url.searchParams.set("year", state.year);
         url.searchParams.set("owner", state.owner);
+        if (state.breakdown === "medium") url.searchParams.set("by", "medio");
+        else url.searchParams.delete("by");
         url.searchParams.delete("currency");
         history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
       }
@@ -963,6 +1004,8 @@
       function appendFlags(host, tx) {
         const flags = [];
         if (state.owner === "hogar") flags.push(ownerTag(tx.owner));
+        const card = typeof tx.card === "string" ? cardLabel(tx.card) : null;
+        if (card) flags.push(el("span", "flag-tag", card));
         if (tx.category_uncertain === 1) flags.push(el("span", "flag-tag", "Categoría por confirmar"));
         if (tx.between_owners === 1) flags.push(el("span", "flag-tag", "Entre titulares · no cuenta en Hogar"));
         if (typeof tx.note === "string" && tx.note) flags.push(el("span", "flag-tag", tx.note));
@@ -1387,6 +1430,7 @@
         const data = state.data;
         if (!data) return;
         state.categoryColors = categoryColorsFor(data);
+        state.mediumColors = mediumColorsFor(data);
         const configured = data.configured && data.config && typeof data.config === "object";
         $("#setup-area").hidden = configured;
         $("#dashboard-area").hidden = !configured;
@@ -1599,10 +1643,10 @@
           return digits ? `Tarjeta *${digits[1]}` : tx.merchant;
         }, "Sin tarjeta", items => items);
         renderCalendar(inMonth, monthDate);
-        renderDonut(decisions);
+        $("#month-breakdown-switch").replaceChildren(breakdownSwitch());
+        renderMonthBreakdown(decisions);
         renderCumulative(inMonth, monthDate);
         renderWeekdays(decisions);
-        renderRanking("#account-ranking", decisions, tx => tx.account, "Sin cuenta");
         renderRanking("#merchant-ranking", decisions, merchantKey, "Sin comercio");
         renderCategoryDetails(inMonth);
         renderStatements();
@@ -1820,33 +1864,121 @@
         host.append(body);
       }
 
-      function renderDonut(items) {
+      // «Categoría | Medio de pago»: every switch of the page shows the same choice.
+      function breakdownSwitch() {
+        const group = el("div", "owner-switch breakdown-switch");
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", "Repartir el gasto por");
+        [["category", "Categoría"], ["medium", "Medio de pago"]].forEach(([value, text]) => {
+          const button = el("button", "", text);
+          button.type = "button";
+          button.dataset.breakdown = value;
+          button.setAttribute("aria-pressed", String(state.breakdown === value));
+          button.addEventListener("click", () => {
+            if (state.breakdown === value) return;
+            state.breakdown = value;
+            state.medium = null;
+            document.querySelectorAll(".breakdown-switch button").forEach(other =>
+              other.setAttribute("aria-pressed", String(other.dataset.breakdown === value)));
+            syncUrl();
+            renderBreakdowns();
+          });
+          group.append(button);
+        });
+        return group;
+      }
+      // The month and the year share the switch and the open medium.
+      function renderBreakdowns() {
+        renderMonthBreakdown();
+        renderYearBreakdown();
+      }
+      // A medium's name and the button that goes back to every medium.
+      function mediumBack(name, onBack) {
+        const back = el("button", "button small", "Todos los medios");
+        back.type = "button";
+        back.addEventListener("click", onBack);
+        const header = el("div", "medium-back");
+        header.append(el("strong", "", name), back);
+        return header;
+      }
+
+      // Largest first; «Sin identificar» always goes last.
+      function entryOrder(a, b) {
+        return (a.key === "none") - (b.key === "none") || b.amount - a.amount || a.label.localeCompare(b.label, "es");
+      }
+      // Totals by key, in entryOrder.
+      function groupEntries(items, keyOf) {
+        const groups = new Map();
+        items.forEach(tx => {
+          const { key, label } = keyOf(tx);
+          const entry = groups.get(key) || { key, label, amount: 0 };
+          entry.amount += Math.abs(tx.amount_minor);
+          groups.set(key, entry);
+        });
+        return Array.from(groups.values()).filter(entry => entry.amount > 0).sort(entryOrder);
+      }
+      function categoryEntries(items) {
+        return groupEntries(items, tx => {
+          const category = itemText(tx.category);
+          return { key: category, label: category };
+        });
+      }
+
+      // The month's spending card: by category, by medium, or the categories of one medium.
+      function renderMonthBreakdown(decisions = counted(transactions().filter(tx => monthOf(tx) === state.month))) {
+        const host = $("#category-chart");
+        const byMedium = state.breakdown === "medium";
+        $("#category-chart-title").textContent = byMedium ? "Gasto por medio de pago" : "Gasto por categoría";
+        if (!byMedium) {
+          $("#category-chart-note").textContent = "Parte del gasto personal y familiar del mes";
+          renderDonut(categoryEntries(decisions), categoryColor, openCategoryDetail, "Gasto por categoría");
+          return;
+        }
+        // A medium opened in the year without spending this month shows every medium here.
+        const own = state.medium == null ? [] : decisions.filter(tx => mediumOf(tx).key === state.medium);
+        if (!own.length) {
+          $("#category-chart-note").textContent = "Tarjeta o cuenta de cada gasto; toca una para ver sus categorías";
+          renderDonut(groupEntries(decisions, mediumOf), mediumColor, key => {
+            state.medium = key;
+            renderBreakdowns();
+            const back = $("#category-chart .medium-back button");
+            if (back) back.focus();
+          }, "Gasto por medio de pago", "ver sus categorías");
+          return;
+        }
+        const name = mediumOf(own[0]).label;
+        $("#category-chart-note").textContent = "Categorías del medio elegido; toca una para ver sus movimientos";
+        renderDonut(categoryEntries(own), categoryColor, openCategoryDetail, `Gasto de ${name} por categoría`);
+        host.prepend(mediumBack(name, () => {
+          state.medium = null;
+          renderBreakdowns();
+          const row = $("#category-chart .legend-row");
+          if (row) row.focus();
+        }));
+      }
+
+      // A ring of entries {key, label, amount} with its legend; touching one calls onPick(key).
+      function renderDonut(entries, colorOf, onPick, label, pickHint = "ver sus movimientos") {
         const host = $("#category-chart");
         host.replaceChildren();
-        const groups = new Map();
-        counted(items).forEach(tx => {
-          const category = itemText(tx.category);
-          groups.set(category, (groups.get(category) || 0) + Math.abs(tx.amount_minor));
-        });
-        const entries = Array.from(groups).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]);
-        const grandTotal = entries.reduce((sumAmount, entry) => sumAmount + entry[1], 0);
+        const grandTotal = entries.reduce((sumAmount, entry) => sumAmount + entry.amount, 0);
         if (!grandTotal) { host.append(el("div", "empty-state", "No hay importes decididos para graficar.")); return; }
-        const svg = svgEl("svg", { id: "category-chart-svg", viewBox: "0 0 240 190", role: "img", "aria-label": `Gasto por categoría: ${entries.map(([category, amount]) => `${category} ${Math.round(amount * 100 / grandTotal)} %`).join(", ")}` });
+        const svg = svgEl("svg", { id: "category-chart-svg", viewBox: "0 0 240 190", role: "img", "aria-label": `${label}: ${entries.map(entry => `${entry.label} ${Math.round(entry.amount * 100 / grandTotal)} %`).join(", ")}` });
         const cx = 120, cy = 95, outer = 84, inner = 54;
         const point = (radius, angle) => `${(cx + radius * Math.sin(angle)).toFixed(2)} ${(cy - radius * Math.cos(angle)).toFixed(2)}`;
         let angle = 0;
-        entries.forEach(([category, amount]) => {
-          const sweep = 2 * Math.PI * amount / grandTotal;
+        entries.forEach(entry => {
+          const sweep = 2 * Math.PI * entry.amount / grandTotal;
           // A full ring cannot be one arc: its start and end points would coincide.
           const pieces = sweep >= 2 * Math.PI - 1e-9 ? [[0, Math.PI], [Math.PI, 2 * Math.PI]] : [[angle, angle + sweep]];
           const d = pieces.map(([from, to]) => {
             const large = to - from > Math.PI ? 1 : 0;
             return `M ${point(outer, from)} A ${outer} ${outer} 0 ${large} 1 ${point(outer, to)} L ${point(inner, to)} A ${inner} ${inner} 0 ${large} 0 ${point(inner, from)} Z`;
           }).join(" ");
-          const slice = svgEl("path", { d, fill: categoryColor(category), stroke: "var(--surface)", "stroke-width": entries.length > 1 ? 2 : 0, "stroke-linejoin": "round" });
-          setTip(slice, `${category}: ${formatMoney(amount)} (${(amount * 100 / grandTotal).toFixed(1).replace(".", ",")} %) · toca para ver sus movimientos`);
+          const slice = svgEl("path", { d, fill: colorOf(entry.key), stroke: "var(--surface)", "stroke-width": entries.length > 1 ? 2 : 0, "stroke-linejoin": "round" });
+          setTip(slice, `${entry.label}: ${formatMoney(entry.amount)} (${(entry.amount * 100 / grandTotal).toFixed(1).replace(".", ",")} %) · toca para ${pickHint}`);
           slice.classList.add("jump");
-          slice.addEventListener("click", () => openCategoryDetail(category));
+          slice.addEventListener("click", () => onPick(entry.key));
           svg.append(slice);
           angle += sweep;
         });
@@ -1863,18 +1995,20 @@
         svg.append(center, caption);
         host.append(svg);
         const legend = el("div", "legend");
-        entries.forEach(([category, amount]) => {
+        // Screen readers hear where picking leads: a category opens its block in Detalle por categoría.
+        const destination = onPick === openCategoryDetail ? "Ver sus movimientos en Detalle por categoría" : capitalize(pickHint);
+        entries.forEach(entry => {
           const row = el("button", "legend-row link-button");
           row.type = "button";
-          row.setAttribute("aria-label", `${category}: ${formatMoney(amount)}. Ver sus movimientos en Detalle por categoría`);
-          row.addEventListener("click", () => openCategoryDetail(category));
-          const label = el("span", "legend-label");
+          row.setAttribute("aria-label", `${entry.label}: ${formatMoney(entry.amount)}. ${destination}`);
+          row.addEventListener("click", () => onPick(entry.key));
+          const name = el("span", "legend-label");
           const swatch = el("span", "swatch");
-          swatch.style.backgroundColor = categoryColor(category);
-          label.append(swatch, el("span", "", category));
+          swatch.style.backgroundColor = colorOf(entry.key);
+          name.append(swatch, el("span", "", entry.label));
           const value = el("span", "legend-value");
-          value.append(el("small", "", `${Math.round(amount * 100 / grandTotal)} %`), el("strong", "", formatMoney(amount)));
-          row.append(label, value);
+          value.append(el("small", "", `${Math.round(entry.amount * 100 / grandTotal)} %`), el("strong", "", formatMoney(entry.amount)));
+          row.append(name, value);
           legend.append(row);
         });
         host.append(legend);
@@ -1952,9 +2086,13 @@
         weekdayNames.forEach((name, index) => host.append(barRow(name, totals[index], max)));
       }
 
-      // Name, proportional bar and amount, as in the reference dashboard's rankings.
-      function barRow(name, amount, max, tipText = `${capitalize(name)}: ${formatMoney(amount)}`) {
-        const row = setTip(el("div", "bar-row"), tipText);
+      // Name, proportional bar and amount, as in the reference dashboard's rankings; with onPick, a button.
+      function barRow(name, amount, max, tipText = `${capitalize(name)}: ${formatMoney(amount)}`, onPick = null) {
+        const row = setTip(el(onPick ? "button" : "div", onPick ? "bar-row link-button" : "bar-row"), tipText);
+        if (onPick) {
+          row.type = "button";
+          row.addEventListener("click", onPick);
+        }
         const track = el("div", "bar-track");
         const fill = el("div", "bar-fill");
         fill.style.width = `${max > 0 ? Math.max(1, 100 * Math.max(0, amount) / max) : 0}%`;
@@ -2123,9 +2261,13 @@
         row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       }
 
-      function renderYear() {
-        const items = transactions().filter(tx => monthOf(tx).startsWith(`${state.year}-`));
-        const buckets = Array.from({ length: 12 }, (_, index) => ({ month: `${state.year}-${String(index + 1).padStart(2, "0")}`, personal: [], family: [], investments: [], cash: [], pending: [], third: [], incomes: [], categories: new Map() }));
+      function yearItems() {
+        return transactions().filter(tx => monthOf(tx).startsWith(`${state.year}-`));
+      }
+      // One bucket per month of the year; the spending also by category and by medium
+      // (each medium with its own categories).
+      function yearBuckets(items) {
+        const buckets = Array.from({ length: 12 }, (_, index) => ({ month: `${state.year}-${String(index + 1).padStart(2, "0")}`, personal: [], family: [], investments: [], cash: [], pending: [], third: [], incomes: [], categories: new Map(), media: new Map() }));
         items.forEach(tx => {
           const index = Number(tx.day.slice(5, 7)) - 1;
           if (index < 0 || index > 11) return;
@@ -2139,8 +2281,19 @@
             else buckets[index].family.push(tx);
             const category = itemText(tx.category);
             buckets[index].categories.set(category, (buckets[index].categories.get(category) || 0) + tx.amount_minor);
+            const { key, label } = mediumOf(tx);
+            const medium = buckets[index].media.get(key) || { label, amount: 0, categories: new Map() };
+            medium.amount += tx.amount_minor;
+            medium.categories.set(category, (medium.categories.get(category) || 0) + tx.amount_minor);
+            buckets[index].media.set(key, medium);
           }
         });
+        return buckets;
+      }
+
+      function renderYear() {
+        const items = yearItems();
+        const buckets = yearBuckets(items);
         const current = currentMonth();
         const available = buckets.filter(bucket => items.some(tx => monthOf(tx) === bucket.month));
         const bucketTotal = bucket => sum(bucket.personal) + sum(bucket.family) - sum(bucket.third);
@@ -2149,11 +2302,6 @@
         const closed = available.filter(bucket => bucket.month < current);
         const average = closed.length ? Math.round(closed.reduce((total, bucket) => total + bucketTotal(bucket), 0) / closed.length) : 0;
         const highest = available.length ? available.reduce((best, bucket) => bucketTotal(bucket) > bucketTotal(best) ? bucket : best) : null;
-        const categoryTotals = new Map();
-        counted(items).forEach(tx => {
-          const category = itemText(tx.category);
-          categoryTotals.set(category, (categoryTotals.get(category) || 0) + tx.amount_minor);
-        });
         const yearIncome = buckets.reduce((total, bucket) => total + sum(bucket.incomes), 0);
         const incomeMonths = buckets.filter(bucket => bucket.incomes.length).length;
         const personal = buckets.flatMap(bucket => bucket.personal);
@@ -2167,7 +2315,8 @@
         const coverage = renderYearTable(buckets, bucketTotal);
         renderYearIncomeChart(buckets, bucketTotal);
         renderYearBalances();
-        renderYearChart(buckets);
+        $("#year-breakdown-switch").replaceChildren(breakdownSwitch());
+        renderYearBreakdown(buckets);
 
         // Same four headline figures as the month; everything else goes in the slim row below.
         const shortMonth = bucket => capitalize(monthNames[Number(bucket.month.slice(5, 7)) - 1].slice(0, 3));
@@ -2224,16 +2373,76 @@
         fitTiles($("#year-metrics"));
 
         renderRanking("#year-merchant-ranking", items, merchantKey, "Sin comercio", counted, 10);
-        const categoryHost = $("#year-categories");
-        categoryHost.replaceChildren();
-        const ranked = Array.from(categoryTotals).filter(([, total]) => total > 0).sort((a, b) => b[1] - a[1]);
-        if (!ranked.length) categoryHost.append(el("div", "empty-state", "Sin categorías decididas este año."));
-        const categorySum = ranked.reduce((total, [, amount]) => total + amount, 0);
-        ranked.slice(0, 12).forEach(([name, total]) => {
-          const share = Math.round(100 * total / categorySum);
-          const row = barRow(`${name} · ${share} %`, total, ranked[0][1], `${name}: ${formatMoney(total)} · ${share} % del gasto por categorías`);
-          row.querySelector(".bar-fill").style.backgroundColor = categoryColor(name);
-          categoryHost.append(row);
+      }
+
+      // What the year's spending is split by: categories, media, or the categories of the
+      // open medium. Returns each month's amounts by key and the year's entries in entryOrder.
+      function yearStacks(buckets) {
+        const byMedium = state.breakdown === "medium";
+        const holder = buckets.find(bucket => state.medium != null && bucket.media.has(state.medium));
+        const open = byMedium && holder ? { key: state.medium, label: holder.media.get(state.medium).label } : null;
+        const labels = new Map();
+        const months = buckets.map(bucket => {
+          if (!byMedium) return bucket.categories;
+          if (open) return bucket.media.has(open.key) ? bucket.media.get(open.key).categories : new Map();
+          const amounts = new Map();
+          bucket.media.forEach((medium, key) => {
+            labels.set(key, medium.label);
+            amounts.set(key, medium.amount);
+          });
+          return amounts;
+        });
+        const totals = new Map();
+        months.forEach(amounts => amounts.forEach((amount, key) => totals.set(key, (totals.get(key) || 0) + amount)));
+        const entries = Array.from(totals, ([key, amount]) => ({ key, label: labels.get(key) || key, amount })).sort(entryOrder);
+        return { byMedium, open, months, entries, colorOf: byMedium && !open ? mediumColor : categoryColor };
+      }
+
+      function renderYearBreakdown(buckets = yearBuckets(yearItems())) {
+        const stacks = yearStacks(buckets);
+        renderYearRanking(stacks);
+        renderYearChart(buckets, stacks);
+      }
+
+      // The year's card: its categories, its media (each opens its categories), or one medium's categories.
+      function renderYearRanking({ byMedium, open, entries, colorOf }) {
+        const host = $("#year-categories");
+        host.replaceChildren();
+        $("#year-categories-title").textContent = byMedium ? "Medios de pago del año" : "Categorías del año";
+        $("#year-categories-note").textContent = !byMedium
+          ? "Gasto personal y familiar decidido; el porcentaje es sobre el total de categorías."
+          : open ? "Categorías del medio elegido; el porcentaje es sobre su gasto."
+            : "Tarjeta o cuenta de cada gasto decidido; toca una para ver sus categorías.";
+        if (open) {
+          host.append(mediumBack(open.label, () => {
+            state.medium = null;
+            renderBreakdowns();
+            const row = $("#year-categories button.bar-row");
+            if (row) row.focus();
+          }));
+        }
+        const ranked = entries.filter(entry => entry.amount > 0);
+        if (!ranked.length) {
+          host.append(el("div", "empty-state", byMedium ? "Sin gasto decidido este año." : "Sin categorías decididas este año."));
+          return;
+        }
+        const pickable = byMedium && !open;
+        const whole = !byMedium ? "del gasto por categorías" : open ? "del gasto de este medio" : "del gasto por medios de pago";
+        const total = ranked.reduce((sumAmount, entry) => sumAmount + entry.amount, 0);
+        // At most 12 rows; among media, «Sin identificar» (sorted last) always stays visible.
+        const unidentified = pickable && ranked.length > 12 && ranked[ranked.length - 1].key === "none";
+        const shown = unidentified ? [...ranked.slice(0, 11), ranked[ranked.length - 1]] : ranked.slice(0, 12);
+        shown.forEach(entry => {
+          const share = Math.round(100 * entry.amount / total);
+          const tip = `${entry.label}: ${formatMoney(entry.amount)} · ${share} % ${whole}${pickable ? " · toca para ver sus categorías" : ""}`;
+          const row = barRow(`${entry.label} · ${share} %`, entry.amount, ranked[0].amount, tip, pickable ? () => {
+            state.medium = entry.key;
+            renderBreakdowns();
+            const back = $("#year-categories .medium-back button");
+            if (back) back.focus();
+          } : null);
+          row.querySelector(".bar-fill").style.backgroundColor = colorOf(entry.key);
+          host.append(row);
         });
       }
 
@@ -2499,26 +2708,28 @@
         host.append(legend);
       }
 
-      function renderYearChart(buckets) {
+      function renderYearChart(buckets, { byMedium, open, months, entries, colorOf }) {
         const host = $("#year-chart");
         host.replaceChildren();
-        const yearly = new Map();
-        buckets.forEach(bucket => bucket.categories.forEach((amount, category) => yearly.set(category, (yearly.get(category) || 0) + amount)));
-        const categories = Array.from(yearly.keys()).sort((a, b) => yearly.get(b) - yearly.get(a) || a.localeCompare(b, "es"));
+        const byMedia = byMedium && !open;
+        $("#year-chart-title").textContent = byMedia ? "Totales mensuales por medio de pago" : "Totales mensuales por categoría";
+        $("#year-chart-note").textContent = byMedia ? "Cada columna apila los medios de pago, de mayor a menor gasto del año."
+          : open ? `Cada columna apila las categorías de ${open.label}, de mayor a menor gasto del año.`
+            : "Cada columna apila las categorías decididas, de mayor a menor gasto del año.";
         const legend = $("#year-category-legend");
         legend.replaceChildren();
-        categories.forEach(category => {
+        entries.forEach(entry => {
           const label = el("span", "legend-label");
           const swatch = el("span", "swatch");
-          swatch.style.backgroundColor = categoryColor(category);
-          label.append(swatch, el("span", "", category));
+          swatch.style.backgroundColor = colorOf(entry.key);
+          label.append(swatch, el("span", "", entry.label));
           legend.append(label);
         });
-        const max = Math.max(0, ...buckets.map(bucket => categories.reduce((total, category) => total + Math.max(0, bucket.categories.get(category) || 0), 0)));
+        const max = Math.max(0, ...months.map(amounts => entries.reduce((total, entry) => total + Math.max(0, amounts.get(entry.key) || 0), 0)));
         if (!max) { host.append(el("div", "empty-state", "Sin importes decididos este año.")); return; }
         const width = 760, height = 270, left = 104, right = 12, top = 18, bottom = 38;
         const chartWidth = width - left - right, chartHeight = height - top - bottom;
-        const svg = svgEl("svg", { id: "year-chart-svg", viewBox: `0 0 ${width} ${height}`, class: "chart", role: "img", "aria-label": "Barras mensuales apiladas por categoría" });
+        const svg = svgEl("svg", { id: "year-chart-svg", viewBox: `0 0 ${width} ${height}`, class: "chart", role: "img", "aria-label": `Barras mensuales apiladas por ${byMedia ? "medio de pago" : "categoría"}` });
         const title = svgEl("title"); title.textContent = `Importes mensuales del año ${state.year}`; svg.append(title);
         for (let tick = 0; tick <= 4; tick++) {
           const y = top + chartHeight * tick / 4;
@@ -2536,15 +2747,15 @@
           const x = left + band * index + (band - barWidth) / 2;
           const inProgress = bucket.month === current;
           let stackedHeight = 0;
-          categories.forEach(category => {
-            const amount = Math.max(0, bucket.categories.get(category) || 0);
+          entries.forEach(entry => {
+            const amount = Math.max(0, months[index].get(entry.key) || 0);
             const segmentHeight = chartHeight * amount / max;
             if (segmentHeight) {
               const rect = svgEl("rect", {
                 x, y: top + chartHeight - stackedHeight - segmentHeight, width: barWidth, height: segmentHeight,
-                fill: categoryColor(category), "fill-opacity": inProgress ? .45 : 1
+                fill: colorOf(entry.key), "fill-opacity": inProgress ? .45 : 1
               });
-              setTip(rect, `${capitalize(monthLabel(bucket.month))}${inProgress ? " (en curso)" : ""} · ${category}: ${formatMoney(amount)}`);
+              setTip(rect, `${capitalize(monthLabel(bucket.month))}${inProgress ? " (en curso)" : ""} · ${entry.label}: ${formatMoney(amount)}`);
               jumpToMonth(rect, bucket.month);
               svg.append(rect);
             }
@@ -3466,6 +3677,7 @@
         const button = event.target.closest("button[data-owner]");
         if (!button) return;
         state.owner = button.dataset.owner;
+        state.medium = null;
         state.pendingLimit = decisionPageSize;
         state.historyLimit = decisionPageSize;
         renderOwnerSwitch();

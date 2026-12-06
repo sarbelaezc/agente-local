@@ -493,6 +493,21 @@ Fiducuenta, crédito de consumo e hipotecario):
   entra pendiente a su nombre. Si el mismo extracto de un producto
   (mismo número y corte) llega a los buzones de dos titulares, no se sabe de quién es:
   la conciliación se detiene sin importar nada.
+- **Número de la tarjeta.** Cada movimiento con tarjeta de crédito guarda
+  su franquicia y sus últimos 4 dígitos para el
+  [gasto por medio de pago](#el-panel). El número sale del aviso (cualquier
+  movimiento del aviso salvo ingresos y pagos de tarjeta, cuando el texto nombra
+  exactamente un número de tarjeta de crédito, como «con tu T.Cred *NNNN») o de
+  los extractos, nunca del modelo. En cada conciliación, cada línea de un extracto
+  de tarjeta (Visa, Master, Amex) que coincide con un movimiento, o que se importa
+  por faltar, le da su franquicia y su número solo si aún no tiene número (o añade
+  la franquicia al mismo número); nunca reemplaza el del aviso. Como la línea se
+  empareja solo por titular, moneda, valor y fecha, el extracto no da su tarjeta a
+  un ingreso ni a un movimiento de la cuenta de ahorros, de otro producto que no es
+  tarjeta (Fiducuenta, créditos, Protección) o de una cuenta excluida. Queda auditado como
+  `card-from-statement`. Los avisos anteriores sin extracto completan su número con
+  el siguiente corte; un movimiento sin evidencia queda «Sin identificar». No se
+  releen los buzones para completarlos.
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
   con un importe vacío o sin los dos decimales esperados detiene la lectura;
@@ -929,12 +944,27 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   «Ver los N ingresos» en la cifra Ingresos lleva a esa tarjeta con la lista
   abierta.
 - Calendario por día (tocar un día muestra sus movimientos), dona por categoría
-  (tocar una categoría abre su detalle), acumulado, días de la semana, medios de
-  pago, ingresos, pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
+  (tocar una categoría abre su detalle), acumulado, días de la semana, ingresos,
+  pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
   agrupa variantes del mismo comercio (por ejemplo `UBER RIDES` y `UBER *TRIP`
   como «Uber»); lo guardado conserva el texto del aviso. «Pagos por tarjeta»
   nombra cada tarjeta por sus dígitos («Tarjeta *1234»), y los nombres que el
   aviso escribe en minúscula se muestran con mayúscula inicial.
+- **Medio de pago.** El encabezado de «Gasto por categoría» tiene el interruptor
+  «Categoría | Medio de pago» (por defecto, Categoría). Con «Medio de pago» la
+  tarjeta pasa a «Gasto por medio de pago» y reparte el mismo gasto (personal y
+  familiar decidido) por cada tarjeta de crédito («Mastercard *1234»), la cuenta de
+  ahorros y los demás medios, y al final «Sin identificar» (sin tarjeta ni cuenta
+  conocida), de mayor a menor importe. En **Hogar** cada medio lleva el nombre del
+  titular («Mastercard *1234 · <titular>»), así que dos tarjetas de la misma
+  franquicia nunca se juntan. Un movimiento con tarjeta cuyo número aún no se conoce
+  va con el titular en «Tarjeta de crédito Master sin número» hasta que el siguiente
+  extracto le dé su número. Tocar un
+  medio, en la dona o en la lista, muestra sus categorías en la misma tarjeta;
+  «Todos los medios» vuelve. Tocar una categoría lleva al detalle como siempre.
+  Una tarjeta con número nuevo que respondiste como reemplazo cuenta como una sola,
+  con los dos números («Visa *1111 / *2222»). Cambiar de titular cierra el medio
+  abierto.
 - **Detalle por categoría** separa gastos, inversiones, ingresos y pagos de
   tarjeta, e indica cuántos movimientos faltan por decidir. Tocar un movimiento
   abre debajo su tarjeta de decisión, la misma de la pestaña Decisión, para
@@ -942,7 +972,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   auditado igual que en Decisión. Solo hay un movimiento abierto a la vez: abrir
   otro cierra el anterior. Al guardar, la tarjeta se cierra y la vista queda en
   ese movimiento, resaltado un momento; si cambió de categoría, se abre su
-  categoría nueva.
+  categoría nueva. Cada línea de movimiento muestra su tarjeta («Visa *1234») cuando
+  la tiene.
 - Cada cifra muestra su valor al pasar el mouse, tocar o llegar con el teclado.
 
 **Año**
@@ -957,6 +988,13 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   los 10 comercios del año con más gasto, agrupados igual que en el mes; y columnas por
   categoría con los mismos colores que el mes. El mes en curso se ve
   más claro.
+- **Medio de pago.** «Categorías del año» tiene el mismo interruptor «Categoría |
+  Medio de pago»; la elección es una sola para Mes y Año y se guarda en la
+  dirección (`by=medio`). Con «Medio de pago» pasa a «Medios de pago del año» y
+  «Totales mensuales por medio de pago» apila los medios por mes. La lista muestra
+  hasta 12 medios y «Sin identificar» siempre queda visible al final. Al abrir un
+  medio, la tarjeta muestra sus categorías (con «Todos los medios» para volver) y
+  los totales mensuales apilan solo las categorías de ese medio.
 - **Inversiones y créditos:** una gráfica de línea para cada grupo con el saldo
   al cierre de cada mes, hasta el mes en curso: verde azulado para inversiones y
   morado para créditos, distintos del azul y el naranja de ingresos y gastos.
@@ -1166,6 +1204,7 @@ etiquetas principales:
 | `group-rule-key-backfill` | Regla de un destino pasada de la llave corta a la completa |
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
+| `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
 | `payroll-deduction-income` | Ingreso espejo de una cuota descontada de la nómina |
 | `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
@@ -1333,6 +1372,8 @@ archivos de la carpeta nunca se tocan.
   una sola vez; sus extractos, pagos de créditos, informes de Invesbot y movimientos
   de archivo conservan sus identificadores y no se importan dos veces. Datos de un
   titular no declarado, o una clave que contradice la migración hecha, detienen todo.
+- Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
+  cada movimiento, tomado del aviso o del extracto.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
   los presupuestos inválidos de reintentos y capturas producen errores explícitos.
 
@@ -1340,6 +1381,8 @@ archivos de la carpeta nunca se tocan.
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
+- Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
+  con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
 - Titulares declarados en `runtime.json` y migración de sus claves anteriores
   (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.

@@ -48,6 +48,8 @@ PRODUCTS = {
     "PROTECCION_CESANTIAS": "Cesantías Protección",
     "PROTECCION_OBLIGATORIA": "Pensión obligatoria Protección",
 }
+# Statements that list every movement of a credit card.
+CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 MAX_PDF_BYTES = 10 * 1024 * 1024
 # Protección's PDFs make pypdf warn about every embedded font (fontTools is not
 # installed). The text is read correctly; those warnings only flood the terminal.
@@ -805,6 +807,7 @@ def missing_event(candidate: Candidate, category: str, income_category: str) -> 
     """A pending movement for something the statement shows and no notice did."""
     statement, movement = candidate.statement, candidate.movement
     kind = KIND_FOR_HINT[movement.hint]
+    card = {"card_product": statement.product, "card_suffix": statement.suffix} if statement.product in CARD_PRODUCTS else {}
     return {
         "id": line_id(candidate), "message_id": "statement:" + statement.identity,
         "day": movement.day.isoformat(), "merchant": movement.description[:150],
@@ -814,6 +817,7 @@ def missing_event(candidate: Candidate, category: str, income_category: str) -> 
         "decision": None, "owner": statement.owner,
         "reason": f"Leído del extracto {PRODUCTS.get(statement.product, statement.product)} "
         f"*{statement.suffix}; no llegó por aviso. Confirma qué es.",
+        **card,
     }
 
 

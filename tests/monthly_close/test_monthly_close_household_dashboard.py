@@ -85,6 +85,35 @@ def test_owner_switch_separates_members_and_household_adds_them(household):
     assert "Categoría por confirmar" in details.inner_text()
 
 
+def test_each_members_card_is_its_own_payment_method_in_the_household(household):
+    """Both members pay with a Mastercard: the digits, or the member when none is known yet, tell them apart."""
+    page, store, _ = household
+    master = "Tarjeta de crédito Master"
+    for owner, suffix, amount in (("titular1", "1111", 30000), ("titular2", "2222", 20000)):
+        store.import_message(f"master-{owner}", [
+            {"id": f"{owner}-card", "message_id": f"master-{owner}", "day": f"{MONTH}-05", "merchant": "MERCADO",
+             "account": master, "amount_minor": amount, "currency": "COP", "category": "Compras",
+             "kind": "purchase", "decision": "personal", "reason": "Sintetico.",
+             "card_product": "TARJETA_MASTERCARD", "card_suffix": suffix},
+            {"id": f"{owner}-no-number", "message_id": f"master-{owner}", "day": f"{MONTH}-06", "merchant": "FARMACIA",
+             "account": master, "amount_minor": amount + 1000, "currency": "COP", "category": "Compras",
+             "kind": "purchase", "decision": "personal", "reason": "Sintetico."},
+        ], owner=owner)
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    labels = page.locator("#category-chart .legend-label").all_text_contents()
+    for label in (
+        "Mastercard *1111 · Titular uno", "Mastercard *2222 · Titular dos",
+        f"{master} sin número · Titular uno", f"{master} sin número · Titular dos",
+    ):
+        assert label in labels, labels
+    choose(page, "Titular dos")
+    labels = page.locator("#category-chart .legend-label").all_text_contents()
+    assert "Mastercard *2222" in labels and f"{master} sin número" in labels, labels
+    assert not any("1111" in label for label in labels)
+
+
 def test_owner_switch_lists_every_configured_member(make_store, start_panel, new_page):
     configure_owners({"titular1": "Ana", "titular2": "Luz", "titular3": "Teo"})
     url = start_panel(make_store())
