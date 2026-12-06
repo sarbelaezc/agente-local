@@ -2421,7 +2421,10 @@
         const pickable = byMedium && !open;
         const whole = !byMedium ? "del gasto por categorías" : open ? "del gasto de este medio" : "del gasto por medios de pago";
         const total = ranked.reduce((sumAmount, entry) => sumAmount + entry.amount, 0);
-        ranked.slice(0, 12).forEach(entry => {
+        // At most 12 rows; among media, «Sin identificar» (sorted last) always stays visible.
+        const unidentified = pickable && ranked.length > 12 && ranked[ranked.length - 1].key === "none";
+        const shown = unidentified ? [...ranked.slice(0, 11), ranked[ranked.length - 1]] : ranked.slice(0, 12);
+        shown.forEach(entry => {
           const share = Math.round(100 * entry.amount / total);
           const tip = `${entry.label}: ${formatMoney(entry.amount)} · ${share} % ${whole}${pickable ? " · toca para ver sus categorías" : ""}`;
           const row = barRow(`${entry.label} · ${share} %`, entry.amount, ranked[0].amount, tip, pickable ? () => {

@@ -811,6 +811,23 @@ def test_the_year_follows_the_payment_method_switch(dashboard):
     expect(page.get_by_role("heading", name="Gasto por medio de pago")).to_be_visible()
 
 
+def test_the_year_keeps_the_unidentified_spending_among_many_media(dashboard):
+    page, store, month, _ = dashboard
+    store.import_message("many-cards", [
+        movement(f"card-{suffix}", "TIENDA", message_id="many-cards", day=month + "-09", amount_minor=10000 + suffix,
+                 category="Transporte", decision="personal", card_suffix=str(1000 + suffix))
+        for suffix in range(13)
+    ] + [movement("unknown", "TIENDA", message_id="many-cards", day=month + "-09", amount_minor=500,
+                  account="Desconocida", decision="personal")])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#tab-year").click()
+    page.locator("#year-breakdown-switch").get_by_role("button", name="Medio de pago", exact=True).click()
+    rows = page.locator("#year-categories .bar-row")
+    expect(rows).to_have_count(12)
+    expect(rows.last).to_contain_text("Sin identificar")
+
+
 def test_a_movement_line_names_its_card(dashboard):
     page, store, month, _ = dashboard
     import_card_purchases(page, store, month)
