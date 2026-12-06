@@ -104,11 +104,13 @@ HOUSEHOLD_COLUMNS = {
     "account_label": "TEXT",
     "category_uncertain": "INTEGER NOT NULL DEFAULT 0",
     "between_owners": "INTEGER NOT NULL DEFAULT 0",
+    "card_product": "TEXT",
+    "card_suffix": "TEXT",
 }
 STATE_COLUMNS = (
     "id,day,merchant,account,amount_minor,currency,category,kind,decision,reason,"
     "exchange_rate,cop_amount_minor,owner,group_key,time,note,account_label,"
-    "category_uncertain,between_owners"
+    "category_uncertain,between_owners,card_product,card_suffix"
 )
 INVESTMENT_FIGURES = ("opening_minor", "contributions_minor", "withdrawals_minor", "returns_minor")
 # Invesbot only: contributions the report implies against those recorded as movements.
@@ -563,8 +565,9 @@ class Store:
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
         """The notice becomes the source of a file-imported movement; its decisions stay."""
         db.execute(
-            "UPDATE transactions SET message_id=?, merchant=?, account=?, time=? WHERE id=?",
-            (message_id, event["merchant"], event["account"], event.get("time"), twin),
+            "UPDATE transactions SET message_id=?, merchant=?, account=?, time=?,"
+            " card_suffix=COALESCE(card_suffix, ?) WHERE id=?",
+            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"), twin),
         )
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
 
@@ -628,10 +631,14 @@ class Store:
                 db.execute(
                     """INSERT INTO transactions (
                     id,message_id,day,merchant,account,amount_minor,currency,
-                    category,kind,decision,reason,group_key,time,note,owner) VALUES (
+                    category,kind,decision,reason,group_key,time,note,owner,card_product,card_suffix) VALUES (
                     :id,:message_id,:day,:merchant,:account,:amount_minor,:currency,
-                    :category,:kind,:decision,:reason,:group_key,:time,:note,:owner)""",
-                    {"group_key": None, "time": None, "note": None, **event, "owner": owner},
+                    :category,:kind,:decision,:reason,:group_key,:time,:note,:owner,
+                    :card_product,:card_suffix)""",
+                    {
+                        "group_key": None, "time": None, "note": None, "card_product": None, "card_suffix": None,
+                        **event, "owner": owner,
+                    },
                 )
                 db.execute(
                     """UPDATE coverage SET status='partial',
@@ -1343,6 +1350,7 @@ class Store:
 
     def record_statements(
         self, checks: list[dict], events: list[dict], twins: list[tuple[str, str]] | None = None,
+        cards: list[tuple[str, str, str]] | None = None,
     ) -> int:
         """Store each statement's reconciliation and import the movements it alone shows.
 
@@ -1351,6 +1359,7 @@ class Store:
         reconciliation imports nothing twice, because every imported id is derived from the
         statement line and existing ids are skipped. twins pairs a statement line's id with
         another movement that duplicates it: the statement prevails (see _settle_twin).
+        cards holds (movement id, product, suffix) read from statements; see _set_statement_cards.
         """
         inserted: list[str] = []
         with self.connect() as db:
@@ -1361,20 +1370,41 @@ class Store:
                 if db.execute(
                     """INSERT OR IGNORE INTO transactions (
                     id,message_id,day,merchant,account,amount_minor,currency,category,kind,
-                    decision,reason,owner) VALUES (:id,:message_id,:day,:merchant,:account,
-                    :amount_minor,:currency,:category,:kind,NULL,:reason,:owner)""",
-                    {"owner": PRIMARY_OWNER, **event},
+                    decision,reason,owner,card_product,card_suffix) VALUES (:id,:message_id,:day,:merchant,
+                    :account,:amount_minor,:currency,:category,:kind,NULL,:reason,:owner,
+                    :card_product,:card_suffix)""",
+                    {"owner": PRIMARY_OWNER, "card_product": None, "card_suffix": None, **event},
                 ).rowcount:
                     inserted.append(event["id"])
                     self._audit(db, "statement-import", event["id"], event["message_id"])
             self._flag_between_owners(db, inserted)
             for line_id, twin_id in twins or []:
                 self._settle_twin(db, line_id, twin_id)
+            self._set_statement_cards(db, cards or [])
             # Fixed wordings the owners confirmed first; then the person's own rules, with the
             # same safeguards as for notices. Ollama never decides.
             self._decide_fixed_statement_lines(db)
         self.apply_rules()
         return len(inserted)
+
+    @staticmethod
+    def _set_statement_cards(db: sqlite3.Connection, cards: list[tuple[str, str, str]]) -> None:
+        """Fill the card a statement shows; it never replaces a number the notice gave."""
+        for row_id, product, suffix in cards:
+            row = db.execute(
+                "SELECT card_product, card_suffix FROM transactions WHERE id=?", (row_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            if row["card_suffix"] is None:
+                db.execute(
+                    "UPDATE transactions SET card_product=?, card_suffix=? WHERE id=?", (product, suffix, row_id),
+                )
+            elif row["card_suffix"] == suffix and row["card_product"] is None:
+                db.execute("UPDATE transactions SET card_product=? WHERE id=?", (product, row_id))
+            else:
+                continue
+            Store._audit(db, "card-from-statement", row_id, f"{product}:*{suffix}")
 
     def _record_checks(self, db: sqlite3.Connection, checks: list[dict]) -> None:
         """Upsert each statement's reconciliation figures, audited; an owner never changes."""
