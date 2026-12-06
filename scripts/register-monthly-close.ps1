@@ -27,9 +27,10 @@ if ($runner.Contains('"') -or $DataDir.Contains('"')) { throw "Ruta no valida." 
 
 function ConvertTo-XmlText([string]$Value) { [System.Security.SecurityElement]::Escape($Value) }
 
-# Last day of every month at 22:00. StartWhenAvailable runs a missed close as soon as the
-# computer is on and the session is open; Python decides which month is due, so a late
-# or repeated run never closes a month twice.
+# Day 2 of every month at 22:00 closes the month before (CLOSING_DAY and CLOSING_HOUR in
+# monthly_close.main). StartWhenAvailable runs a missed close as soon as the computer is on
+# and the session is open; Python decides which month is due, so a late or repeated run
+# never closes a month twice.
 $arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}" scheduled -DataDir "{1}"' -f $runner, $DataDir
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $start = (Get-Date).ToString("yyyy-MM-dd") + "T22:00:00"
@@ -38,7 +39,7 @@ $months = (
     "October", "November", "December"
 ) | ForEach-Object { "<$_ />" }
 $description = (
-    "Cierre mensual: el ultimo dia de cada mes a las 22:00, o al encender el equipo si esa hora se perdio. " +
+    "Cierre mensual: el dia 2 de cada mes a las 22:00 cierra el mes anterior, o al encender el equipo si esa hora se perdio. " +
     "Lee los buzones en solo lectura, concilia extractos y escribe el resumen; nunca envia correo ni decide gastos. " +
     "Si la sesion de Gmail vencio, abre el inicio de sesion de Google y espera 15 minutos. Requiere sesion Windows abierta."
 )
@@ -53,7 +54,7 @@ $xml = @"
       <StartBoundary>$start</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByMonth>
-        <DaysOfMonth><Day>Last</Day></DaysOfMonth>
+        <DaysOfMonth><Day>2</Day></DaysOfMonth>
         <Months>$($months -join '')</Months>
       </ScheduleByMonth>
     </CalendarTrigger>

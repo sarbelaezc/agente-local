@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import calendar
 import functools
 import hashlib
 import json
@@ -149,6 +148,9 @@ def months(start: date, end: date) -> list[str]:
     return result
 
 
+# A month closes on this local day of the next month from this hour, so the notices of
+# its last day have arrived. Keep in sync with scripts/register-monthly-close.ps1.
+CLOSING_DAY = 2
 CLOSING_HOUR = 22
 # The scheduled close opens Google's sign-in when a member's Gmail session expired and
 # waits this long for them before stopping.
@@ -156,18 +158,18 @@ RELOGIN_MINUTES = 15
 
 
 def due_close_month(now: datetime, timezone: str, last_closed: str | None) -> str | None:
-    """Most recent month whose close is due (last local day from 22:00) and not yet done.
+    """Most recent month whose close is due (day 2 of the next month from 22:00) and not yet done.
 
-    A run delayed because the computer was off, for example the next morning, closes
-    the month that just ended; a month already closed is never closed again.
+    A run delayed because the computer was off, for example a few days later, closes
+    the month that ended; a month already closed is never closed again.
     """
     if now.tzinfo is None:
         raise ValueError("El reloj del cierre necesita zona horaria explicita.")
     local = now.astimezone(ZoneInfo(timezone))
-    if local.day == calendar.monthrange(local.year, local.month)[1] and local.hour >= CLOSING_HOUR:
-        month = local.strftime("%Y-%m")
-    else:
-        month = (local.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    month_ago = local.replace(day=1) - timedelta(days=1)
+    if (local.day, local.hour) < (CLOSING_DAY, CLOSING_HOUR):
+        month_ago = month_ago.replace(day=1) - timedelta(days=1)
+    month = month_ago.strftime("%Y-%m")
     if last_closed is not None and month <= last_closed:
         return None
     return month

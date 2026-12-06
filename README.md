@@ -110,8 +110,8 @@ También puedes habilitarlo solo para la terminal actual con
   titulares, buzones y Ollama), el paso 0 del panel (cuentas, categorías y remitentes
   aprobados) y, opcionalmente, `statements.json` y `credit_ledgers.json`. Ver
   [docs/configuracion.md](docs/configuracion.md).
-- **Uso.** `import` para leer y revisar; la tarea programada cierra el mes el
-  último día a las 22:00. Los extractos se buscan en todos los buzones y cada uno
+- **Uso.** `import` para leer y revisar; la tarea programada cierra cada mes el
+  día 2 del mes siguiente a las 22:00. Los extractos se buscan en todos los buzones y cada uno
   se concilia con los movimientos de su titular. Cuando los extractos de todos los titulares
   cuadran y no queda nada pendiente, el mes se marca solo como **Conciliado**. Si
   aparece una tarjeta de crédito con un número nuevo, el panel pregunta si
