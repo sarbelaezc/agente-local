@@ -172,6 +172,19 @@ def test_the_same_number_of_two_owners_is_two_cards(make_store):
     assert [card["owner"] for card in store.state()["cards"]] == ["titular1", "titular2"]
 
 
+def test_an_account_named_after_a_card_is_that_card(make_store):
+    store = make_store()
+    store.record_statements([check("TARJETA_MASTERCARD", "2026-01-01", "2026-01-31", "5419")], [])
+    purchase(store, "notice", card_suffix="5419")
+    purchase(store, "file", account="TC *5419")
+    purchase(store, "unknown", account="TC *7777")
+    purchase(store, "savings", account="Ahorros *6562")
+    assert card_key(store, "file") == card_key(store, "notice") == "titular1|TARJETA_MASTERCARD|5419"
+    assert card_key(store, "unknown") == "titular1||7777"
+    assert card_key(store, "savings") is None
+    assert card_of(store, "file") == (None, None)  # read from the account; the stored row is untouched
+
+
 def test_an_unknown_number_is_a_card_of_its_own(make_store):
     store = make_store()
     purchase(store, "a", card_suffix="7777")
