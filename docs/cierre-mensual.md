@@ -493,14 +493,18 @@ Fiducuenta, crédito de consumo e hipotecario):
   entra pendiente a su nombre. Si el mismo extracto de un producto
   (mismo número y corte) llega a los buzones de dos titulares, no se sabe de quién es:
   la conciliación se detiene sin importar nada.
-- **Número de la tarjeta.** Cada movimiento de compra con tarjeta de crédito guarda
+- **Número de la tarjeta.** Cada movimiento con tarjeta de crédito guarda
   su franquicia y sus últimos 4 dígitos para el
-  [gasto por medio de pago](#el-panel). El número sale del aviso («con tu T.Cred
-  *NNNN», solo si nombra exactamente un número de tarjeta de crédito; no en ingresos ni pagos de tarjeta) o de
+  [gasto por medio de pago](#el-panel). El número sale del aviso (cualquier
+  movimiento del aviso salvo ingresos y pagos de tarjeta, cuando el texto nombra
+  exactamente un número de tarjeta de crédito, como «con tu T.Cred *NNNN») o de
   los extractos, nunca del modelo. En cada conciliación, cada línea de un extracto
   de tarjeta (Visa, Master, Amex) que coincide con un movimiento, o que se importa
   por faltar, le da su franquicia y su número solo si aún no tiene número (o añade
-  la franquicia al mismo número); nunca reemplaza el del aviso. Queda auditado como
+  la franquicia al mismo número); nunca reemplaza el del aviso. Como la línea se
+  empareja solo por titular, moneda, valor y fecha, el extracto no da su tarjeta a
+  un ingreso ni a un movimiento de la cuenta de ahorros, de otro producto que no es
+  tarjeta (Fiducuenta, créditos, Protección) o de una cuenta excluida. Queda auditado como
   `card-from-statement`. Los avisos anteriores sin extracto completan su número con
   el siguiente corte; un movimiento sin evidencia queda «Sin identificar». No se
   releen los buzones para completarlos.
@@ -964,7 +968,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   auditado igual que en Decisión. Solo hay un movimiento abierto a la vez: abrir
   otro cierra el anterior. Al guardar, la tarjeta se cierra y la vista queda en
   ese movimiento, resaltado un momento; si cambió de categoría, se abre su
-  categoría nueva.
+  categoría nueva. Cada línea de movimiento muestra su tarjeta («Visa *1234») cuando
+  la tiene.
 - Cada cifra muestra su valor al pasar el mouse, tocar o llegar con el teclado.
 
 **Año**
@@ -982,7 +987,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
 - **Medio de pago.** «Categorías del año» tiene el mismo interruptor «Categoría |
   Medio de pago»; la elección es una sola para Mes y Año y se guarda en la
   dirección (`by=medio`). Con «Medio de pago» pasa a «Medios de pago del año» y
-  «Totales mensuales por medio de pago» apila los medios por mes. Al abrir un
+  «Totales mensuales por medio de pago» apila los medios por mes. La lista muestra
+  hasta 12 medios y «Sin identificar» siempre queda visible al final. Al abrir un
   medio, la tarjeta muestra sus categorías (con «Todos los medios» para volver) y
   los totales mensuales apilan solo las categorías de ese medio.
 - **Inversiones y créditos:** una gráfica de línea para cada grupo con el saldo
