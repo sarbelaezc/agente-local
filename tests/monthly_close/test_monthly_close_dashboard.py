@@ -712,6 +712,69 @@ def test_category_chart_uses_unique_consistent_colors_for_every_category(dashboa
     assert month_colors == year_colors
 
 
+def import_card_purchases(page, store, month):
+    """Two decided Visa *0002 purchases and a larger one paid from an unknown account."""
+    day = month + "-09"
+    store.import_message("visa", [
+        movement("visa-1", "FARMACIA", message_id="visa", day=day, amount_minor=12000, category="Salud y farmacia",
+                 decision="personal", card_product="TARJETA_VISA", card_suffix="0002"),
+        movement("visa-2", "TAXI", message_id="visa", day=day, amount_minor=3000, category="Transporte",
+                 decision="personal", card_product="TARJETA_VISA", card_suffix="0002"),
+        movement("unknown", "TIENDA", message_id="visa", day=day, amount_minor=500000, account="Desconocida",
+                 decision="personal"),
+    ])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+
+
+def test_spending_can_be_seen_by_payment_method(dashboard):
+    page, store, month, _ = dashboard
+    import_card_purchases(page, store, month)
+    chart = page.locator("#category-chart")
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    expect(page.get_by_role("heading", name="Gasto por medio de pago")).to_be_visible()
+    rows = chart.locator(".legend-row").all_inner_texts()
+    visa = next(row for row in rows if "Visa *0002" in row)
+    assert "150,00" in visa
+    assert "Sin identificar" in rows[-1]
+    assert page.evaluate("new URLSearchParams(location.search).get('by')") == "medio"
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    expect(page.get_by_role("button", name="Medio de pago", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(chart.locator(".legend-row").filter(has_text="Visa *0002")).to_have_count(1)
+    page.get_by_role("button", name="Categoría", exact=True).click()
+    expect(page.get_by_role("heading", name="Gasto por categoría")).to_be_visible()
+    assert page.evaluate("new URLSearchParams(location.search).get('by')") is None
+
+
+def test_opening_a_payment_method_shows_its_categories(dashboard):
+    page, store, month, _ = dashboard
+    import_card_purchases(page, store, month)
+    chart = page.locator("#category-chart")
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    chart.locator(".legend-row").filter(has_text="Visa *0002").click()
+    back = chart.get_by_role("button", name="Todos los medios")
+    expect(back).to_be_visible()
+    labels = chart.locator(".legend-label").all_text_contents()
+    assert sorted(labels) == ["Salud y farmacia", "Transporte"]
+    back.click()
+    expect(back).to_have_count(0)
+    expect(chart.locator(".legend-row").filter(has_text="Sin identificar")).to_have_count(1)
+
+
+def test_a_movement_line_names_its_card(dashboard):
+    page, store, month, _ = dashboard
+    import_card_purchases(page, store, month)
+    page.evaluate("() => document.querySelectorAll('#category-details details').forEach(d => { d.open = true; })")
+    expect(page.locator("#category-details").get_by_text("Visa *0002").first).to_be_visible()
+
+
+def test_the_payment_accounts_card_is_gone(dashboard):
+    page, _, _, _ = dashboard
+    assert page.locator("#account-ranking").count() == 0
+    assert page.get_by_text("Cuentas de pago").count() == 0
+
+
 def test_primary_buttons_have_readable_contrast_in_both_themes(dashboard):
     page, _, _, _ = dashboard
     for theme in in_both_themes(page):

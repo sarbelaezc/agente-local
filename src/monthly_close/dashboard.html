@@ -161,6 +161,10 @@
     .owner-switch { display: inline-flex; gap: 6px; }
     .owner-switch button { min-height: 38px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: var(--surf); color: var(--ink2); font-size: 14px; }
     .owner-switch button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+    /* «Categoría | Medio de pago» in a chart card's header, the same pills as the owner switch. */
+    .breakdown-switch button { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+    .medium-back { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .medium-back strong { overflow-wrap: anywhere; }
     .month-chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; scrollbar-width: none; }
     .chip { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; background: var(--surf); color: var(--ink2); font-size: 14px; }
     .chip:hover { border-color: var(--ink2); }
@@ -254,7 +258,7 @@
     .day-cell.today { outline: 2px solid var(--ink); outline-offset: -1px; }
     .day-number { display: block; color: var(--ink); font-size: 12px; font-weight: 600; text-align: left; }
     .day-amount { display: block; color: var(--ink); font-size: 10.5px; font-weight: 700; overflow-wrap: anywhere; }
-    .legend, .rank-list, .account-list { display: flex; flex-direction: column; gap: 6px; }
+    .legend, .rank-list { display: flex; flex-direction: column; gap: 6px; }
     /* Legend under a chart, flowing in rows like in the reference dashboard's yearly view. */
     .legend-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; color: var(--ink2); font-size: 12.5px; }
     .legend-inline .legend-label { color: var(--ink2); gap: 6px; }
@@ -522,7 +526,7 @@
               <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3>Gasto por categoría</h3><p>Parte del gasto personal y familiar del mes</p></div></div>
+              <div class="card-header"><div><h3 id="category-chart-title">Gasto por categoría</h3><p id="category-chart-note">Parte del gasto personal y familiar del mes</p></div><div id="month-breakdown-switch"></div></div>
               <div id="category-chart" class="chart-wrap"></div>
             </article>
             <article class="card">
@@ -545,10 +549,6 @@
             <article class="card" id="statements-card" hidden>
               <div class="card-header"><div><h3>Extractos y saldos</h3><p>Conciliación con los extractos del banco y último saldo conocido de inversiones y créditos</p></div></div>
               <div id="statement-sections"></div>
-            </article>
-            <article class="card">
-              <div class="card-header"><div><h3>Cuentas de pago</h3><p>Según los datos disponibles en la importación</p></div></div>
-              <div id="account-ranking" class="account-list"></div>
             </article>
             <article class="card">
               <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por importe decidido</p></div></div>
@@ -699,6 +699,11 @@
         months: [],
         selectedDay: null, // { key: "month|owner", day }
         categoryColors: new Map(),
+        // How the spending charts split the money: by category or by card or account ("medium").
+        breakdown: initialParams.get("by") === "medio" ? "medium" : "category",
+        // The medium whose categories are open; it never goes in the URL.
+        medium: null,
+        mediumColors: new Map(),
         pendingLimit: 50,
         historyLimit: 50,
         failureLimit: 50
@@ -710,6 +715,7 @@
       const ownerColors = [palette[0], palette[3], palette[2], palette[4]];
       // The seven spending categories keep the colors they have in the reference dashboard.
       const sharedCategories = ["Domicilios y restaurantes", "Compras", "Salud y farmacia", "Transporte", "Suscripciones", "Mercado y tiendas", "Otros gastos"];
+      const earthColors = ["#9a8c7a", "#6f8796", "#a5765a", "#6e8f78", "#8d7a99", "#a08f4f", "#7d7d7d"];
       function cssColor(name) {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#8a8984";
       }
@@ -721,12 +727,39 @@
         const others = Array.from(categories).filter(category => !sharedCategories.includes(category)).sort((a, b) => a.localeCompare(b, "es"));
         const colors = new Map(sharedCategories.map((category, index) => [category, cssColor(`--s${index + 1}`)]));
         // Categories outside the shared seven get muted earth tones, so they never look like one of them.
-        const earth = ["#9a8c7a", "#6f8796", "#a5765a", "#6e8f78", "#8d7a99", "#a08f4f", "#7d7d7d"];
-        others.forEach((category, index) => colors.set(category, earth[index % earth.length]));
+        others.forEach((category, index) => colors.set(category, earthColors[index % earthColors.length]));
         return colors;
       }
       function categoryColor(category) {
         return state.categoryColors.get(category);
+      }
+      function cardLabel(key) {
+        const card = safeArray(state.data && state.data.cards).find(item => item && item.key === key);
+        return card && typeof card.label === "string" ? card.label : null;
+      }
+      // The card of a movement, else its account, else nothing known.
+      function mediumOf(tx) {
+        const card = typeof tx.card === "string" ? cardLabel(tx.card) : null;
+        if (card) {
+          const owner = tx.card.split("|")[0];
+          return { key: tx.card, label: state.owner === "hogar" ? `${card} · ${ownerLabel(owner)}` : card };
+        }
+        const account = typeof tx.account === "string" ? tx.account.trim() : "";
+        if (account && account.toLocaleLowerCase("es") !== "desconocida") return { key: `account:${account}`, label: itemText(account) };
+        return { key: "none", label: "Sin identificar" };
+      }
+      // Every medium keeps its colour in every view: the category palette, in the order of the keys.
+      function mediumColorsFor(data) {
+        const keys = new Set();
+        safeArray(data.transactions).forEach(tx => {
+          if (tx && typeof tx === "object") keys.add(mediumOf(tx).key);
+        });
+        keys.delete("none");
+        const all = [...sharedCategories.map((_, index) => cssColor(`--s${index + 1}`)), ...earthColors];
+        return new Map(Array.from(keys).sort().map((key, index) => [key, all[index % all.length]]));
+      }
+      function mediumColor(key) {
+        return key === "none" ? "var(--muted)" : state.mediumColors.get(key) || "var(--muted)";
       }
       const monthNames = Array.from({ length: 12 }, (_, month) =>
         new Intl.DateTimeFormat("es", { month: "short", timeZone: "UTC" })
@@ -937,6 +970,8 @@
         url.searchParams.set("month", state.month);
         url.searchParams.set("year", state.year);
         url.searchParams.set("owner", state.owner);
+        if (state.breakdown === "medium") url.searchParams.set("by", "medio");
+        else url.searchParams.delete("by");
         url.searchParams.delete("currency");
         history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
       }
@@ -963,6 +998,8 @@
       function appendFlags(host, tx) {
         const flags = [];
         if (state.owner === "hogar") flags.push(ownerTag(tx.owner));
+        const card = typeof tx.card === "string" ? cardLabel(tx.card) : null;
+        if (card) flags.push(el("span", "flag-tag", card));
         if (tx.category_uncertain === 1) flags.push(el("span", "flag-tag", "Categoría por confirmar"));
         if (tx.between_owners === 1) flags.push(el("span", "flag-tag", "Entre titulares · no cuenta en Hogar"));
         if (typeof tx.note === "string" && tx.note) flags.push(el("span", "flag-tag", tx.note));
@@ -1387,6 +1424,7 @@
         const data = state.data;
         if (!data) return;
         state.categoryColors = categoryColorsFor(data);
+        state.mediumColors = mediumColorsFor(data);
         const configured = data.configured && data.config && typeof data.config === "object";
         $("#setup-area").hidden = configured;
         $("#dashboard-area").hidden = !configured;
@@ -1599,10 +1637,10 @@
           return digits ? `Tarjeta *${digits[1]}` : tx.merchant;
         }, "Sin tarjeta", items => items);
         renderCalendar(inMonth, monthDate);
-        renderDonut(decisions);
+        $("#month-breakdown-switch").replaceChildren(breakdownSwitch());
+        renderMonthBreakdown(decisions);
         renderCumulative(inMonth, monthDate);
         renderWeekdays(decisions);
-        renderRanking("#account-ranking", decisions, tx => tx.account, "Sin cuenta");
         renderRanking("#merchant-ranking", decisions, merchantKey, "Sin comercio");
         renderCategoryDetails(inMonth);
         renderStatements();
@@ -1820,33 +1858,109 @@
         host.append(body);
       }
 
-      function renderDonut(items) {
+      // «Categoría | Medio de pago»: every switch of the page shows the same choice.
+      function breakdownSwitch() {
+        const group = el("div", "owner-switch breakdown-switch");
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", "Repartir el gasto por");
+        [["category", "Categoría"], ["medium", "Medio de pago"]].forEach(([value, text]) => {
+          const button = el("button", "", text);
+          button.type = "button";
+          button.dataset.breakdown = value;
+          button.setAttribute("aria-pressed", String(state.breakdown === value));
+          button.addEventListener("click", () => {
+            if (state.breakdown === value) return;
+            state.breakdown = value;
+            state.medium = null;
+            document.querySelectorAll(".breakdown-switch button").forEach(other =>
+              other.setAttribute("aria-pressed", String(other.dataset.breakdown === value)));
+            syncUrl();
+            renderMonthBreakdown();
+          });
+          group.append(button);
+        });
+        return group;
+      }
+
+      // Totals by key, largest first; «Sin identificar» always goes last.
+      function groupEntries(items, keyOf) {
+        const groups = new Map();
+        items.forEach(tx => {
+          const { key, label } = keyOf(tx);
+          const entry = groups.get(key) || { key, label, amount: 0 };
+          entry.amount += Math.abs(tx.amount_minor);
+          groups.set(key, entry);
+        });
+        return Array.from(groups.values()).filter(entry => entry.amount > 0)
+          .sort((a, b) => (a.key === "none") - (b.key === "none") || b.amount - a.amount);
+      }
+      function categoryEntries(items) {
+        return groupEntries(items, tx => {
+          const category = itemText(tx.category);
+          return { key: category, label: category };
+        });
+      }
+
+      // The month's spending card: by category, by medium, or the categories of one medium.
+      function renderMonthBreakdown(decisions = counted(transactions().filter(tx => monthOf(tx) === state.month))) {
+        const host = $("#category-chart");
+        const byMedium = state.breakdown === "medium";
+        $("#category-chart-title").textContent = byMedium ? "Gasto por medio de pago" : "Gasto por categoría";
+        if (!byMedium) {
+          $("#category-chart-note").textContent = "Parte del gasto personal y familiar del mes";
+          renderDonut(categoryEntries(decisions), categoryColor, openCategoryDetail, "Gasto por categoría");
+          return;
+        }
+        const own = state.medium == null ? [] : decisions.filter(tx => mediumOf(tx).key === state.medium);
+        if (!own.length) state.medium = null;
+        if (state.medium == null) {
+          $("#category-chart-note").textContent = "Tarjeta o cuenta de cada gasto; toca una para ver sus categorías";
+          renderDonut(groupEntries(decisions, mediumOf), mediumColor, key => {
+            state.medium = key;
+            renderMonthBreakdown();
+            const back = $("#category-chart .medium-back button");
+            if (back) back.focus();
+          }, "Gasto por medio de pago", "ver sus categorías");
+          return;
+        }
+        const name = mediumOf(own[0]).label;
+        $("#category-chart-note").textContent = "Categorías del medio elegido; toca una para ver sus movimientos";
+        renderDonut(categoryEntries(own), categoryColor, openCategoryDetail, `Gasto de ${name} por categoría`);
+        const back = el("button", "button small", "Todos los medios");
+        back.type = "button";
+        back.addEventListener("click", () => {
+          state.medium = null;
+          renderMonthBreakdown();
+          const row = $("#category-chart .legend-row");
+          if (row) row.focus();
+        });
+        const header = el("div", "medium-back");
+        header.append(el("strong", "", name), back);
+        host.prepend(header);
+      }
+
+      // A ring of entries {key, label, amount} with its legend; touching one calls onPick(key).
+      function renderDonut(entries, colorOf, onPick, label, pickHint = "ver sus movimientos") {
         const host = $("#category-chart");
         host.replaceChildren();
-        const groups = new Map();
-        counted(items).forEach(tx => {
-          const category = itemText(tx.category);
-          groups.set(category, (groups.get(category) || 0) + Math.abs(tx.amount_minor));
-        });
-        const entries = Array.from(groups).filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]);
-        const grandTotal = entries.reduce((sumAmount, entry) => sumAmount + entry[1], 0);
+        const grandTotal = entries.reduce((sumAmount, entry) => sumAmount + entry.amount, 0);
         if (!grandTotal) { host.append(el("div", "empty-state", "No hay importes decididos para graficar.")); return; }
-        const svg = svgEl("svg", { id: "category-chart-svg", viewBox: "0 0 240 190", role: "img", "aria-label": `Gasto por categoría: ${entries.map(([category, amount]) => `${category} ${Math.round(amount * 100 / grandTotal)} %`).join(", ")}` });
+        const svg = svgEl("svg", { id: "category-chart-svg", viewBox: "0 0 240 190", role: "img", "aria-label": `${label}: ${entries.map(entry => `${entry.label} ${Math.round(entry.amount * 100 / grandTotal)} %`).join(", ")}` });
         const cx = 120, cy = 95, outer = 84, inner = 54;
         const point = (radius, angle) => `${(cx + radius * Math.sin(angle)).toFixed(2)} ${(cy - radius * Math.cos(angle)).toFixed(2)}`;
         let angle = 0;
-        entries.forEach(([category, amount]) => {
-          const sweep = 2 * Math.PI * amount / grandTotal;
+        entries.forEach(entry => {
+          const sweep = 2 * Math.PI * entry.amount / grandTotal;
           // A full ring cannot be one arc: its start and end points would coincide.
           const pieces = sweep >= 2 * Math.PI - 1e-9 ? [[0, Math.PI], [Math.PI, 2 * Math.PI]] : [[angle, angle + sweep]];
           const d = pieces.map(([from, to]) => {
             const large = to - from > Math.PI ? 1 : 0;
             return `M ${point(outer, from)} A ${outer} ${outer} 0 ${large} 1 ${point(outer, to)} L ${point(inner, to)} A ${inner} ${inner} 0 ${large} 0 ${point(inner, from)} Z`;
           }).join(" ");
-          const slice = svgEl("path", { d, fill: categoryColor(category), stroke: "var(--surface)", "stroke-width": entries.length > 1 ? 2 : 0, "stroke-linejoin": "round" });
-          setTip(slice, `${category}: ${formatMoney(amount)} (${(amount * 100 / grandTotal).toFixed(1).replace(".", ",")} %) · toca para ver sus movimientos`);
+          const slice = svgEl("path", { d, fill: colorOf(entry.key), stroke: "var(--surface)", "stroke-width": entries.length > 1 ? 2 : 0, "stroke-linejoin": "round" });
+          setTip(slice, `${entry.label}: ${formatMoney(entry.amount)} (${(entry.amount * 100 / grandTotal).toFixed(1).replace(".", ",")} %) · toca para ${pickHint}`);
           slice.classList.add("jump");
-          slice.addEventListener("click", () => openCategoryDetail(category));
+          slice.addEventListener("click", () => onPick(entry.key));
           svg.append(slice);
           angle += sweep;
         });
@@ -1863,18 +1977,18 @@
         svg.append(center, caption);
         host.append(svg);
         const legend = el("div", "legend");
-        entries.forEach(([category, amount]) => {
+        entries.forEach(entry => {
           const row = el("button", "legend-row link-button");
           row.type = "button";
-          row.setAttribute("aria-label", `${category}: ${formatMoney(amount)}. Ver sus movimientos en Detalle por categoría`);
-          row.addEventListener("click", () => openCategoryDetail(category));
-          const label = el("span", "legend-label");
+          row.setAttribute("aria-label", `${entry.label}: ${formatMoney(entry.amount)}. ${capitalize(pickHint)}`);
+          row.addEventListener("click", () => onPick(entry.key));
+          const name = el("span", "legend-label");
           const swatch = el("span", "swatch");
-          swatch.style.backgroundColor = categoryColor(category);
-          label.append(swatch, el("span", "", category));
+          swatch.style.backgroundColor = colorOf(entry.key);
+          name.append(swatch, el("span", "", entry.label));
           const value = el("span", "legend-value");
-          value.append(el("small", "", `${Math.round(amount * 100 / grandTotal)} %`), el("strong", "", formatMoney(amount)));
-          row.append(label, value);
+          value.append(el("small", "", `${Math.round(entry.amount * 100 / grandTotal)} %`), el("strong", "", formatMoney(entry.amount)));
+          row.append(name, value);
           legend.append(row);
         });
         host.append(legend);
@@ -3466,6 +3580,7 @@
         const button = event.target.closest("button[data-owner]");
         if (!button) return;
         state.owner = button.dataset.owner;
+        state.medium = null;
         state.pendingLimit = decisionPageSize;
         state.historyLimit = decisionPageSize;
         renderOwnerSwitch();
