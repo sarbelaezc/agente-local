@@ -18,6 +18,7 @@ LOG_DIR = "logs"
 KEEP = 10
 # 20261130-220001-scheduled.log: sortable by name, one per execution.
 LOG_NAME = re.compile(r"\d{8}-\d{6}-[a-z][a-z-]{0,40}\.log")
+COLOR = re.compile(r"\x1b\[[0-9;]*m")  # terminal colors never reach the log
 
 
 class _Tee:
@@ -30,7 +31,7 @@ class _Tee:
     def write(self, text: str) -> int:
         written = self._stream.write(text)
         if not text.startswith("\r"):  # the progress bar redraws its own line
-            self._log.write(text)
+            self._log.write(COLOR.sub("", text))
         return written
 
     def flush(self) -> None:

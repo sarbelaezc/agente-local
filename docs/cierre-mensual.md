@@ -159,6 +159,9 @@ error.
   Detalle en el registro: …\MonthlyCloseAgent\logs\20261206-101500-import.log
   ```
 
+  En una consola, el total final sale en verde y las líneas de «Atencion:» en amarillo;
+  la salida redirigida, el registro y `NO_COLOR` quedan sin color.
+
   Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
   sin extraer, movimientos que solo están en los extractos, duplicados marcados
   «No cuenta», un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles

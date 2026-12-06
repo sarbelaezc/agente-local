@@ -58,6 +58,27 @@ def test_a_detail_line_reaches_only_the_run_log(tmp_path, monkeypatch, capsys):
     assert "Sin registro abierto" in capsys.readouterr().out
 
 
+def test_colors_show_on_a_console_but_never_reach_the_log(tmp_path, monkeypatch):
+    class Console(io.StringIO):
+        def isatty(self):
+            return True
+
+    screen = Console()
+    monkeypatch.setattr(sys, "stdout", screen)
+    monkeypatch.setattr(app, "_ansi_ready", lambda: True)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    with run_log.run_log(tmp_path, "scan") as path:
+        app.attention("1 aviso(s) sin extraer.")
+    assert "\x1b[33mAtencion: 1 aviso(s) sin extraer.\x1b[0m" in screen.getvalue()
+    text = path.read_text(encoding="utf-8")
+    assert "Atencion: 1 aviso(s) sin extraer." in text and "\x1b" not in text
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(sys, "stdout", io.StringIO())  # redirected output stays plain
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+
+
 def test_run_log_records_a_stop_and_lets_it_propagate(tmp_path):
     with pytest.raises(SystemExit):
         with run_log.run_log(tmp_path, "scheduled") as path:

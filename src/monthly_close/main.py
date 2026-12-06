@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import functools
 import hashlib
 import json
 import logging
+import os
 import sys
 import traceback
 from contextlib import contextmanager
@@ -351,9 +353,35 @@ def scan(
     )
 
 
+# Yellow for what needs the person, green for the closing total.
+TONES = {"attention": "33", "done": "32"}
+
+
+def paint(text: str, tone: str) -> str:
+    """Color a terminal line; redirected output and NO_COLOR stay plain, and the run log strips it."""
+    if os.environ.get("NO_COLOR") or not getattr(sys.stdout, "isatty", lambda: False)() or not _ansi_ready():
+        return text
+    return f"\x1b[{TONES[tone]}m{text}\x1b[0m"
+
+
+@functools.cache
+def _ansi_ready() -> bool:
+    """Whether the console shows color codes; Windows needs them turned on once."""
+    if os.name != "nt":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.GetStdHandle(-11)  # standard output
+    mode = ctypes.c_ulong()
+    if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        return False
+    return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # virtual terminal processing
+
+
 def attention(text: str) -> None:
     """A line that asks the person to act; it always reaches the terminal."""
-    print(f"Atencion: {text}", flush=True)
+    print(paint(f"Atencion: {text}", "attention"), flush=True)
 
 
 @dataclass(frozen=True)
@@ -1046,10 +1074,11 @@ def run(args: argparse.Namespace) -> None:
     )
     if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)
-        print(
+        print(paint(
             f"Importacion terminada: {len(store.movement_ids() - before)} movimientos nuevos; "
-            f"{store.undecided_count()} por decidir; {len(store.queued_failures())} avisos sin extraer."
-        )
+            f"{store.undecided_count()} por decidir; {len(store.queued_failures())} avisos sin extraer.",
+            "done",
+        ))
         if getattr(args, "log_path", None):
             print(f"Detalle en el registro: {args.log_path}")
 
