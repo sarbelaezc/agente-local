@@ -810,7 +810,7 @@ def test_the_year_follows_the_payment_method_switch(dashboard):
     expect(page.get_by_role("heading", name="Totales mensuales por medio de pago")).to_be_visible()
     media = legend.all_text_contents()
     assert any("Visa *0002" in label for label in media), media
-    assert "Tarjeta A" in media
+    assert "Tarjeta A · Titular uno" in media  # Hogar names whose account it is
     assert media[-1] == "Sin identificar"
     assert "Transporte" not in media
 

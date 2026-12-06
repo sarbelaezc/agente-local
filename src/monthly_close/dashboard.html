@@ -745,8 +745,14 @@
           return { key: tx.card, label: state.owner === "hogar" ? `${card} · ${ownerLabel(owner)}` : card };
         }
         const account = typeof tx.account === "string" ? tx.account.trim() : "";
-        if (account && account.toLocaleLowerCase("es") !== "desconocida") return { key: `account:${account}`, label: itemText(account) };
-        return { key: "none", label: "Sin identificar" };
+        if (!account || account.toLocaleLowerCase("es") === "desconocida") return { key: "none", label: "Sin identificar" };
+        // Each member's account is their own (two members may both pay with a Mastercard);
+        // a card whose number is not known yet says so instead of looking like a whole brand.
+        const name = /^tarjeta de cr[eé]dito\b/i.test(account) ? `${itemText(account)} sin número` : itemText(account);
+        return {
+          key: `account:${tx.owner}:${account}`,
+          label: state.owner === "hogar" ? `${name} · ${ownerLabel(tx.owner)}` : name,
+        };
       }
       // Every medium keeps its colour in every view: the category palette, in the order of the keys.
       function mediumColorsFor(data) {

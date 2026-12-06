@@ -953,9 +953,13 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
 - **Medio de pago.** El encabezado de «Gasto por categoría» tiene el interruptor
   «Categoría | Medio de pago» (por defecto, Categoría). Con «Medio de pago» la
   tarjeta pasa a «Gasto por medio de pago» y reparte el mismo gasto (personal y
-  familiar decidido) por cada tarjeta de crédito («Visa *1234»; en **Hogar**, con el
-  nombre del titular), la cuenta de ahorros y los demás medios, y al final «Sin
-  identificar» (sin tarjeta ni cuenta conocida), de mayor a menor importe. Tocar un
+  familiar decidido) por cada tarjeta de crédito («Mastercard *1234»), la cuenta de
+  ahorros y los demás medios, y al final «Sin identificar» (sin tarjeta ni cuenta
+  conocida), de mayor a menor importe. En **Hogar** cada medio lleva el nombre del
+  titular («Mastercard *1234 · <titular>»), así que dos tarjetas de la misma
+  franquicia nunca se juntan. Un movimiento con tarjeta cuyo número aún no se conoce
+  va con el titular en «Tarjeta de crédito Master sin número» hasta que el siguiente
+  extracto le dé su número. Tocar un
   medio, en la dona o en la lista, muestra sus categorías en la misma tarjeta;
   «Todos los medios» vuelve. Tocar una categoría lleva al detalle como siempre.
   Una tarjeta con número nuevo que respondiste como reemplazo cuenta como una sola,
