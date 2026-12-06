@@ -319,7 +319,7 @@ def test_existing_database_migration_preserves_rows_and_decisions(tmp_path, pref
             :category,:kind,:decision,:reason)""", event,
         )
     store = Store(path)
-    with Store(path).connect() as db:
+    with store.connect() as db:
         row = dict(db.execute("SELECT * FROM transactions").fetchone())
     assert all(row[key] == value for key, value in event.items())
     assert row["exchange_rate"] is None

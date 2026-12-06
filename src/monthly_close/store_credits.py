@@ -203,7 +203,7 @@ class CreditLedgerMixin:
                 "payroll:" + loan["id"]: (source == "payroll", "income", "Descuento de nómina: cuota quincenal",
                                           f"Tu nómina llega neta: se descontó esta cuota del crédito *{suffix}."),
                 "payroll-extra:" + loan["id"]: (source == "bonus", None, f"Abono de prima al crédito *{suffix}: ¿descontado de la prima?",
-                                                f"Tu registro muestra un abono a capital en mes de prima. Si se descontó de la prima, "
+                                                "Tu registro muestra un abono a capital en mes de prima. Si se descontó de la prima, "
                                                 "elige Ingreso; si lo pagaste desde tu cuenta, No cuenta."),
             }
             for twin, (applies, decision, merchant, reason) in twins.items():
