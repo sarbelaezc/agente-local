@@ -505,9 +505,24 @@ Fiducuenta, crédito de consumo e hipotecario):
   empareja solo por titular, moneda, valor y fecha, el extracto no da su tarjeta a
   un ingreso ni a un movimiento de la cuenta de ahorros, de otro producto que no es
   tarjeta (Fiducuenta, créditos, Protección) o de una cuenta excluida. Queda auditado como
-  `card-from-statement`. Los avisos anteriores sin extracto completan su número con
-  el siguiente corte; un movimiento sin evidencia queda «Sin identificar». No se
-  releen los buzones para completarlos.
+  `card-from-statement`. Un movimiento con tarjeta cuyo número no se conoce aparece
+  como «… sin número» hasta que lo dé el siguiente corte o se complete desde su aviso
+  (abajo); uno sin tarjeta ni cuenta conocida queda «Sin identificar».
+
+**Completar la tarjeta desde los avisos.** Un aviso ya importado no se vuelve a leer,
+así que sus movimientos no toman su número hasta el siguiente extracto. Para
+tomarlo ya de los avisos de un rango:
+
+```powershell
+.\scripts\agente-local.ps1 scan -Start 2026-11-01 -End 2026-12-08 -FillCards
+```
+
+Recorre los buzones como un `scan` con fechas (`-End` exclusivo), pero solo abre los
+avisos ya importados y lee de su texto el número «T.Cred \*NNNN», con la misma regla
+que un aviso nuevo. No usa Ollama, no importa avisos nuevos ni extractos, y no
+cambia decisiones, importes ni categorías. Solo completa movimientos sin número,
+cada uno auditado como `card-from-notice`. Al terminar dice cuántos movimientos
+recibieron su número en cada buzón. Repetirlo no cambia nada.
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
   con un importe vacío o sin los dos decimales esperados detiene la lectura;
@@ -1205,6 +1220,7 @@ etiquetas principales:
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
 | `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
+| `card-from-notice` | Número de la tarjeta de un movimiento tomado de su aviso con `scan -FillCards` |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
 | `payroll-deduction-income` | Ingreso espejo de una cuota descontada de la nómina |
 | `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
