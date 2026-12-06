@@ -3190,6 +3190,28 @@
         return button;
       }
 
+      // A pending destination not yet marked between members whose movement has a twin of another
+      // member (same amount and currency, up to 3 days apart, money in the opposite direction):
+      // the same rule the household tile uses. It only informs; marking stays with the user.
+      function receivedLeg(tx) {
+        return tx.decision === "income" || tx.decision === "third_party_payment" || (tx.decision == null && tx.kind === "income");
+      }
+      function betweenHint(entry) {
+        if (!entry.rows.every(tx => counterpartKinds.has(tx.kind) && tx.between_owners !== 1)) return null;
+        const others = safeArray(state.data && state.data.transactions).filter(other => other
+          && other.owner !== entry.owner && counterpartKinds.has(other.kind) && Number.isSafeInteger(other.amount_minor));
+        for (const tx of entry.rows) {
+          const twin = others.find(other => other.amount_minor === tx.amount_minor && txCurrency(other) === txCurrency(tx)
+            && receivedLeg(other) !== receivedLeg(tx) && Math.abs(Date.parse(other.day) - Date.parse(tx.day)) <= 3 * 86400000);
+          if (twin) {
+            const moved = receivedLeg(twin) ? "le llegó" : "envió";
+            return el("p", "hint between-hint", `Parece un traslado con ${ownerLabel(twin.owner)}: el ${shortDate(twin.day)} `
+              + `${moved} el mismo valor. Si es así, marca «Entre titulares».`);
+          }
+        }
+        return null;
+      }
+
       // Cash and investments come from withdrawals and transfers, never from a purchase at a shop,
       // so only those destinations recall where cash goes and that investments set their own category.
       function cashHint(rows, options) {
@@ -3209,6 +3231,8 @@
             const extra = el("div", "decision-actions between-actions");
             extra.append(toggle);
             card.append(extra);
+            const twinHint = !isPrevious && betweenHint(entry);
+            if (twinHint) card.append(twinHint);
           }
           return card;
         }
@@ -3318,6 +3342,8 @@
         const toggle = betweenToggle(entry);
         if (toggle) actions.append(toggle);
         card.append(actions);
+        const twinHint = toggle && !isPrevious && betweenHint(entry);
+        if (twinHint) card.append(twinHint);
         if (options.length) {
           const line = el("label", "check-line");
           line.htmlFor = remember.id;
