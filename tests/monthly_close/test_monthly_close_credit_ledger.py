@@ -1,7 +1,9 @@
 """A credit's payment register as complementary evidence, with a fictitious workbook."""
 from __future__ import annotations
 
+import io
 import json
+import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime
@@ -15,6 +17,7 @@ from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import Preferences
 from monthly_close.store import Store
+from shared.run_log import run_log
 
 HEADER = ["", "Cuota", "Fecha", "Pago", "Abono Capital", "Pago Capital", "Pago Intereses",
           "Seguros y Cargos Adicionales", "Pago Total"]
@@ -87,7 +90,7 @@ def test_register_is_read_only_when_it_matches_the_bank(setup):
         "reason": "Revisar.",
     }])
     lines = app.import_credit_ledgers(store, folder, preferences)
-    assert "3 pagos leidos" in lines[0] and "1 posibles duplicados" in lines[0]
+    assert "3 pagos leidos" in lines[0].line and "1 posibles duplicados" in lines[0].line
     rows = {r["id"]: r for r in store.state()["transactions"]}
     ledger = sorted((r for r in rows.values() if r["id"].startswith("ledger:")), key=lambda r: r["day"])
     assert [(r["day"], r["amount_minor"], r["decision"], r["category"]) for r in ledger] == [
@@ -98,7 +101,7 @@ def test_register_is_read_only_when_it_matches_the_bank(setup):
     assert statement_instalments(store) == 0
     assert "registro de pagos" in rows["own"]["note"] and rows["own"]["decision"] is None
     again = app.import_credit_ledgers(store, folder, preferences)
-    assert "0 nuevos" in again[0]
+    assert "0 nuevos" in again[0].line
 
 
 def save_rows(folder, rows) -> None:
@@ -221,7 +224,7 @@ def test_a_payment_corrected_in_the_register_replaces_the_old_one_and_keeps_its_
     rows[3][8] += 500000
     save_rows(folder, rows)
     lines = app.import_credit_ledgers(store, folder, preferences)
-    assert "2 nuevos, 3 pagos que ya no estan en el registro quitados" in lines[0], lines
+    assert "2 nuevos, 3 pagos que ya no estan en el registro quitados" in lines[0].line, lines
     after = ledger_rows(store)
     assert [(r["day"], r["amount_minor"], r["decision"], r["category"]) for r in after] == [
         ("2026-01-16", 35501000, "family", "Compras"), ("2026-01-30", 74500000, "personal", "Transporte"),
@@ -236,7 +239,7 @@ def test_a_payment_corrected_in_the_register_replaces_the_old_one_and_keeps_its_
     assert "ledger-row-removed" in actions and "ledger-correction" in actions
     # Importing the same register again changes nothing.
     again = app.import_credit_ledgers(store, folder, preferences)
-    assert "0 nuevos, 0 pagos que ya no estan" in again[0]
+    assert "0 nuevos, 0 pagos que ya no estan" in again[0].line
 
 
 def test_a_payment_with_a_new_split_keeps_its_decision_and_shows_the_split(setup):
@@ -248,7 +251,7 @@ def test_a_payment_with_a_new_split_keeps_its_decision_and_shows_the_split(setup
     rows[2][6], rows[2][7] = 49000, 6000  # same total: a different split of interest and insurance
     save_rows(folder, rows)
     lines = app.import_credit_ledgers(store, folder, preferences)
-    assert "0 nuevos, 0 pagos que ya no estan" in lines[0]
+    assert "0 nuevos, 0 pagos que ya no estan" in lines[0].line
     row = next(r for r in ledger_rows(store) if r["id"] == first["id"])
     assert (row["decision"], row["category"]) == ("family", "Compras")
     assert row["note"] == "Capital 300.000 · intereses 49.000 · seguros 6.000"
@@ -375,13 +378,48 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
     report = st.reconcile(statements, [], date(2026, 1, 1))
     store.record_statements(report.checks(), [st.missing_event(c, "Otros gastos", "Otros ingresos") for c in report.missing])
     lines = app.import_credit_ledgers(store, tmp_path, preferences)
-    assert "cuadra con 1 periodos" in lines[0] and "2 cuotas del extracto reemplazadas" in lines[0]
+    assert "cuadra con 1 periodos" in lines[0].line and "2 cuotas del extracto reemplazadas" in lines[0].line
     rows = [r for r in store.state()["transactions"] if r["id"].startswith("ledger:")]
     assert [(r["day"], r["amount_minor"], r["category"]) for r in rows] == [("2026-02-26", 150000053, "Vivienda")]
     assert "pagado desde tu cuenta" in rows[0]["reason"]
     store.set_payroll_deduction("titular1", "3344")
     store.decide(rows[0]["id"], "family")
     assert not any(r["id"].startswith("payroll") for r in store.state()["transactions"])  # not a payroll credit
+
+
+def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "reconcile_statements", lambda *args, **kwargs: {
+        "statements": 152, "matched": 1915, "imported": 2, "duplicates": 0})
+    monkeypatch.setattr(app, "import_credit_ledgers", lambda *args: [
+        app.CreditImport("7736", 0, "Credito *7736: 26 pagos leidos; 0 nuevos."),
+        app.CreditImport("9055", 0, "Credito *9055: 21 pagos leidos; 0 nuevos."),
+        app.CreditImport("2366", 1, "Credito *2366: 12 pagos leidos; 1 nuevos."),
+    ])
+    monkeypatch.setattr(app, "import_invesbot_reports", lambda *args: app.InvesbotImport(
+        8, 1, ["Invesbot Abono casa (titular1): 8 informes leídos; 1 aportes contados de nuevo."],
+        ["Invesbot Abono casa: el informe de julio cuenta más aportes que los registrados; revisa el panel."],
+    ))
+    monkeypatch.setattr(app, "refresh_reconciled_coverage", lambda *args: None)
+    (tmp_path / "statements.json").write_text("{}", encoding="utf-8")
+    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
+        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+    screen = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", screen)
+    with run_log(tmp_path, "scan") as path:
+        app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
+    monkeypatch.undo()
+    assert screen.getvalue().splitlines() == [
+        "Extractos: 152 leidos.",
+        "Atencion: 2 movimientos solo estan en los extractos; quedan pendientes en Decision.",
+        "Creditos *7736 y *9055: cuadran con el banco; sin cambios.",
+        "Atencion: Credito *2366: 12 pagos leidos; 1 nuevos.",
+        "Invesbot: 8 informes leidos; 1 aportes contados de nuevo.",
+        "Atencion: Invesbot Abono casa: el informe de julio cuenta más aportes que los registrados; revisa el panel.",
+    ]
+    log = path.read_text(encoding="utf-8")
+    # The full lines stay in the run log.
+    assert "1915 coinciden con los avisos" in log and "Credito *7736: 26 pagos leidos" in log
+    assert "Invesbot Abono casa (titular1): 8 informes" in log
 
 
 def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, monkeypatch):

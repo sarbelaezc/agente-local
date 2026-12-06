@@ -476,12 +476,13 @@ def test_the_lines_carry_counts_and_the_latest_difference_without_amounts(tmp_pa
     store = make_store()
     insert(store, monthly(months=6))
     monkeypatch.setattr(app.invesbot, "read_reports", lambda data_dir: [july_report(), august_report()])
-    lines = app.import_invesbot_reports(store, tmp_path)
-    assert lines == [
-        "Invesbot Plan Ficticio (titular1): 2 informes leídos; 0 aportes contados de nuevo.",
+    result = app.import_invesbot_reports(store, tmp_path)
+    assert (result.reports, result.restored) == (2, 0)
+    assert result.lines == ["Invesbot Plan Ficticio (titular1): 2 informes leídos; 0 aportes contados de nuevo."]
+    assert result.attention == [
         "Invesbot Plan Ficticio: el informe de agosto cuenta más aportes que los registrados; revisa el panel.",
     ]
-    assert not any("$" in line for line in lines)
+    assert not any("$" in line for line in result.lines + result.attention)
 
 
 def test_an_investment_of_no_reported_plan_is_told_and_nothing_is_restored(tmp_path, monkeypatch, make_store):
@@ -490,9 +491,9 @@ def test_an_investment_of_no_reported_plan_is_told_and_nothing_is_restored(tmp_p
     insert(store, [*monthly(), move("otro", "2026-03-10", merchant="Invesbot Sin Informe"),
                    move("jul", "2026-07-01", decision="exclude")])
     monkeypatch.setattr(app.invesbot, "read_reports", lambda data_dir: [july_report()])
-    lines = app.import_invesbot_reports(store, tmp_path)
-    assert lines == [
-        "Invesbot Plan Ficticio (titular1): 1 informes leídos; 0 aportes contados de nuevo.",
+    result = app.import_invesbot_reports(store, tmp_path)
+    assert result.lines == ["Invesbot Plan Ficticio (titular1): 1 informes leídos; 0 aportes contados de nuevo."]
+    assert result.attention == [
         "Invesbot Plan Ficticio: el informe de julio cuenta más aportes que los registrados; revisa el panel.",
         "Invesbot (titular1): hay aportes de Invesbot que no son de ningún plan con informe; "
         "no se corrige ninguno automáticamente.",

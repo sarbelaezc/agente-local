@@ -127,7 +127,7 @@ function Start-SharedOllama {
         $probe.Close()
     }
     if ($running) {
-        Write-Step "Usando Ollama existente; no se cerrara al terminar."
+        Write-RunLog "Usando Ollama existente; no se cerrara al terminar."
         return $null
     }
     $ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
@@ -287,7 +287,8 @@ try {
     }
     if ($Command -eq "import") {
         if ($Red) { Assert-PanelOnNetwork }
-        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile
+        # Its confirmation stays in the run log; a failure still reaches the terminal.
+        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Configuracion no validada; no se inicia la importacion." }
     }
     if ($needsOllama) {

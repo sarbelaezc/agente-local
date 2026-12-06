@@ -445,6 +445,16 @@ class Store:
             )
             self._audit(db, "extraction-pending", message_id, field)
 
+    def movement_ids(self) -> set[str]:
+        """Ids of every stored movement, to count what a run added."""
+        with self.connect() as db:
+            return {row[0] for row in db.execute("SELECT id FROM transactions")}
+
+    def undecided_count(self) -> int:
+        """Movements still waiting for a decision in the panel."""
+        with self.connect() as db:
+            return db.execute("SELECT COUNT(*) FROM transactions WHERE decision IS NULL").fetchone()[0]
+
     def queued_failures(self) -> list[dict]:
         """Notices waiting in the review queue, with the metadata needed to find them again."""
         with self.connect() as db:

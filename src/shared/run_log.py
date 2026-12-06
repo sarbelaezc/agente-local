@@ -44,6 +44,15 @@ class _Tee:
         return getattr(self._stream, name)
 
 
+def detail(text: str) -> None:
+    """Keep a line only in the run's log; without a log, print it so it is never lost."""
+    out = sys.stdout
+    if isinstance(out, _Tee):
+        out._log.write(text + "\n")
+    else:
+        print(text)
+
+
 def new_log_path(data_dir: Path, command: str, now: datetime | None = None) -> Path:
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     return data_dir / LOG_DIR / f"{stamp}-{command}.log"

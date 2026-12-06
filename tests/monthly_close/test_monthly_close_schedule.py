@@ -44,6 +44,20 @@ def test_run_log_copies_the_output_but_not_progress_redraws(tmp_path, monkeypatc
     assert text.rstrip().endswith("fin: terminado")
 
 
+def test_a_detail_line_reaches_only_the_run_log(tmp_path, monkeypatch, capsys):
+    screen = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", screen)
+    with run_log.run_log(tmp_path, "scan") as path:
+        run_log.detail("Dinero / Banco: 2 filas verificadas")
+        print("Correo: 1 buzon, 1 carpetas")
+    text = path.read_text(encoding="utf-8")
+    assert "Dinero / Banco: 2 filas verificadas" in text and "Correo: 1 buzon" in text
+    assert "Dinero / Banco" not in screen.getvalue() and "Correo: 1 buzon" in screen.getvalue()
+    monkeypatch.undo()
+    run_log.detail("Sin registro abierto")  # without a log it is printed, never lost
+    assert "Sin registro abierto" in capsys.readouterr().out
+
+
 def test_run_log_records_a_stop_and_lets_it_propagate(tmp_path):
     with pytest.raises(SystemExit):
         with run_log.run_log(tmp_path, "scheduled") as path:
