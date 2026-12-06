@@ -1989,10 +1989,12 @@
         svg.append(center, caption);
         host.append(svg);
         const legend = el("div", "legend");
+        // Screen readers hear where picking leads: a category opens its block in Detalle por categoría.
+        const destination = onPick === openCategoryDetail ? "Ver sus movimientos en Detalle por categoría" : capitalize(pickHint);
         entries.forEach(entry => {
           const row = el("button", "legend-row link-button");
           row.type = "button";
-          row.setAttribute("aria-label", `${entry.label}: ${formatMoney(entry.amount)}. ${capitalize(pickHint)}`);
+          row.setAttribute("aria-label", `${entry.label}: ${formatMoney(entry.amount)}. ${destination}`);
           row.addEventListener("click", () => onPick(entry.key));
           const name = el("span", "legend-label");
           const swatch = el("span", "swatch");

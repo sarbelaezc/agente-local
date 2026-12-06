@@ -762,6 +762,20 @@ def test_opening_a_payment_method_shows_its_categories(dashboard):
     expect(chart.locator(".legend-row").filter(has_text="Sin identificar")).to_have_count(1)
 
 
+def test_the_month_legend_says_where_picking_leads(dashboard):
+    page, store, month, _ = dashboard
+    import_card_purchases(page, store, month)
+    chart = page.locator("#category-chart")
+    category = chart.locator(".legend-row").filter(has_text="Transporte")
+    expect(category).to_have_attribute("aria-label", re.compile(r"\. Ver sus movimientos en Detalle por categoría$"))
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    medium = chart.locator(".legend-row").filter(has_text="Visa *0002")
+    expect(medium).to_have_attribute("aria-label", re.compile(r"\. Ver sus categorías$"))
+    medium.click()
+    category = chart.locator(".legend-row").filter(has_text="Transporte")
+    expect(category).to_have_attribute("aria-label", re.compile(r"\. Ver sus movimientos en Detalle por categoría$"))
+
+
 def test_switching_owner_resets_the_open_payment_method(dashboard):
     page, store, month, _ = dashboard
     import_card_purchases(page, store, month)
