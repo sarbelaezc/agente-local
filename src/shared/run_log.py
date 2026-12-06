@@ -18,6 +18,7 @@ LOG_DIR = "logs"
 KEEP = 10
 # 20261130-220001-scheduled.log: sortable by name, one per execution.
 LOG_NAME = re.compile(r"\d{8}-\d{6}-[a-z][a-z-]{0,40}\.log")
+COLOR = re.compile(r"\x1b\[[0-9;]*m")  # terminal colors never reach the log
 
 
 class _Tee:
@@ -30,7 +31,7 @@ class _Tee:
     def write(self, text: str) -> int:
         written = self._stream.write(text)
         if not text.startswith("\r"):  # the progress bar redraws its own line
-            self._log.write(text)
+            self._log.write(COLOR.sub("", text))
         return written
 
     def flush(self) -> None:
@@ -42,6 +43,15 @@ class _Tee:
 
     def __getattr__(self, name: str):
         return getattr(self._stream, name)
+
+
+def detail(text: str) -> None:
+    """Keep a line only in the run's log; without a log, print it so it is never lost."""
+    out = sys.stdout
+    if isinstance(out, _Tee):
+        out._log.write(text + "\n")
+    else:
+        print(text)
 
 
 def new_log_path(data_dir: Path, command: str, now: datetime | None = None) -> Path:

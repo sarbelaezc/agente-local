@@ -319,7 +319,7 @@ def test_existing_database_migration_preserves_rows_and_decisions(tmp_path, pref
             :category,:kind,:decision,:reason)""", event,
         )
     store = Store(path)
-    with Store(path).connect() as db:
+    with store.connect() as db:
         row = dict(db.execute("SELECT * FROM transactions").fetchone())
     assert all(row[key] == value for key, value in event.items())
     assert row["exchange_rate"] is None
@@ -414,10 +414,10 @@ def decided_store(make_store):
     (lambda s: s.decide("a", "inventada"), "Decision no reconocida"),
     (lambda s: s.decide("a", "personal", exchange_rate="4000"), "solo aplica a movimientos USD"),
     (lambda s: s.decide("a", "personal", currency="EUR"), "corregir COP/USD"),
-    (lambda s: s.decide_group("santiago", "com:nadie", "personal"), "sin movimientos por decidir"),
-    (lambda s: s.mark_between_owners("santiago", "com:TIENDA LUNA", "si"), "entre titulares invalida"),
-    (lambda s: s.mark_between_owners("santiago", "com:nadie", True), "Destino sin movimientos"),
-    (lambda s: s.delete_group_rule("santiago", "com:nadie"), "Regla de destino inexistente"),
+    (lambda s: s.decide_group("titular1", "com:nadie", "personal"), "sin movimientos por decidir"),
+    (lambda s: s.mark_between_owners("titular1", "com:TIENDA LUNA", "si"), "entre titulares invalida"),
+    (lambda s: s.mark_between_owners("titular1", "com:nadie", True), "Destino sin movimientos"),
+    (lambda s: s.delete_group_rule("titular1", "com:nadie"), "Regla de destino inexistente"),
     (lambda s: s.coverage("2026-13", "reviewed", "nota"), "Mes invalido"),
     (lambda s: s.coverage("2026-10", "cerrado", "nota"), "Estado de cobertura invalido"),
 ])
@@ -429,7 +429,7 @@ def test_invalid_store_changes_are_refused_and_change_nothing(decided_store, cal
 
 
 def test_a_destination_mark_can_apply_without_being_remembered(decided_store):
-    assert decided_store.mark_between_owners("santiago", "com:TIENDA LUNA", True) == 1
+    assert decided_store.mark_between_owners("titular1", "com:TIENDA LUNA", True) == 1
     with decided_store.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM group_rules").fetchone()[0] == 0
 
@@ -445,7 +445,7 @@ def test_category_suggestions_for_unknown_movements_are_skipped(decided_store):
 def test_a_register_payment_must_enter_pending(decided_store):
     event = {"id": "ledger:x", "decision": "personal"}
     with pytest.raises(ValueError, match="solo entra pendiente"):
-        decided_store.import_credit_ledger("santiago", "4444", [event], "CREDITO", None)
+        decided_store.import_credit_ledger("titular1", "4444", [event], "CREDITO", None)
 
 
 def test_a_backup_copy_is_never_overwritten_and_a_locked_old_copy_is_kept(decided_store, monkeypatch):

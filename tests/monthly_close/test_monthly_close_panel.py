@@ -97,8 +97,8 @@ class Categories:
 
 @pytest.mark.parametrize("path,body,error", [
     ("/api/decision", {"id": 5, "decision": "personal"}, "Decision invalida"),
-    ("/api/decision-group", {"owner": "santiago", "group": "g", "decision": "personal", "scope": "todo"}, "Alcance"),
-    ("/api/between-owners", {"owner": "santiago", "group": "g", "value": "si"}, "entre titulares"),
+    ("/api/decision-group", {"owner": "titular1", "group": "g", "decision": "personal", "scope": "todo"}, "Alcance"),
+    ("/api/between-owners", {"owner": "titular1", "group": "g", "value": "si"}, "entre titulares"),
     ("/api/rules/delete", {"id": "1"}, "Regla invalida"),
     ("/api/coverage", {"month": "2026-10", "status": "partial"}, "revision manual"),
 ])
@@ -113,7 +113,7 @@ def test_a_month_can_be_confirmed_as_reviewed_and_a_destination_rule_forgotten(c
     store, post, _ = configured
     assert post("/api/coverage", {"month": "2026-10", "status": "reviewed", "note": "Revisado a mano"}).json() == {"ok": True}
     assert [(row["month"], row["status"]) for row in store.state()["coverage"]] == [("2026-10", "reviewed")]
-    answer = post("/api/group-rules/delete", {"owner": "santiago", "group": "tr:1234"})
+    answer = post("/api/group-rules/delete", {"owner": "titular1", "group": "tr:1234"})
     assert answer.status_code == 400  # no rule for that destination
     assert post("/api/nada", {}).status_code == 404
 

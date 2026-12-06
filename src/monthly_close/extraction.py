@@ -125,7 +125,9 @@ def extract(
     source = _source(mail)
     fixed = _fixed_events(mail, preferences, source, other_cards, own_cards)
     if fixed:
-        return _notice_time(_mark_own_transfers(assign_destinations(fixed, source), own_accounts), received)
+        return _notice_time(
+            _with_card(_mark_own_transfers(assign_destinations(fixed, source), own_accounts), source), received,
+        )
     if INVESBOT_NO_MOVEMENT.search(source):
         return []  # the money is in its own contribution notice and the statement
     context = {
@@ -180,7 +182,8 @@ def extract(
                 # never drop it silently, a person reviews it.
                 raise EvidenceError("events")
             return _notice_time(
-                _mark_own_transfers(assign_destinations(proposals, source), own_accounts), received,
+                _with_card(_mark_own_transfers(assign_destinations(proposals, source), own_accounts), source),
+                received,
             )
         except EvidenceError as exc:
             if exc.field == "events":
@@ -281,7 +284,7 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
 
     The notice names nobody, so the model has no merchant to copy and may drop the
     movement. The merchant shows the last four digits; the destination key keeps the
-    whole number, as Manuela's exported records do. They stay pending: a person decides whether it is an expense.
+    whole number, as a member's exported records do. They stay pending: a person decides whether it is an expense.
     """
     proposals = dict(
         _fixed_event(
@@ -413,7 +416,7 @@ def _qr_payments(mail: Mail, preferences: Preferences, source: str) -> list[dict
     """A QR payment: "pagaste $X por codigo QR desde tu cuenta *N a la llave K el D".
 
     The model reads "pagaste ... desde tu cuenta" as a card payment and drops it. The
-    notice names nobody, so the merchant is the key, as in Manuela's exported records.
+    notice names nobody, so the merchant is the key, as in a member's exported records.
     """
     proposals = dict(
         _fixed_event(
@@ -611,6 +614,25 @@ def _named_card(source: str, card_accounts: dict[str, str]) -> str | None:
         if re.fullmatch(r"\d{4}", suffix) and re.search(rf"(?<!\d){suffix}(?!\d)", source)
     }
     return named.pop() if len(named) == 1 else None
+
+
+CREDIT_CARD_DIGITS = re.compile(r"T\.\s?Cred\w*\s+\*(\d{4})", re.IGNORECASE)
+
+
+def _card_suffix(source: str) -> str | None:
+    """Last four digits of the one credit card the notice names, else None."""
+    found = {match.group(1) for match in CREDIT_CARD_DIGITS.finditer(source)}
+    return found.pop() if len(found) == 1 else None
+
+
+def _with_card(proposals: list[dict], source: str) -> list[dict]:
+    """Add the notice's credit card digits to the movements a card can pay for."""
+    suffix = _card_suffix(source)
+    if suffix is not None:
+        for proposal in proposals:
+            if proposal["kind"] not in ("income", "card_payment"):
+                proposal["card_suffix"] = suffix
+    return proposals
 
 
 CARD_PURCHASE = re.compile(

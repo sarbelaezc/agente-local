@@ -61,6 +61,31 @@ def test_the_purchase_sentence_decides_nothing_unless_it_is_the_only_one_and_mat
         extract(purchase_mail(body), preferences, model)
 
 
+def test_a_credit_card_purchase_keeps_the_cards_digits(preferences):
+    model = FakeExtractionModel(merchant="APORTE FICTICIO*CO", amount_text="COP1.234,56")
+    [event] = extract(purchase_mail(), preferences, model)
+    assert event["card_suffix"] == "1234"
+
+
+@pytest.mark.parametrize("body", [
+    PURCHASE.replace("T.Cred *1234", "T.Deb *1234"),  # a debit card is not a credit card
+    PURCHASE + " Tambien T.Cred *9999.",  # two different cards: which one is it?
+])
+def test_no_card_digits_without_one_literal_credit_card(preferences, body):
+    model = FakeExtractionModel(merchant="APORTE FICTICIO*CO", amount_text="COP1.234,56")
+    [event] = extract(purchase_mail(body), preferences, model)
+    assert "card_suffix" not in event or event["card_suffix"] is None
+
+
+def test_income_never_takes_card_digits(preferences, mail):
+    source = Mail(
+        mail.id, mail.sender, "Aviso", mail.received,
+        "Recibiste un abono por $ 1.234,56 de Tienda en tu T.Cred *1234",
+    )
+    [event] = extract(source, preferences, FakeExtractionModel(kind="income", category="Otros ingresos"))
+    assert event["kind"] == "income" and "card_suffix" not in event
+
+
 def test_a_rejected_purchase_stays_rejected(preferences):
     model = FakeExtractionModel(merchant="APORTE FICTICIO*CO", amount_text="COP1.234,56", kind="rejected")
     [event] = extract(purchase_mail(), preferences, model)

@@ -38,6 +38,14 @@ src/
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
     invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
                      aportes por corregir, sin tocar la base
+    store.py         base local (close.sqlite3): esquema y migraciones, avisos,
+                     reglas, decisiones, titulares y estado del panel; la clase
+                     Store reúne los dos módulos siguientes
+    store_credits.py   registros de pagos de créditos y nómina espejo
+    store_statements.py  extractos, informes de Invesbot, series de tarjetas y
+                     cobertura de cada mes
+    domain.py        reglas y tipos comunes (titulares, decisiones, preferencias,
+                     palabras del comercio)
   mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel)
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
@@ -95,6 +103,11 @@ va en `src/shared/`.
   importan. Las fixtures `make_store(**cambios)`, `make_preferences(**cambios)`,
   `preferences` y `mail` (`tests/monthly_close/conftest.py`) dan una tienda y unas
   preferencias configuradas sin repetir la configuración.
+- Titulares del cierre: la fixture automática `two_owners` declara en cada prueba
+  los dos titulares de `OWNERS` (`builders.py`), con claves `titular1` y `titular2`
+  y nombres genéricos, como lo haría `runtime.json`. Una prueba que necesite otro
+  hogar llama a `monthly_close.domain.configure_owners`. Usa siempre claves y
+  nombres genéricos, nunca los de personas reales.
 - Las pruebas del cierre van por tema: `extraction` (leer avisos), `decisions`
   (qué cuenta), `scan` (lectura de buzones y cierre programado), `panel`
   (servidor), `dashboard` (página), `rules`, `statements`, `reconciliation` y las

@@ -80,7 +80,7 @@ def test_legacy_match_requires_explicit_review(store):
     sheet.append([None, "Example", "Example SAS", date(2024, 1, 2), 1234.56])
     workbook.save(store.path)
     workbook.close()
-    with pytest.raises(WorkbookError, match="historical duplicate"):
+    with pytest.raises(WorkbookError, match="Posible duplicado histórico"):
         store.record([invoice()])
     result = store.record([invoice(legacy_row=3)])
     assert result[0].row == 3 and not result[0].inserted
@@ -261,7 +261,7 @@ def test_a_chartsheet_with_the_configured_name_is_refused(store):
 
 
 def test_only_a_reviewed_xlsx_with_invoices_is_written(store, tmp_path):
-    with pytest.raises(WorkbookError, match="No approved invoices"):
+    with pytest.raises(WorkbookError, match="No hay facturas aprobadas"):
         store.record([])
     other = InvoiceWorkbook(tmp_path / "facturas.xlsm", store.backup_dir)
     with pytest.raises(WorkbookError, match="XLSX"):

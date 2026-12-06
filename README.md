@@ -2,8 +2,8 @@
 
 Agente personal que corre en tu equipo Windows para dos tareas financieras:
 
-- **Cierre mensual de gastos:** lee los avisos del banco en el Outlook de
-  Santiago y el Gmail de Manuela, propone cada movimiento y te deja decidir en un
+- **Cierre mensual de gastos:** lee los avisos del banco en los buzones de
+  Outlook y Gmail de los titulares del hogar, propone cada movimiento y te deja decidir en un
   panel local cuánto fue gasto personal, familiar, ingreso o inversión.
 - **Facturas electrónicas:** encuentra las facturas que llegan al correo de
   Hotmail, las registra en tu Excel y archiva cada correo en su carpeta.
@@ -46,7 +46,7 @@ Requisitos: Windows, Git, Python 3.12 o posterior y Ollama.
    `.\.venv\Scripts\python.exe -m pytest`.
 4. Configura la funcionalidad que vayas a usar siguiendo
    [docs/configuracion.md](docs/configuracion.md): la app de Microsoft (común a
-   ambas), los archivos locales y, si aplica, el Gmail de Manuela y el OCR.
+   ambas), los archivos locales y, si aplica, los titulares del hogar, los buzones de Gmail y el OCR.
 5. Primer uso:
 
    ```powershell
@@ -70,12 +70,12 @@ estas opciones a los comandos de Python.
 | Comando | Qué hace | Ollama |
 |---|---|---|
 | `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#11-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
-| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el Outlook de Santiago; `-Mailbox manuela`, su Gmail; `-Mailbox facturas`, el buzón de facturas | No |
+| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el Outlook del primer titular; con el nombre de un buzón de `runtime.json`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
 | `check-config` | Comprueba el paso 0 y la configuración del cierre | No |
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
 | `pilot [-ReadOnly]` | Prueba la lectura con un solo aviso | Sí, salvo con `-ReadOnly` |
-| `summary -Month AAAA-MM [-Owner santiago\|manuela\|hogar]` | Resumen de un mes en la terminal | No |
+| `summary -Month AAAA-MM [-Owner titular1\|titular2…\|hogar]` | Resumen de un mes en la terminal | No |
 | `owner-account -Owner <titular> -Suffix NNNN` | Registra una cuenta (últimos 4 dígitos) de un titular | No |
 | `payroll-deduction -Owner <titular> -Suffix NNNN` | Marca un crédito cuyas cuotas se descuentan de la nómina | No |
 | `merge-category -FromCategory <a> -ToCategory <b>` | Une una categoría de gasto a otra | No |
@@ -93,26 +93,30 @@ También puedes habilitarlo solo para la terminal actual con
 
 ## Cierre mensual de gastos
 
-- **Alcance.** Lee en solo lectura los avisos del banco del Outlook de Santiago
-  (Microsoft Graph) y del Gmail de Manuela (API de Gmail), además de los extractos
-  PDF del banco y de Protección. Los movimientos de los dos titulares se obtienen
-  del correo, desde la misma fecha y con la misma información; los que Manuela
+- **Alcance.** Lee en solo lectura los avisos del banco de los buzones de los
+  titulares del hogar, en Outlook (Microsoft Graph) y Gmail (API de Gmail), además
+  de los extractos PDF del banco y de Protección. Los titulares se declaran en
+  `runtime.json` (uno o más; cada uno con una clave `titular1`, `titular2`… y el
+  nombre que muestra el panel). Los movimientos de todos los titulares se obtienen
+  del correo, desde la misma fecha y con la misma información; los que un titular
   trajo una vez por archivo se completan con sus avisos. Ollama propone los
   movimientos; tú decides en el
   panel si cada uno es gasto personal, familiar, ingreso, inversión o no cuenta.
-  El panel muestra el mes, el año y los pendientes por titular (Santiago, Manuela
-  u Hogar).
+  El panel muestra el mes, el año y los pendientes de cada titular o del
+  Hogar. En Mes y Año, un interruptor «Categoría | Medio de pago» reparte el
+  gasto por cada tarjeta de crédito (con sus últimos 4 dígitos, tomados del aviso
+  o del extracto, nunca del modelo), la cuenta o «Sin identificar».
 - **Configuración.** `.local\MonthlyCloseAgent\runtime.json` (app de Microsoft,
-  buzones y Ollama), el paso 0 del panel (cuentas, categorías y remitentes
+  titulares, buzones y Ollama), el paso 0 del panel (cuentas, categorías y remitentes
   aprobados) y, opcionalmente, `statements.json` y `credit_ledgers.json`. Ver
   [docs/configuracion.md](docs/configuracion.md).
-- **Uso.** `import` para leer y revisar; la tarea programada cierra el mes el
-  último día a las 22:00. Los extractos se buscan en todos los buzones y cada uno
-  se concilia con los movimientos de su titular. Cuando los extractos de los dos
+- **Uso.** `import` para leer y revisar; la tarea programada cierra cada mes el
+  día 2 del mes siguiente a las 22:00. Los extractos se buscan en todos los buzones y cada uno
+  se concilia con los movimientos de su titular. Cuando los extractos de todos los titulares
   cuadran y no queda nada pendiente, el mes se marca solo como **Conciliado**. Si
   aparece una tarjeta de crédito con un número nuevo, el panel pregunta si
   reemplaza a otra tarjeta o si es una tarjeta nueva. Los informes mensuales de
-  Invesbot que dejes en `invesbot\santiago` o `invesbot\manuela` (dentro de la
+  Invesbot que dejes en `invesbot\<clave del titular>` (dentro de la
   carpeta de datos del cierre) se leen en cada recorrido sin Ollama: cada plan
   aparece en Inversiones y los aportes del plan que figuren «No cuenta» y el
   informe muestre pasan a Inversión, salvo cuando podrían contarse dos veces (entonces

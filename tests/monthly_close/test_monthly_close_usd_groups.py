@@ -29,10 +29,10 @@ def test_one_rate_decides_every_dollar_movement_of_a_destination(make_store):
 
     # Without a rate the whole destination stays pending.
     with pytest.raises(ValueError, match="tasa"):
-        store.decide_group("santiago", group, "personal")
+        store.decide_group("titular1", group, "personal")
     assert all(tx["decision"] is None for tx in rows(store).values())
 
-    assert store.decide_group("santiago", group, "personal", exchange_rate="4000,5") == 3
+    assert store.decide_group("titular1", group, "personal", exchange_rate="4000,5") == 3
     decided = rows(store)
     assert decided["u1"]["exchange_rate"] == decided["u2"]["exchange_rate"] == "4000.5"
     assert decided["u1"]["cop_amount_minor"] == 4_000_500
@@ -47,9 +47,9 @@ def test_group_rate_is_validated_and_only_for_dollars(make_store):
     store.import_message("u1", [purchase("u1", 1000)])
     store.import_message("c1", [purchase("c1", 40000, currency="COP", merchant="TIENDA PESOS")])
     with pytest.raises(ValueError, match="Tasa invalida"):
-        store.decide_group("santiago", rows(store)["u1"]["group"], "personal", exchange_rate="cuatro mil")
+        store.decide_group("titular1", rows(store)["u1"]["group"], "personal", exchange_rate="cuatro mil")
     with pytest.raises(ValueError, match="solo aplica"):
-        store.decide_group("santiago", rows(store)["c1"]["group"], "personal", exchange_rate="4000")
+        store.decide_group("titular1", rows(store)["c1"]["group"], "personal", exchange_rate="4000")
     assert all(tx["decision"] is None for tx in rows(store).values())
 
 
@@ -67,12 +67,12 @@ def test_a_rule_never_decides_a_dollar_purchase_but_proposes_its_choice(make_sto
     store.import_message("u2", [purchase("u2", 500, merchant="OTRO SERVICIO")])
     store.import_message("c2", [purchase("c2", 9000, currency="COP", merchant="OTRO SERVICIO")])
     group = rows(store)["c2"]["group"]
-    store.decide_group("santiago", group, "exclude", pending_only=False, remember=False)
+    store.decide_group("titular1", group, "exclude", pending_only=False, remember=False)
     assert store.state()["rule_proposals"].keys() == {"u1"}
     store.import_message("u3", [purchase("u3", 700, merchant="OTRO SERVICIO")])
     with store.connect() as db:
         db.execute(
-            "INSERT INTO group_rules(owner,group_key,decision,category) VALUES ('santiago',?, 'personal', ?)",
+            "INSERT INTO group_rules(owner,group_key,decision,category) VALUES ('titular1',?, 'personal', ?)",
             (group, category),
         )
     assert store.state()["rule_proposals"]["u3"] == {"decision": "personal", "category": category, "rule": "destination"}

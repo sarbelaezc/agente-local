@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from monthly_close.domain import EMAIL, Preferences, owner_id, string_list
+from monthly_close.domain import EMAIL, PRIMARY_OWNER, Preferences, owner_id, string_list
 from monthly_close.gmail_reader import DEFAULT_ORIGIN as GMAIL_ORIGIN
 from monthly_close.graph_client import CACHE_NAME
 from monthly_close.graph_reader import DEFAULT_ORIGIN as GRAPH_ORIGIN
@@ -19,6 +19,8 @@ KEYS = {
     "excluded_accounts", "address",
 }
 DEFAULT_CLIENT_SECRETS = "gmail_client_secret.json"
+# Name of the only mailbox when runtime.json lists none.
+DEFAULT_MAILBOX = "principal"
 
 
 @dataclass(frozen=True)
@@ -100,11 +102,11 @@ def _mailbox(raw: object, settings: dict) -> Mailbox:
 
 
 def load_mailboxes(settings: dict) -> list[Mailbox]:
-    """Mailboxes configured in runtime.json; without a list, Santiago's Outlook alone."""
+    """Mailboxes configured in runtime.json; without a list, the first member's Outlook alone."""
     raw = settings.get("mailboxes")
     if raw is None:
         return [Mailbox(
-            "santiago", "graph", "santiago", GRAPH_ORIGIN, CACHE_NAME,
+            DEFAULT_MAILBOX, "graph", PRIMARY_OWNER, GRAPH_ORIGIN, CACHE_NAME,
             settings.get("folder_scan_verified") is True,
         )]
     if not isinstance(raw, list) or not 1 <= len(raw) <= 5:
@@ -118,11 +120,11 @@ def load_mailboxes(settings: dict) -> list[Mailbox]:
 
 
 def primary_graph(boxes: list[Mailbox]) -> Mailbox:
-    """Santiago's Outlook: the pilot and the card backfill read only this one."""
+    """The first member's Outlook: the pilot and the card backfill read only this one."""
     for box in boxes:
-        if box.provider == "graph" and box.owner == "santiago":
+        if box.provider == "graph" and box.owner == PRIMARY_OWNER:
             return box
-    raise ValueError("Falta el buzon de Outlook de Santiago (provider graph, owner santiago).")
+    raise ValueError(f"Falta el buzon de Outlook del primer titular (provider graph, owner {PRIMARY_OWNER}).")
 
 
 def find(boxes: list[Mailbox], name: str | None) -> Mailbox:

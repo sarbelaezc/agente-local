@@ -1,4 +1,4 @@
-"""Destinations of Santiago's payments, read from fictitious bank sentences."""
+"""Destinations of Titular uno's payments, read from fictitious bank sentences."""
 from __future__ import annotations
 
 import pytest
@@ -57,13 +57,13 @@ def test_new_notices_store_their_destination(preferences, tmp_path):
     assert events[0]["group_key"] == "tr:0007"
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
-    store.set_owner_account("manuela", "0007")
+    store.set_owner_account("titular2", "0007")
     store.import_message("m1", events)
     row = store.state()["transactions"][0]
     assert (row["group"], row["between_owners"]) == ("tr:0007", 1)
 
 
-def santiago_row(event_id: str, amount: int, kind: str = "transfer") -> dict:
+def titular1_row(event_id: str, amount: int, kind: str = "transfer") -> dict:
     return {
         "id": event_id, "message_id": f"msg-{event_id}", "day": "2026-03-01", "merchant": "Bancolombia",
         "account": "Desconocida", "amount_minor": amount, "currency": "COP", "category": "Otros gastos",
@@ -219,12 +219,12 @@ def test_stored_qr_own_transfers_become_transfers_keeping_the_decision(preferenc
     path = tmp_path / "close.sqlite3"
     store = Store(path)
     store.configure(preferences.to_dict())
-    store.set_owner_account("santiago", "0099")
+    store.set_owner_account("titular1", "0099")
     store.import_message("msg-q", [
-        {**santiago_row("q", 100, kind="own_transfer"), "group_key": "qr:4817"},
-        {**santiago_row("f", 200, kind="own_transfer"), "group_key": "qr:9966", "decision": "family"},
-        {**santiago_row("o", 300, kind="own_transfer"), "group_key": "qr:3000000099"},
-        {**santiago_row("t", 400, kind="own_transfer"), "group_key": "tr:5555"},
+        {**titular1_row("q", 100, kind="own_transfer"), "group_key": "qr:4817"},
+        {**titular1_row("f", 200, kind="own_transfer"), "group_key": "qr:9966", "decision": "family"},
+        {**titular1_row("o", 300, kind="own_transfer"), "group_key": "qr:3000000099"},
+        {**titular1_row("t", 400, kind="own_transfer"), "group_key": "tr:5555"},
     ])
     rows = {row["id"]: row for row in Store(path).state()["transactions"]}
     assert {key: (row["kind"], row["decision"]) for key, row in rows.items()} == {
@@ -256,9 +256,9 @@ def test_merge_category_moves_movements_and_rules_and_removes_it(preferences, tm
     raw["categories"] = raw["categories"] + ["Predial", "Vivienda"]
     store = Store(tmp_path / "close.sqlite3")
     store.configure(raw)
-    store.import_message("p1", [{**santiago_row("p1", 1000, kind="purchase"), "category": "Predial", "decision": "family"}])
+    store.import_message("p1", [{**titular1_row("p1", 1000, kind="purchase"), "category": "Predial", "decision": "family"}])
     for event_id in ("p2", "p3"):
-        store.import_message(f"msg-{event_id}", [santiago_row(event_id, 500, kind="purchase")])
+        store.import_message(f"msg-{event_id}", [titular1_row(event_id, 500, kind="purchase")])
     store.save_category_suggestions({
         "p2": {"category": "Predial", "source": "history"},
         "p3": {"category": "Compras", "source": "ollama"},

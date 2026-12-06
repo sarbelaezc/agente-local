@@ -9,7 +9,8 @@ param(
     )]
     [string]$Command = "serve",
     [string]$DataDir,
-    [ValidateSet("santiago", "manuela", "hogar")]
+    # titular1, titular2… (as many as runtime.json declares) or hogar; Python checks it.
+    [ValidatePattern("^(titular[1-9][0-9]?|hogar)$")]
     [string]$Owner,
     [ValidatePattern("^\d{4}$")]
     [string]$Suffix,
@@ -126,7 +127,7 @@ function Start-SharedOllama {
         $probe.Close()
     }
     if ($running) {
-        Write-Step "Usando Ollama existente; no se cerrara al terminar."
+        Write-RunLog "Usando Ollama existente; no se cerrara al terminar."
         return $null
     }
     $ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
@@ -274,9 +275,8 @@ try {
         # Only a month whose close is due and not yet done reads the mailbox; skip Ollama otherwise.
         & $python -c (
             "import sys; from datetime import datetime; from pathlib import Path; " +
-            "from zoneinfo import ZoneInfo; from monthly_close.main import due_close_month; " +
-            "from monthly_close.store import Store; " +
-            "s = Store(Path(sys.argv[1]) / 'close.sqlite3'); p = s.preferences(); " +
+            "from zoneinfo import ZoneInfo; from monthly_close.main import due_close_month, open_store; " +
+            "s = open_store(Path(sys.argv[1])); p = s.preferences(); " +
             "sys.exit(0 if due_close_month(datetime.now(ZoneInfo(p.timezone)), p.timezone, s.last_close()) else 3)"
         ) $DataDir
         if ($LASTEXITCODE -eq 3) {
@@ -287,7 +287,8 @@ try {
     }
     if ($Command -eq "import") {
         if ($Red) { Assert-PanelOnNetwork }
-        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile
+        # Its confirmation stays in the run log; a failure still reaches the terminal.
+        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Configuracion no validada; no se inicia la importacion." }
     }
     if ($needsOllama) {

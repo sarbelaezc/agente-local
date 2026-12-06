@@ -4,7 +4,8 @@ from collections import defaultdict
 from typing import Protocol
 
 from shared.local_model import LocalModelError
-from monthly_close.store import Store, merchant_words
+from monthly_close.domain import merchant_words
+from monthly_close.store import Store
 
 
 class CategoryModel(Protocol):

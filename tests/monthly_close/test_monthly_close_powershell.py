@@ -131,7 +131,10 @@ function Start-Process {
             assert "ejecuta import sin -Red" in "".join(result.stderr.split("\n")).replace("\r", "")
             assert "Ollama" not in result.stdout
         else:
-            assert "Usando Ollama existente" in result.stdout
+            # Only the run log keeps it; the terminal shows what needs the person.
+            assert "Usando Ollama existente" not in result.stdout
+            [log] = (data / "logs").glob("*.log")
+            assert "Usando Ollama existente" in log.read_text(encoding="utf-8-sig")
         assert "Cerrando la instancia" not in result.stdout
         if scanned:
             args = json.loads((root / "scan.json").read_text(encoding="utf-8-sig"))
@@ -155,16 +158,16 @@ function Start-Process {
 
 
 @pytest.mark.parametrize("arguments,expected", [
-    (["owner-account", "-Owner", "manuela", "-Suffix", "1234"],
-     ["owner-account", "--owner", "manuela", "--suffix", "1234"]),
+    (["owner-account", "-Owner", "titular2", "-Suffix", "1234"],
+     ["owner-account", "--owner", "titular2", "--suffix", "1234"]),
     (["summary", "-Month", "2026-03", "-Owner", "hogar"],
      ["summary", "--month", "2026-03", "--owner", "hogar"]),
     (["serve"], ["serve"]),
-    (["login", "-Mailbox", "manuela"], ["login", "--mailbox", "manuela"]),
+    (["login", "-Mailbox", "titular2"], ["login", "--mailbox", "titular2"]),
     (["merge-category", "-FromCategory", "Predial", "-ToCategory", "Vivienda"],
      ["merge-category", "--from", "Predial", "--to", "Vivienda"]),
-    (["payroll-deduction", "-Owner", "santiago", "-Suffix", "1234"],
-     ["payroll-deduction", "--owner", "santiago", "--suffix", "1234"]),
+    (["payroll-deduction", "-Owner", "titular1", "-Suffix", "1234"],
+     ["payroll-deduction", "--owner", "titular1", "--suffix", "1234"]),
 ])
 def test_household_commands_pass_arguments_without_ollama(tmp_path, arguments, expected):
     powershell = shutil.which("powershell.exe")
@@ -197,17 +200,20 @@ def test_household_commands_pass_arguments_without_ollama(tmp_path, arguments, e
         assert args[args.index(flag) + 1] == value
 
 
-def test_launcher_rejects_invalid_account_suffix(tmp_path):
+@pytest.mark.parametrize("owner,suffix", [("titular2", "12a4"), ("otra", "1234"), ("titular0", "1234")])
+def test_launcher_rejects_invalid_owner_or_account_suffix(tmp_path, owner, suffix):
     powershell = shutil.which("powershell.exe")
     if not powershell:
         pytest.skip("Requires Windows PowerShell.")
     script = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
     result = subprocess.run(
         [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(script),
-         "owner-account", "-Owner", "manuela", "-Suffix", "12a4"],
+         "owner-account", "-Owner", owner, "-Suffix", suffix, "-DataDir", str(tmp_path / "datos")],
         capture_output=True, text=True, timeout=30,
     )
+    # Rejected while binding the parameters, before the launcher creates anything.
     assert result.returncode != 0
+    assert not (tmp_path / "datos").exists()
 
 
 @pytest.mark.parametrize("arguments", [["import", "-ReadOnly"], ["scan"], ["scheduled"]])

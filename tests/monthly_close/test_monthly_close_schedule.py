@@ -44,6 +44,41 @@ def test_run_log_copies_the_output_but_not_progress_redraws(tmp_path, monkeypatc
     assert text.rstrip().endswith("fin: terminado")
 
 
+def test_a_detail_line_reaches_only_the_run_log(tmp_path, monkeypatch, capsys):
+    screen = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", screen)
+    with run_log.run_log(tmp_path, "scan") as path:
+        run_log.detail("Dinero / Banco: 2 filas verificadas")
+        print("Correo: 1 buzon, 1 carpetas")
+    text = path.read_text(encoding="utf-8")
+    assert "Dinero / Banco: 2 filas verificadas" in text and "Correo: 1 buzon" in text
+    assert "Dinero / Banco" not in screen.getvalue() and "Correo: 1 buzon" in screen.getvalue()
+    monkeypatch.undo()
+    run_log.detail("Sin registro abierto")  # without a log it is printed, never lost
+    assert "Sin registro abierto" in capsys.readouterr().out
+
+
+def test_colors_show_on_a_console_but_never_reach_the_log(tmp_path, monkeypatch):
+    class Console(io.StringIO):
+        def isatty(self):
+            return True
+
+    screen = Console()
+    monkeypatch.setattr(sys, "stdout", screen)
+    monkeypatch.setattr(app, "_ansi_ready", lambda: True)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    with run_log.run_log(tmp_path, "scan") as path:
+        app.attention("1 aviso(s) sin extraer.")
+    assert "\x1b[33mAtencion: 1 aviso(s) sin extraer.\x1b[0m" in screen.getvalue()
+    text = path.read_text(encoding="utf-8")
+    assert "Atencion: 1 aviso(s) sin extraer." in text and "\x1b" not in text
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(sys, "stdout", io.StringIO())  # redirected output stays plain
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+
+
 def test_run_log_records_a_stop_and_lets_it_propagate(tmp_path):
     with pytest.raises(SystemExit):
         with run_log.run_log(tmp_path, "scheduled") as path:
@@ -112,8 +147,8 @@ def test_a_failed_command_leaves_its_reason_in_the_log(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- Gmail sessions
 
 
-GMAIL = {"name": "manuela", "provider": "gmail", "owner": "manuela", "verified": True}
-OUTLOOK = {"name": "santiago", "provider": "graph", "owner": "santiago"}
+GMAIL = {"name": "titular2", "provider": "gmail", "owner": "titular2", "verified": True}
+OUTLOOK = {"name": "titular1", "provider": "graph", "owner": "titular1"}
 
 
 def boxes(**gmail):
@@ -155,11 +190,11 @@ def test_the_scheduled_close_opens_the_google_sign_in_and_waits(tmp_path, monkey
     )
     app.check_sessions(tmp_path, boxes(address="persona@example.test"), relogin_minutes=15)
     assert calls == [(
-        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_manuela.json"),
+        (tmp_path / "gmail_client_secret.json", tmp_path / "gmail_token_titular2.json"),
         {"timeout_seconds": 900, "expected": "persona@example.test"},
     )]
     output = capsys.readouterr().out
-    assert "se espera 15 minutos a que Manuela inicie sesion" in output and "Sesion de Google renovada" in output
+    assert "se espera 15 minutos a que Titular dos inicie sesion" in output and "Sesion de Google renovada" in output
 
 
 def test_the_scheduled_close_needs_the_mailbox_address_to_ask_for_a_sign_in(tmp_path, monkeypatch):
@@ -178,7 +213,7 @@ def test_a_valid_gmail_session_and_outlook_only_need_nothing(tmp_path, monkeypat
 
 def test_a_missing_gmail_session_is_a_session_error(tmp_path):
     with pytest.raises(gmail_client.GmailSessionError, match="ausente"):
-        gmail_client.silent_token(tmp_path / "gmail_token_manuela.json")
+        gmail_client.silent_token(tmp_path / "gmail_token_titular2.json")
 
 
 class FakeCredentials:
@@ -340,7 +375,7 @@ def test_an_invalid_log_file_stops_before_running(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("box,message", [
-    ({"name": "Manuela"}, "name"),
+    ({"name": "Titular dos"}, "name"),
     ({"name": "facturas"}, "reservado"),
     ({"origin": "otra origen"}, "origin"),
 ])
@@ -384,7 +419,7 @@ def saved_session(tmp_path, monkeypatch, credentials=None, unreadable=False):
                 raise ValueError("json invalido")
             return credentials
 
-    path = tmp_path / "gmail_token_manuela.json"
+    path = tmp_path / "gmail_token_titular2.json"
     path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(
         gmail_client, "_google", lambda: (Loader, lambda: "request", (RevokedError, OfflineError), (None, None)),
