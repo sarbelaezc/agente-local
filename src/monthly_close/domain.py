@@ -31,6 +31,14 @@ DECISIONS = {
 }
 # Kinds whose counterpart may be the other household member's account.
 COUNTERPART_KINDS = {"transfer", "own_transfer", "income", "unknown", "card_payment", "pse"}
+MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+# The payment of a card as its notice names it (see extraction.CARD_PAYMENT).
+OTHER_CARD = re.compile(r"tarjeta\s+de\s+cr[eé]dito\s+\*(\d{4})", re.IGNORECASE)
+
+
+def merchant_words(text: str) -> str:
+    """Uppercase words padded with spaces, so rules match whole words only."""
+    return " " + " ".join(re.findall(r"[^\W_]+", text.upper())) + " "
 
 
 def owner_id(value: object, allow_household: bool = False) -> str:

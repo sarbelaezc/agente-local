@@ -38,6 +38,14 @@ src/
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
     invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
                      aportes por corregir, sin tocar la base
+    store.py         base local (close.sqlite3): esquema y migraciones, avisos,
+                     reglas, decisiones, titulares y estado del panel; la clase
+                     Store reúne los dos módulos siguientes
+    store_credits.py   registros de pagos de créditos y nómina espejo
+    store_statements.py  extractos, informes de Invesbot, series de tarjetas y
+                     cobertura de cada mes
+    domain.py        reglas y tipos comunes (titulares, decisiones, preferencias,
+                     palabras del comercio)
   mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel)
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
