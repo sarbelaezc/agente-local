@@ -10,9 +10,9 @@ dígitos de la tarjeta en cada movimiento para poder filtrar.
 ## Objetivos
 
 - Cada movimiento hecho con una tarjeta de crédito guarda su franquicia y sus 4 dígitos.
-- En el panel, un selector «Tarjeta» junto al de titular filtra **Mes** y **Año**: todo lo
-  que esas pestañas calculan a partir de movimientos se recalcula solo con esa tarjeta.
-  «Todas» deja el panel como hoy.
+- En el panel, las tarjetas de gasto por categoría de **Mes** y **Año** cambian entre
+  «Categoría» y «Medio de pago», sin un filtro general nuevo ni fichas nuevas: el panel no
+  gana ruido.
 
 ## No objetivos
 
@@ -57,25 +57,33 @@ dígitos de la tarjeta en cada movimiento para poder filtrar.
 respuestas de «Tarjetas con número nuevo») en una sola opción, que muestra los dos números
 («Visa \*1111 / \*2222»).
 
-**Panel.**
+**Panel.** El usuario descartó un filtro general como el de titular: quiere flexibilidad
+sin ruido. Por eso el cambio vive dentro de las tarjetas que ya muestran el gasto por
+categoría.
 
-- Selector «Tarjeta» con «Todas» y una opción por tarjeta con movimientos, en la vista del
-  titular elegido. En **Hogar** cada opción lleva el nombre del titular. Se guarda en la URL
-  como el titular.
-- Con una tarjeta elegida, Mes y Año usan solo los movimientos con esa tarjeta. Un aviso
-  bajo el selector dice que la vista está filtrada y cuántos movimientos con tarjeta de
-  crédito no tienen número todavía en ese período.
-- Lo que no son movimientos de la tarjeta (ingresos, balance, inversiones y créditos,
-  extractos y saldos de otros productos) se oculta mientras hay una tarjeta elegida.
-- Cambiar de titular a uno que no tiene esa tarjeta vuelve a «Todas».
+- **Interruptor «Categoría | Medio de pago»** en el encabezado de «Gasto por categoría»
+  (Mes) y de «Categorías del año» (Año). Es una sola elección que comparten las dos
+  pestañas y «Totales mensuales por categoría», y se guarda en la URL. Por defecto,
+  «Categoría»: el panel se ve como hoy.
+- **Medio de pago** agrupa el mismo gasto (personal + familiar decidido) por:
+  cada tarjeta de crédito («Visa \*1234»; en **Hogar** con la etiqueta del titular), luego
+  «Cuenta de ahorros» y los demás medios por su cuenta, y al final «Sin identificar» (sin
+  tarjeta ni cuenta conocida). Así se ve cuánto falta por identificar.
+- **Profundizar en un medio.** Tocar un medio en la dona o en la lista lo abre dentro de la
+  misma tarjeta: muestra las categorías de ese medio, con «Todos los medios» para volver.
+  En Año, abrir un medio hace que «Totales mensuales» muestre por mes solo las categorías
+  de ese medio. Tocar una categoría ya abierta en Mes lleva a «Detalle por categoría» como
+  hoy.
+- **Columnas del año en medio de pago.** Sin un medio abierto, las columnas apilan los
+  medios por mes en vez de las categorías.
+- La ficha «Cuentas de pago» de Mes se elimina: queda cubierta por el interruptor.
+- El detalle de cada movimiento muestra su tarjeta («Visa \*1234») cuando la tiene.
 
 ## Lo que queda al constructor
 
-- Ubicación y estilo exactos del selector, siguiendo el del titular y las reglas de texto
-  del panel (español, mayúscula inicial).
-- Cómo se ve la tarjeta en el detalle de cada movimiento.
-- Qué tarjetas de «Extractos y saldos» se mantienen con el filtro (al menos la de la tarjeta
-  elegida).
+- Estilo del interruptor, siguiendo los controles del panel y las reglas de texto
+  (español, mayúscula inicial).
+- Colores de los medios: distinguibles y estables entre Mes y Año.
 
 ## Documentación
 
