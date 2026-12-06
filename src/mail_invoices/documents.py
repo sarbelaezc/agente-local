@@ -316,7 +316,7 @@ def parse_document(
     if failures and (not candidates or member_errors is None):
         raise failures[0][1]
     if not candidates:
-        raise containers[0] if containers else DocumentError("ZIP contains no supported invoices")
+        raise containers[0] if containers else DocumentError("El ZIP no contiene facturas admitidas")
     if member_errors is not None:
         member_errors.extend((name, str(exc)) for name, exc in failures)
     return candidates

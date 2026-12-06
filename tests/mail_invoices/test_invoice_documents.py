@@ -348,7 +348,7 @@ def test_a_scanned_pdf_is_read_by_ocr_and_refused_when_ocr_finds_nothing():
     (b"no es un zip", "facturas.zip", "Adjunto ZIP inválido"),
     (_zip(*[(f"f{n}.xml", XML) for n in range(101)]), "facturas.zip", "supera los límites"),
     (_zip(("bomba.xml", b"0" * 300_000)), "facturas.zip", "compresión del ZIP"),
-    (_zip(("notas.txt", b"hola")), "facturas.zip", "no supported invoices"),
+    (_zip(("notas.txt", b"hola")), "facturas.zip", "no contiene facturas admitidas"),
 ])
 def test_every_unsafe_or_empty_attachment_is_refused(data, name, error):
     with pytest.raises(DocumentError, match=error):

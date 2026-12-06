@@ -129,9 +129,13 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
 
 
 @pytest.mark.parametrize("arguments,error", [
-    (["--scan-inbox", "--days", "0"], "--days must be between 1 and 365"),
-    (["--scan-inbox", "--history-folder", "Salud"], "--history-folder requires --classify-invoices"),
-    (["--scan-inbox", "--candidate-text", "FE-1"], "--candidate-text requires --classify-invoices"),
+    (["--scan-inbox", "--days", "0"], "--days debe estar entre 1 y 365"),
+    (["--scan-inbox", "--history-folder", "Salud"], "--history-folder requiere --classify-invoices"),
+    (["--scan-inbox", "--candidate-text", "FE-1"], "--candidate-text requiere --classify-invoices"),
+    (["--scan-inbox", "--lan"], "--lan solo aplica a --process-invoice-batch y --resume-invoice-batch"),
+    (["--scan-inbox", "--apply"], "--apply y --older-than-days requieren --cleanup-batches"),
+    (["--cleanup-batches", "--older-than-days", "-1"], "--older-than-days debe estar entre 0 y 3650"),
+    (["--scan-inbox", "--batch-size", "21"], "--batch-size debe estar entre 1 y 20"),
 ])
 def test_cli_refuses_options_that_do_not_apply(monkeypatch, capsys, arguments, error):
     monkeypatch.setattr("sys.argv", ["mail-invoices", *arguments])

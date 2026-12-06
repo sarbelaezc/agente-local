@@ -98,6 +98,69 @@ def _previous_amount_format(sheet: Worksheet, row: int) -> str:
     return "#,##0.00"
 
 
+def _rows_with_number(sheet: Worksheet, legal_name: str, number: str) -> list[int]:
+    """Rows already holding this supplier's invoice number."""
+    return [
+        row for row in range(3, sheet.max_row + 1)
+        if _normalized(sheet.cell(row, 3).value) == _normalized(legal_name)
+        and _normalized(sheet.cell(row, 6).value) == _normalized(number)
+    ]
+
+
+def _place(sheet: Worksheet, invoice: ReviewedInvoice, restore_amount_format: bool) -> tuple[RecordResult, str | None]:
+    """Put one reviewed invoice in the sheet: its existing row, a confirmed historical row or a new one.
+
+    Returns the result and the amount format the saved row must have (None when it is not checked).
+    """
+    exact = _rows_with_number(sheet, invoice.legal_name, invoice.number)
+    if len(exact) > 1:
+        raise WorkbookError("El número de factura está repetido en el libro")
+    if exact:
+        row = exact[0]
+        if not _matches_row(sheet, row, invoice):
+            raise WorkbookError("El número de factura coincide, pero su fecha o valor no")
+        if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
+            raise WorkbookError("El número de factura coincide, pero su empresa aprobada no")
+        if not restore_amount_format:
+            return RecordResult(invoice.number, row, False), None
+        previous_format = _previous_amount_format(sheet, row)
+        sheet.cell(row, 5).number_format = previous_format
+        return RecordResult(invoice.number, row, False), previous_format
+    if restore_amount_format:
+        raise WorkbookError("Restaurar el formato requiere una factura existente que coincida exactamente")
+    legacy = [
+        row for row in range(3, sheet.max_row + 1)
+        if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
+    ]
+    if invoice.legacy_row is not None:
+        if invoice.legacy_row not in legacy:
+            raise WorkbookError("La fila histórica confirmada ya no coincide con la factura")
+        row = invoice.legacy_row
+        if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
+            raise WorkbookError("La fila histórica coincide, pero su empresa aprobada no")
+        sheet.cell(row, 6, invoice.number).data_type = "s"
+        return RecordResult(invoice.number, row, False), None
+    if legacy and not invoice.confirmed_new:
+        raise WorkbookError(
+            f"Posible duplicado histórico en las filas {legacy}; revísalo antes de registrar"
+        )
+    row = max(sheet.max_row + 1, 3)
+    values = (
+        invoice.company, invoice.legal_name, invoice.issued,
+        float(invoice.amount), invoice.number,
+    )
+    for column, value in enumerate(values, start=2):
+        cell = sheet.cell(row, column, value)
+        if row > 3:
+            cell._style = copy(sheet.cell(row - 1, column)._style)
+        if isinstance(value, str):
+            cell.data_type = "s"
+    sheet.cell(row, 4).number_format = "yyyy-mm-dd"
+    amount_format = _previous_amount_format(sheet, row)
+    sheet.cell(row, 5).number_format = amount_format
+    return RecordResult(invoice.number, row, True), amount_format
+
+
 class InvoiceWorkbook:
     def __init__(self, path: Path, backup_dir: Path, sheet_name: str = "Hoja1") -> None:
         self.path = path
@@ -165,11 +228,7 @@ class InvoiceWorkbook:
         workbook = _open(self.path)
         try:
             sheet = self._sheet(workbook)
-            matches = [
-                row for row in range(3, sheet.max_row + 1)
-                if _normalized(sheet.cell(row, 3).value) == _normalized(legal_name)
-                and _normalized(sheet.cell(row, 6).value) == _normalized(number)
-            ]
+            matches = _rows_with_number(sheet, legal_name, number)
             if len(matches) > 1:
                 return "conflict"
             invoice = ReviewedInvoice(legal_name, legal_name, issued, amount, number, currency)
@@ -209,7 +268,7 @@ class InvoiceWorkbook:
     ) -> list[RecordResult]:
         """Commit only reviewed records, with backup, conflict detection and verification."""
         if not invoices:
-            raise WorkbookError("No approved invoices were supplied")
+            raise WorkbookError("No hay facturas aprobadas para registrar")
         for invoice in invoices:
             invoice.validate()
         if self.path.suffix.lower() != ".xlsx":
@@ -234,97 +293,17 @@ class InvoiceWorkbook:
             results = []
             expected_formats: dict[int, str] = {}
             for invoice in invoices:
-                exact = [
-                    row for row in range(3, sheet.max_row + 1)
-                    if _normalized(sheet.cell(row, 3).value) == _normalized(invoice.legal_name)
-                    and _normalized(sheet.cell(row, 6).value) == _normalized(invoice.number)
-                ]
-                if len(exact) > 1:
-                    raise WorkbookError("El número de factura está repetido en el libro")
-                if exact:
-                    row = exact[0]
-                    if not _matches_row(sheet, row, invoice):
-                        raise WorkbookError("El número de factura coincide, pero su fecha o valor no")
-                    if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
-                        raise WorkbookError("El número de factura coincide, pero su empresa aprobada no")
-                    if restore_amount_format:
-                        previous_format = _previous_amount_format(sheet, row)
-                        sheet.cell(row, 5).number_format = previous_format
-                        expected_formats[row] = previous_format
-                    results.append(RecordResult(invoice.number, row, False))
-                    continue
-                if restore_amount_format:
-                    raise WorkbookError("Restaurar el formato requiere una factura existente que coincida exactamente")
-                legacy = [
-                    row for row in range(3, sheet.max_row + 1)
-                    if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
-                ]
-                if invoice.legacy_row is not None:
-                    if invoice.legacy_row not in legacy:
-                        raise WorkbookError("La fila histórica confirmada ya no coincide con la factura")
-                    row = invoice.legacy_row
-                    if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
-                        raise WorkbookError("La fila histórica coincide, pero su empresa aprobada no")
-                    sheet.cell(row, 6, invoice.number).data_type = "s"
-                    results.append(RecordResult(invoice.number, row, False))
-                    continue
-                if legacy and not invoice.confirmed_new:
-                    raise WorkbookError(
-                        f"Possible historical duplicate in rows {legacy}; review before recording"
-                    )
-                row = max(sheet.max_row + 1, 3)
-                values = (
-                    invoice.company, invoice.legal_name, invoice.issued,
-                    float(invoice.amount), invoice.number,
-                )
-                for column, value in enumerate(values, start=2):
-                    cell = sheet.cell(row, column, value)
-                    if row > 3:
-                        cell._style = copy(sheet.cell(row - 1, column)._style)
-                    if isinstance(value, str):
-                        cell.data_type = "s"
-                sheet.cell(row, 4).number_format = "yyyy-mm-dd"
-                amount_format = _previous_amount_format(sheet, row)
-                sheet.cell(row, 5).number_format = amount_format
-                expected_formats[row] = amount_format
-                results.append(RecordResult(invoice.number, row, True))
+                result, amount_format = _place(sheet, invoice, restore_amount_format)
+                if amount_format is not None:
+                    expected_formats[result.row] = amount_format
+                results.append(result)
             with tempfile.NamedTemporaryFile(
                 suffix=".xlsx", prefix=".invoices-", dir=self.path.parent, delete=False
             ) as stream:
                 temporary = Path(stream.name)
             workbook.save(temporary)
-            verification = _open(temporary)
-            try:
-                verified_sheet = self._sheet(verification)
-                for (name, coordinate), value in original_values.items():
-                    if verification[name][coordinate].value != value:
-                        raise WorkbookError("Falló la verificación al guardar: cambió un valor existente")
-                for invoice, result in zip(invoices, results, strict=True):
-                    if (
-                        not _matches_row(verified_sheet, result.row, invoice)
-                        or _normalized(verified_sheet.cell(result.row, 6).value)
-                        != _normalized(invoice.number)
-                    ):
-                        raise WorkbookError("Falló la verificación al guardar una factura aprobada")
-                    if (
-                        _normalized(verified_sheet.cell(result.row, 2).value) != _normalized(invoice.company)
-                    ):
-                        raise WorkbookError("Falló la verificación al guardar la empresa aprobada")
-                for row, number_format in expected_formats.items():
-                    if verified_sheet.cell(row, 5).number_format != number_format:
-                        raise WorkbookError("Falló la verificación al guardar el formato del valor")
-            finally:
-                verification.close()
-            if hashlib.sha256(self.path.read_bytes()).hexdigest() != original_hash:
-                raise WorkbookError("El libro cambió durante la revisión; no se sobrescribió nada")
-            self.backup_dir.mkdir(parents=True, exist_ok=True)
-            backup = self.backup_dir / (
-                f"{self.path.stem}-{datetime.now():%Y%m%d-%H%M%S-%f}.xlsx"
-            )
-            shutil.copy2(self.path, backup)
-            if hashlib.sha256(backup.read_bytes()).hexdigest() != original_hash:
-                raise WorkbookError("Falló la verificación de la copia; el libro no se sobrescribió")
-            os.replace(temporary, self.path)
+            self._verify_saved(temporary, original_values, invoices, results, expected_formats)
+            self._replace_with_backup(temporary, original_hash)
             temporary = None
             self._prune_backups()
             return results
@@ -332,3 +311,44 @@ class InvoiceWorkbook:
             workbook.close()
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+
+    def _verify_saved(
+        self, saved: Path, original_values: dict[tuple[str, str], object],
+        invoices: list[ReviewedInvoice], results: list[RecordResult], expected_formats: dict[int, str],
+    ) -> None:
+        """Read the saved copy back: no existing value changed and every approved invoice is as reviewed."""
+        verification = _open(saved)
+        try:
+            verified_sheet = self._sheet(verification)
+            for (name, coordinate), value in original_values.items():
+                if verification[name][coordinate].value != value:
+                    raise WorkbookError("Falló la verificación al guardar: cambió un valor existente")
+            for invoice, result in zip(invoices, results, strict=True):
+                if (
+                    not _matches_row(verified_sheet, result.row, invoice)
+                    or _normalized(verified_sheet.cell(result.row, 6).value)
+                    != _normalized(invoice.number)
+                ):
+                    raise WorkbookError("Falló la verificación al guardar una factura aprobada")
+                if (
+                    _normalized(verified_sheet.cell(result.row, 2).value) != _normalized(invoice.company)
+                ):
+                    raise WorkbookError("Falló la verificación al guardar la empresa aprobada")
+            for row, number_format in expected_formats.items():
+                if verified_sheet.cell(row, 5).number_format != number_format:
+                    raise WorkbookError("Falló la verificación al guardar el formato del valor")
+        finally:
+            verification.close()
+
+    def _replace_with_backup(self, saved: Path, original_hash: str) -> None:
+        """Replace the workbook with the verified copy, only if it did not change and its backup is exact."""
+        if hashlib.sha256(self.path.read_bytes()).hexdigest() != original_hash:
+            raise WorkbookError("El libro cambió durante la revisión; no se sobrescribió nada")
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        backup = self.backup_dir / (
+            f"{self.path.stem}-{datetime.now():%Y%m%d-%H%M%S-%f}.xlsx"
+        )
+        shutil.copy2(self.path, backup)
+        if hashlib.sha256(backup.read_bytes()).hexdigest() != original_hash:
+            raise WorkbookError("Falló la verificación de la copia; el libro no se sobrescribió")
+        os.replace(saved, self.path)

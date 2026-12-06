@@ -39,79 +39,86 @@ def _command_name(args: argparse.Namespace) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Human-reviewed Hotmail invoice organizer")
-    parser.add_argument("--config", type=Path, default=Path("config") / "settings.yaml")
+    parser = argparse.ArgumentParser(description="Organizador de facturas de Hotmail con revision humana.")
+    parser.add_argument(
+        "--config", type=Path, default=Path("config") / "settings.yaml",
+        help="Configuracion de facturas (por defecto config\\settings.yaml).",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--process-invoice-batch", action="store_true", help="Review and approve a small E2E batch.")
-    mode.add_argument("--resume-invoice-batch", action="store_true", help="Resume local pending batches without rescanning.")
-    mode.add_argument("--login", action="store_true", help="Sign in to the invoice mailbox (Microsoft Graph)")
     mode.add_argument(
-        "--classify-invoices", action="store_true",
-        help="Simulate folder classification and verify original Excel; never moves mail.",
+        "--process-invoice-batch", action="store_true", help="Prepara un lote y abre el panel para revisarlo y aprobarlo.",
     )
     mode.add_argument(
-        "--analyze-file", type=Path, metavar="PATH",
-        help="Extract invoice data from a local XML, PDF or ZIP (read-only)",
+        "--resume-invoice-batch", action="store_true", help="Retoma los lotes pendientes sin volver a leer el buzon.",
+    )
+    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph).")
+    mode.add_argument(
+        "--classify-invoices", action="store_true",
+        help="Simula la carpeta de cada candidato y la compara con el Excel; nunca mueve correos.",
+    )
+    mode.add_argument(
+        "--analyze-file", type=Path, metavar="RUTA",
+        help="Extrae los datos de un XML, PDF o ZIP del equipo (solo lectura).",
     )
     mode.add_argument(
         "--scan-inbox", action="store_true",
-        help="List invoice candidates in the inbox (read-only, opens no message)",
+        help="Lista los candidatos de la bandeja de entrada (solo lectura, no abre ningun correo).",
     )
     mode.add_argument(
         "--cleanup-batches", action="store_true",
-        help="Report (or with --apply delete) archived, excluded and retired batch records",
+        help="Muestra (o con --apply borra) los registros de lotes archivados, excluidos o de otra configuracion.",
     )
     parser.add_argument(
         "--older-than-days", type=int,
-        help="With --cleanup-batches, archived messages older than this are deleted (0-3650, default 30)",
+        help="Con --cleanup-batches, borra los archivados de hace mas de estos dias (0-3650, por defecto 30).",
     )
     parser.add_argument(
         "--apply", action="store_true",
-        help="With --cleanup-batches, back up and delete; without it only a preview",
+        help="Con --cleanup-batches, copia la base y borra; sin esta opcion solo muestra la vista previa.",
     )
     parser.add_argument(
-        "--batch-size", type=int, default=10, help="Controlled E2E batch size (1-20, default 10)",
+        "--batch-size", type=int, default=10, help="Correos por lote (1-20, por defecto 10).",
     )
     parser.add_argument(
         "--history-folder", action="append", default=[],
-        help="Authorize metadata history from an exact folder path (classification only).",
+        help="Con --classify-invoices, autoriza leer el historial de esta carpeta exacta (solo metadatos).",
     )
     parser.add_argument(
         "--candidate-text",
-        help="Only classify inbox candidates whose list preview contains this text.",
+        help="Con --classify-invoices, solo los candidatos cuya vista previa contiene este texto.",
     )
     parser.add_argument(
         "--days", type=int, default=90,
-        help="How many days back inbox modes look (1-365, default 90)",
+        help="Dias hacia atras que se buscan en la bandeja (1-365, por defecto 90).",
     )
     parser.add_argument(
-        "--no-model", action="store_true", help="Skip the local Ollama field completion"
+        "--no-model", action="store_true", help="No usa Ollama para completar campos.",
     )
     parser.add_argument(
         "--lan", action="store_true",
-        help="With a batch, also open the review panel to paired devices of the home network (HTTPS)",
+        help="Con un lote, abre tambien el panel a los dispositivos emparejados de la red de casa (HTTPS).",
     )
     parser.add_argument(
         "--log-file", type=Path,
-        help="This run's log inside the logs folder of the invoice data (the launcher sets it)",
+        help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",
     )
     args = parser.parse_args()
     if not 1 <= args.days <= 365:
-        parser.error("--days must be between 1 and 365")
+        parser.error("--days debe estar entre 1 y 365")
     if not 1 <= args.batch_size <= 20:
-        parser.error("--batch-size must be between 1 and 20")
+        parser.error("--batch-size debe estar entre 1 y 20")
     if args.lan and not (args.process_invoice_batch or args.resume_invoice_batch):
-        parser.error("--lan only applies to --process-invoice-batch and --resume-invoice-batch")
+        parser.error("--lan solo aplica a --process-invoice-batch y --resume-invoice-batch")
     if args.history_folder and not args.classify_invoices:
-        parser.error("--history-folder requires --classify-invoices")
+        parser.error("--history-folder requiere --classify-invoices")
     if args.candidate_text is not None and not args.classify_invoices:
-        parser.error("--candidate-text requires --classify-invoices")
+        parser.error("--candidate-text requiere --classify-invoices")
     if (args.apply or args.older_than_days is not None) and not args.cleanup_batches:
-        parser.error("--apply and --older-than-days require --cleanup-batches")
+        parser.error("--apply y --older-than-days requieren --cleanup-batches")
     if args.older_than_days is None:
         args.older_than_days = 30
     if not 0 <= args.older_than_days <= 3650:
-        parser.error("--older-than-days must be between 0 and 3650")
+        parser.error("--older-than-days debe estar entre 0 y 3650")
     command = _command_name(args)
     try:
         with run_log(
