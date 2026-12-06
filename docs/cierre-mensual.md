@@ -493,6 +493,17 @@ Fiducuenta, crédito de consumo e hipotecario):
   entra pendiente a su nombre. Si el mismo extracto de un producto
   (mismo número y corte) llega a los buzones de dos titulares, no se sabe de quién es:
   la conciliación se detiene sin importar nada.
+- **Número de la tarjeta.** Cada movimiento de compra con tarjeta de crédito guarda
+  su franquicia y sus últimos 4 dígitos para el
+  [gasto por medio de pago](#el-panel). El número sale del aviso («con tu T.Cred
+  *NNNN», solo si nombra una tarjeta; no en ingresos ni pagos de tarjeta) o de
+  los extractos, nunca del modelo. En cada conciliación, cada línea de un extracto
+  de tarjeta (Visa, Master, Amex) que coincide con un movimiento, o que se importa
+  por faltar, le da su franquicia y su número solo si aún no tiene número (o añade
+  la franquicia al mismo número); nunca reemplaza el del aviso. Queda auditado como
+  `card-from-statement`. Los avisos anteriores sin extracto completan su número con
+  el siguiente corte; un movimiento sin evidencia queda «Sin identificar». No se
+  releen los buzones para completarlos.
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
   exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
   con un importe vacío o sin los dos decimales esperados detiene la lectura;
@@ -929,12 +940,23 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   «Ver los N ingresos» en la cifra Ingresos lleva a esa tarjeta con la lista
   abierta.
 - Calendario por día (tocar un día muestra sus movimientos), dona por categoría
-  (tocar una categoría abre su detalle), acumulado, días de la semana, medios de
-  pago, ingresos, pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
+  (tocar una categoría abre su detalle), acumulado, días de la semana, ingresos,
+  pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
   agrupa variantes del mismo comercio (por ejemplo `UBER RIDES` y `UBER *TRIP`
   como «Uber»); lo guardado conserva el texto del aviso. «Pagos por tarjeta»
   nombra cada tarjeta por sus dígitos («Tarjeta *1234»), y los nombres que el
   aviso escribe en minúscula se muestran con mayúscula inicial.
+- **Medio de pago.** El encabezado de «Gasto por categoría» tiene el interruptor
+  «Categoría | Medio de pago» (por defecto, Categoría). Con «Medio de pago» la
+  tarjeta pasa a «Gasto por medio de pago» y reparte el mismo gasto (personal y
+  familiar decidido) por cada tarjeta de crédito («Visa *1234»; en **Hogar**, con el
+  nombre del titular), la cuenta de ahorros y los demás medios, y al final «Sin
+  identificar» (sin tarjeta ni cuenta conocida), de mayor a menor importe. Tocar un
+  medio, en la dona o en la lista, muestra sus categorías en la misma tarjeta;
+  «Todos los medios» vuelve. Tocar una categoría lleva al detalle como siempre.
+  Una tarjeta con número nuevo que respondiste como reemplazo cuenta como una sola,
+  con los dos números («Visa *1111 / *2222»). Cambiar de titular cierra el medio
+  abierto.
 - **Detalle por categoría** separa gastos, inversiones, ingresos y pagos de
   tarjeta, e indica cuántos movimientos faltan por decidir. Tocar un movimiento
   abre debajo su tarjeta de decisión, la misma de la pestaña Decisión, para
@@ -957,6 +979,12 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   los 10 comercios del año con más gasto, agrupados igual que en el mes; y columnas por
   categoría con los mismos colores que el mes. El mes en curso se ve
   más claro.
+- **Medio de pago.** «Categorías del año» tiene el mismo interruptor «Categoría |
+  Medio de pago»; la elección es una sola para Mes y Año y se guarda en la
+  dirección (`by=medio`). Con «Medio de pago» pasa a «Medios de pago del año» y
+  «Totales mensuales por medio de pago» apila los medios por mes. Al abrir un
+  medio, la tarjeta muestra sus categorías (con «Todos los medios» para volver) y
+  los totales mensuales apilan solo las categorías de ese medio.
 - **Inversiones y créditos:** una gráfica de línea para cada grupo con el saldo
   al cierre de cada mes, hasta el mes en curso: verde azulado para inversiones y
   morado para créditos, distintos del azul y el naranja de ingresos y gastos.
@@ -1166,6 +1194,7 @@ etiquetas principales:
 | `group-rule-key-backfill` | Regla de un destino pasada de la llave corta a la completa |
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
+| `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
 | `payroll-deduction-income` | Ingreso espejo de una cuota descontada de la nómina |
 | `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
@@ -1279,6 +1308,12 @@ archivos de la carpeta nunca se tocan.
   segunda vista previa no propuso cambios. La tarjeta Visa no tiene dígitos
   conocidos en los extractos del titular 1, así que sus avisos siguen dependiendo de
   Ollama.
+
+**Pendiente de validar con datos reales**
+
+- Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
+  cada movimiento: implementado y probado con datos sintéticos; falta comprobarlo
+  con los avisos y extractos reales.
 
 - Acceso desde otro dispositivo de la red de casa (2026-11-20): regla del
   firewall creada, red marcada como privada, entrada al panel con `serve -Red` y

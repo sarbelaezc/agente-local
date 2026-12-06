@@ -103,7 +103,9 @@ También puedes habilitarlo solo para la terminal actual con
   movimientos; tú decides en el
   panel si cada uno es gasto personal, familiar, ingreso, inversión o no cuenta.
   El panel muestra el mes, el año y los pendientes de cada titular o del
-  Hogar.
+  Hogar. En Mes y Año, un interruptor «Categoría | Medio de pago» reparte el
+  gasto por cada tarjeta de crédito (con sus últimos 4 dígitos, tomados del aviso
+  o del extracto, nunca del modelo), la cuenta o «Sin identificar».
 - **Configuración.** `.local\MonthlyCloseAgent\runtime.json` (app de Microsoft,
   titulares, buzones y Ollama), el paso 0 del panel (cuentas, categorías y remitentes
   aprobados) y, opcionalmente, `statements.json` y `credit_ledgers.json`. Ver
