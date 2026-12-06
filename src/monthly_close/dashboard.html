@@ -744,7 +744,9 @@
           const owner = tx.card.split("|")[0];
           return { key: tx.card, label: state.owner === "hogar" ? `${card} · ${ownerLabel(owner)}` : card };
         }
-        const account = typeof tx.account === "string" ? tx.account.trim() : "";
+        // A loan instalment is paid with the payroll or an account, never with the credit.
+        const paidWith = typeof tx.paid_with === "string" ? tx.paid_with : null;
+        const account = paidWith ?? (typeof tx.account === "string" ? tx.account.trim() : "");
         if (!account || account.toLocaleLowerCase("es") === "desconocida") return { key: "none", label: "Sin identificar" };
         // Each member's account is their own (two members may both pay with a Mastercard);
         // a card whose number is not known yet says so instead of looking like a whole brand.

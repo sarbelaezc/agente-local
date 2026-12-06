@@ -747,6 +747,23 @@ def test_spending_can_be_seen_by_payment_method(dashboard):
     assert page.evaluate("new URLSearchParams(location.search).get('by')") is None
 
 
+def test_a_credit_instalment_shows_how_it_was_paid(dashboard):
+    page, store, month, _ = dashboard
+    day = month + "-09"
+    store.import_message("ledger:CREDITO:7736:payroll", [movement(
+        "ledger:a", "Cuota quincenal crédito Carro *7736", message_id="ledger:CREDITO:7736:payroll", day=day,
+        account="Crédito Carro", kind="loan", category="Transporte", decision="family", amount_minor=70000)])
+    store.import_message("ledger:HIPOTECARIO:2366:own", [movement(
+        "ledger:b", "Cuota crédito Casa *2366", message_id="ledger:HIPOTECARIO:2366:own", day=day,
+        account="Crédito Casa", kind="loan", category="Vivienda", decision="family", amount_minor=90000)])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.get_by_role("button", name="Medio de pago", exact=True).click()
+    rows = page.locator("#category-chart .legend-row").all_inner_texts()
+    assert any("Nómina" in row for row in rows) and any("Cuenta de ahorros" in row for row in rows)
+    assert not any("Crédito" in row for row in rows)
+
+
 def test_opening_a_payment_method_shows_its_categories(dashboard):
     page, store, month, _ = dashboard
     import_card_purchases(page, store, month)
