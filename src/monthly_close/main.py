@@ -29,7 +29,7 @@ from monthly_close.domain import (
     EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Household, Preferences, configure_owners, parse_owners,
     received_local,
 )
-from monthly_close.extraction import EvidenceError, extract, income_category, notice_card_suffix
+from monthly_close.extraction import EvidenceError, extract, income_category
 from monthly_close.graph_client import (
     AUTHORITIES, CLIENT_ID, GraphClient, interactive_login, silent_token,
 )
@@ -298,17 +298,14 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
 def scan(
     store: Store, data_dir: Path, settings: dict, preferences: Preferences,
     start: date, end: date, read_only: bool = False, reprocess_empty: bool = False,
-    incremental: bool = False, relogin_minutes: int | None = None, fill_cards: bool = False,
+    incremental: bool = False, relogin_minutes: int | None = None,
 ) -> None:
     """Read every configured mailbox; incremental reads only what changed since last time.
 
     An incremental run ignores end: everything new since the saved position is read,
-    and start only bounds a mailbox's first synchronisation. fill_cards only gives the
-    notices already imported in the range their card digits: no model, nothing imported.
+    and start only bounds a mailbox's first synchronisation.
     """
     boxes = load_mailboxes(settings)
-    if fill_cards and (incremental or read_only or reprocess_empty):
-        raise ValueError("Completar tarjetas es un recorrido propio con fechas: sin incremental, solo lectura ni reprocesar.")
     if incremental and (read_only or reprocess_empty):
         raise ValueError("El recorrido incremental no admite solo lectura ni reprocesar avisos.")
     if not read_only and settings.get("folder_scan_verified") is not True:
@@ -326,11 +323,10 @@ def scan(
         raise ValueError("Aprueba primero los remitentes exactos en el panel.")
     if start >= end:
         raise ValueError("El inicio debe ser anterior al fin exclusivo.")
-    imports = not (read_only or fill_cards)
-    if imports:
+    if not read_only:
         require_model(settings)
     check_sessions(data_dir, boxes, relogin_minutes)
-    if imports:
+    if not read_only:
         for month in months(start, end):
             store.coverage(
                 month, "partial",
@@ -338,8 +334,8 @@ def scan(
                 "eliminados y Dinero con todas sus subcarpetas; sin conciliar. "
                 "Otras carpetas y avisos borrados no estan cubiertos.",
             )
-    model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"]) if imports else None
-    mode = ScanMode(read_only, reprocess_empty, incremental, fill_cards)
+    model = None if read_only else OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
+    mode = ScanMode(read_only, reprocess_empty, incremental)
     progress = Progress(start, end, oldest_first=incremental, mailboxes=len(boxes))
     for position, box in enumerate(boxes):
         if len(boxes) > 1:
@@ -353,7 +349,6 @@ class ScanMode:
     read_only: bool
     reprocess_empty: bool
     incremental: bool
-    fill_cards: bool = False
 
 
 def _scan_mailbox(
@@ -364,7 +359,6 @@ def _scan_mailbox(
         [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
-        + (["fill-cards"] if mode.fill_cards else [])
         + ([box.name] if box != primary_graph(load_mailboxes(settings)) else [])
         + (["incremental"] if mode.incremental else []),
         sort_keys=True, ensure_ascii=False,
@@ -391,7 +385,6 @@ def _walk(
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
-    filled = [0]  # movements that took their card from a notice (fill_cards)
     with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
         if box.provider == "gmail":
             reader.on_listed = lambda checked, total: progress.listing("Gmail", checked, total)
@@ -442,13 +435,6 @@ def _walk(
                 return
             if mail.id in failed_ids:
                 return
-            if mode.fill_cards:
-                # Only notices already imported: their movements take the card the text states.
-                suffix = notice_card_suffix(mail) if store.seen(mail.id) else None
-                if suffix is not None:
-                    filled[0] += store.fill_notice_cards(mail.id, suffix)
-                store.scan_checkpoint(scope, checkpoint, "complete")
-                return
             if mail.id in received_ids or (store.seen(mail.id) and not (
                 # Notices read before that left no movement, such as income once discarded.
                 reprocess_empty and store.processed_without_events(mail.id)
@@ -491,13 +477,7 @@ def _walk(
         if not mode.incremental:
             # Outlook folders are cut by visit (newest first); Gmail also narrows its listing.
             extra = {"since": since} if box.provider == "gmail" else {}
-            reports = reader.walk_folders(settings["max_messages"], visit, **extra)
-            if mode.fill_cards:
-                print(
-                    f"{filled[0]} {'movimiento recibio' if filled[0] == 1 else 'movimientos recibieron'} "
-                    "el numero de su tarjeta.", flush=True,
-                )
-            return reports
+            return reader.walk_folders(settings["max_messages"], visit, **extra)
         saved: set[str] = set()
 
         def save(folder: str, token: str) -> None:
@@ -997,7 +977,7 @@ def run(args: argparse.Namespace) -> None:
         print(summary)
         return
     # Without dates, a normal scan reads only what changed since the last one (delta).
-    incremental = not (args.start or args.end or args.read_only or args.reprocess_empty or args.fill_cards)
+    incremental = not (args.start or args.end or args.read_only or args.reprocess_empty)
     start = date.fromisoformat(args.start) if args.start else date(now.year, 1, 1)
     if args.end:
         end = date.fromisoformat(args.end)
@@ -1008,11 +988,9 @@ def run(args: argparse.Namespace) -> None:
     scan(
         store, data_dir, settings, preferences, start, end,
         read_only=args.read_only, reprocess_empty=args.reprocess_empty, incremental=incremental,
-        relogin_minutes=RELOGIN_MINUTES, fill_cards=args.fill_cards,
+        relogin_minutes=RELOGIN_MINUTES,
     )
-    if args.fill_cards:
-        print("Tarjetas completadas desde los avisos; no se importo nada ni cambio ninguna decision.")
-    elif not args.read_only:
+    if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)
         print("Importacion terminada. Revisa movimientos, meses parciales y decisiones en el panel.")
 
@@ -1055,17 +1033,9 @@ def main() -> None:
         "--reprocess-empty", action="store_true",
         help="Con scan, vuelve a leer los avisos ya procesados que no dejaron movimientos.",
     )
-    parser.add_argument(
-        "--fill-cards", action="store_true",
-        help="Con scan y fechas, lee de nuevo los avisos ya importados solo para guardar los digitos de su tarjeta.",
-    )
     args = parser.parse_args()
     if args.reprocess_empty and (args.command != "scan" or args.read_only):
         parser.error("--reprocess-empty solo se permite con scan, sin --read-only.")
-    if args.fill_cards and (
-        args.command != "scan" or args.read_only or args.reprocess_empty or not (args.start and args.end)
-    ):
-        parser.error("--fill-cards solo se permite con scan, --start y --end, sin --read-only ni --reprocess-empty.")
     if args.mailbox and args.command != "login":
         parser.error("--mailbox solo se permite con login.")
     if args.read_only and args.command not in {"pilot", "scan"}:

@@ -74,7 +74,6 @@ estas opciones a los comandos de Python.
 | `check-config` | Comprueba el paso 0 y la configuración del cierre | No |
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
-| `scan -Start … -End … -FillCards` | Completa el número de la tarjeta de los avisos ya importados del rango, sin importar nada | No |
 | `pilot [-ReadOnly]` | Prueba la lectura con un solo aviso | Sí, salvo con `-ReadOnly` |
 | `summary -Month AAAA-MM [-Owner titular1\|titular2…\|hogar]` | Resumen de un mes en la terminal | No |
 | `owner-account -Owner <titular> -Suffix NNNN` | Registra una cuenta (últimos 4 dígitos) de un titular | No |

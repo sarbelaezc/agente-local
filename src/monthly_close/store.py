@@ -1414,24 +1414,6 @@ class Store:
                 continue
             Store._audit(db, "card-from-statement", row_id, f"{product}:*{suffix}")
 
-    def fill_notice_cards(self, message_id: str, suffix: str) -> int:
-        """Give a notice's card digits to its movements that have none yet; returns how many.
-
-        Same rule as a new notice: incomes and card payments take no card, and a number
-        already known is never replaced. Decisions, amounts and categories stay as they are.
-        """
-        if not re.fullmatch(r"\d{4}", suffix):
-            raise ValueError("Los digitos de la tarjeta deben ser cuatro numeros.")
-        with self.connect() as db:
-            rows = [row["id"] for row in db.execute(
-                """SELECT id FROM transactions WHERE message_id=? AND card_suffix IS NULL
-                AND kind NOT IN ('income','card_payment') ORDER BY id""", (message_id,),
-            )]
-            for row_id in rows:
-                db.execute("UPDATE transactions SET card_suffix=? WHERE id=?", (suffix, row_id))
-                self._audit(db, "card-from-notice", row_id, f"*{suffix}")
-        return len(rows)
-
     def _record_checks(self, db: sqlite3.Connection, checks: list[dict]) -> None:
         """Upsert each statement's reconciliation figures, audited; an owner never changes."""
         now = datetime.now(timezone.utc).isoformat()

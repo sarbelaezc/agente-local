@@ -625,11 +625,6 @@ def _card_suffix(source: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
-def notice_card_suffix(mail: Mail) -> str | None:
-    """Credit card digits a notice states, read from its literal text without the model."""
-    return _card_suffix(_source(mail))
-
-
 def _with_card(proposals: list[dict], source: str) -> list[dict]:
     """Add the notice's credit card digits to the movements a card can pay for."""
     suffix = _card_suffix(source)

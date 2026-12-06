@@ -24,7 +24,6 @@ param(
     [int]$Port = 8766,
     [switch]$ReadOnly,
     [switch]$ReprocessEmpty,
-    [switch]$FillCards,
     [ValidateRange(1, 20)]
     [int]$BatchSize = 10,
     [ValidateRange(1, 365)]
@@ -271,8 +270,7 @@ try {
         exit $exitCode
     }
 
-    # -FillCards reads the notices' card digits from their text: no model.
-    $needsOllama = $Command -eq "import" -or ($Command -in @("scan", "pilot") -and -not $ReadOnly -and -not $FillCards)
+    $needsOllama = $Command -eq "import" -or ($Command -in @("scan", "pilot") -and -not $ReadOnly)
     if ($Command -eq "scheduled") {
         # Only a month whose close is due and not yet done reads the mailbox; skip Ollama otherwise.
         & $python -c (
@@ -317,7 +315,6 @@ try {
     if ($ToCategory) { $arguments += @("--to", $ToCategory) }
     if ($ReadOnly) { $arguments += "--read-only" }
     if ($ReprocessEmpty) { $arguments += "--reprocess-empty" }
-    if ($FillCards) { $arguments += "--fill-cards" }
     # With import, only the panel opens to the network, once the scan ends.
     if ($Red -and $Command -eq "serve") { $arguments += "--lan" }
     if ($Command -eq "import") {

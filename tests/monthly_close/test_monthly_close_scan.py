@@ -202,90 +202,6 @@ def test_scan_does_not_continue_after_other_failures(tmp_path, preferences, monk
     assert not store.seen("first")
 
 
-CARD_BODY = "Bancolombia: Compraste COP1.234,56 en TIENDA FICTICIA con tu T.Cred *4321, el 15/02/2026 a las 10:15."
-
-
-def card_reader(preferences, identities, reads):
-    class Reader:
-        client = SimpleNamespace(on_wait=None)
-
-        def checkpoint_key(self, candidate):
-            return candidate.item_id
-
-        def read(self, candidate):
-            reads.append(candidate.item_id)
-            return Mail(candidate.item_id, preferences.approved_senders[0], "Alertas",
-                        "2026-02-15T15:00:00Z", CARD_BODY)
-
-        def walk_folders(self, limit, visit):
-            for identity in identities:
-                visit(Candidate(identity, preferences.approved_senders[0], "Alertas"))
-            return []
-
-    return Reader()
-
-
-def test_fill_cards_reads_the_card_of_notices_already_imported_without_the_model(
-    tmp_path, preferences, monkeypatch, capsys,
-):
-    store = Store(tmp_path / "fill.sqlite3")
-    store.configure(preferences.to_dict())
-    old = {"id": "old-purchase", "message_id": "imported", "day": "2026-02-15", "merchant": "TIENDA FICTICIA",
-           "account": "Tarjeta A", "amount_minor": 123456, "currency": "COP", "category": "Compras",
-           "kind": "purchase", "decision": None, "reason": "Importado antes de guardar la tarjeta."}
-    store.import_message("imported", [old])  # imported when notices kept no card digits
-    store.decide("old-purchase", "family")
-    reads = []
-
-    def no_model(*args):
-        raise AssertionError("Completar tarjetas nunca usa Ollama.")
-
-    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(card_reader(preferences, ["imported", "new"], reads)))
-    monkeypatch.setattr(app, "OllamaJsonModel", no_model)
-    monkeypatch.setattr(app, "require_model", no_model)
-    settings = {"folder_scan_verified": True, "max_messages": 10}
-    args = (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
-
-    app.scan(*args, fill_cards=True)
-
-    [row] = store.state()["transactions"]
-    assert (row["card_suffix"], row["decision"], row["amount_minor"]) == ("4321", "family", 123456)
-    assert not store.seen("new")  # it only completes; nothing new is imported
-    assert store.state()["coverage"] == []
-    assert "1 movimiento recibio el numero de su tarjeta" in capsys.readouterr().out
-    with store.connect() as db:
-        assert [tuple(row) for row in db.execute(
-            "SELECT target, value FROM audit WHERE action='card-from-notice'",
-        )] == [("old-purchase", "*4321")]
-    app.scan(*args, fill_cards=True)  # repeating changes nothing
-    with store.connect() as db:
-        assert db.execute("SELECT COUNT(*) FROM audit WHERE action='card-from-notice'").fetchone()[0] == 1
-
-
-def test_a_notice_card_never_replaces_a_number_or_marks_income_or_card_payments(tmp_path, preferences):
-    store = Store(tmp_path / "fill-rules.sqlite3")
-    base = {"message_id": "m", "day": "2026-02-15", "merchant": "TIENDA", "account": "Tarjeta A",
-            "amount_minor": 100, "currency": "COP", "category": "Compras", "decision": None, "reason": "x"}
-    store.import_message("m", [
-        {**base, "id": "purchase", "kind": "purchase"},
-        {**base, "id": "known", "kind": "purchase", "amount_minor": 200, "card_suffix": "9999"},
-        {**base, "id": "income", "kind": "income", "amount_minor": 300, "category": "Otros ingresos"},
-        {**base, "id": "payment", "kind": "card_payment", "amount_minor": 400, "decision": "exclude"},
-    ])
-    assert store.fill_notice_cards("m", "4321") == 1
-    cards = {row["id"]: row["card_suffix"] for row in store.state()["transactions"]}
-    assert cards == {"purchase": "4321", "known": "9999", "income": None, "payment": None}
-
-
-@pytest.mark.parametrize("flags", [{"incremental": True}, {"read_only": True}, {"reprocess_empty": True}])
-def test_fill_cards_is_its_own_explicit_range_run(tmp_path, preferences, flags):
-    store = Store(tmp_path / "fill-flags.sqlite3")
-    store.configure(preferences.to_dict())
-    with pytest.raises(ValueError, match="tarjetas"):
-        app.scan(store, tmp_path, {"folder_scan_verified": True}, preferences,
-                 date(2026, 2, 1), date(2026, 3, 1), fill_cards=True, **flags)
-
-
 def test_reprocess_replaces_card_payments_guessed_by_the_model(tmp_path, preferences, mail):
     store = Store(tmp_path / "legacy.sqlite3")
     store.configure(preferences.to_dict())
@@ -507,7 +423,7 @@ def command(tmp_path, name, **options):
     values = {
         "data_dir": tmp_path, "command": name, "port": 0, "lan": False, "owner": None, "suffix": None,
         "source_category": None, "target_category": None, "read_only": False, "start": None, "end": None,
-        "reprocess_empty": False, "month": None, "fill_cards": False,
+        "reprocess_empty": False, "month": None,
     }
     return Namespace(**{**values, **options})
 
@@ -605,16 +521,11 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     app.run(command(configured_dir, "scan", start="2026-01-01", end="2026-02-01"))
     assert calls[0] == ((date(2026, 1, 1), date(2026, 2, 1)),
                         {"read_only": False, "reprocess_empty": False, "incremental": False,
-                         "relogin_minutes": app.RELOGIN_MINUTES, "fill_cards": False})
+                         "relogin_minutes": app.RELOGIN_MINUTES})
     assert calls[1] == "complements" and "Importacion terminada" in capsys.readouterr().out
     calls.clear()
     app.run(command(configured_dir, "scan", read_only=True))
     assert calls[0][1]["read_only"] is True and "complements" not in calls
-    calls.clear()
-    # Filling cards reads the range again and imports nothing, statements included.
-    app.run(command(configured_dir, "scan", start="2026-11-01", end="2026-12-08", fill_cards=True))
-    assert calls[0][1]["fill_cards"] is True and calls[0][1]["incremental"] is False
-    assert "complements" not in calls and "no se importo nada" in capsys.readouterr().out
     with pytest.raises(ValueError, match="el rango debe contener dias"):
         app.run(command(configured_dir, "scan", start="2026-02-01", end="2026-02-01"))
     calls.clear()
@@ -624,8 +535,6 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
 
 @pytest.mark.parametrize("arguments,error", [
     (["summary", "--reprocess-empty"], "--reprocess-empty"),
-    (["scan", "--fill-cards"], "--fill-cards"),
-    (["scan", "--fill-cards", "--start", "2026-11-01", "--end", "2026-12-08", "--read-only"], "--fill-cards"),
     (["scan", "--mailbox", "titular2"], "--mailbox"),
     (["summary", "--read-only"], "--read-only"),
     (["scan", "--lan"], "--lan"),
