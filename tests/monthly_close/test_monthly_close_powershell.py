@@ -131,7 +131,10 @@ function Start-Process {
             assert "ejecuta import sin -Red" in "".join(result.stderr.split("\n")).replace("\r", "")
             assert "Ollama" not in result.stdout
         else:
-            assert "Usando Ollama existente" in result.stdout
+            # Only the run log keeps it; the terminal shows what needs the person.
+            assert "Usando Ollama existente" not in result.stdout
+            [log] = (data / "logs").glob("*.log")
+            assert "Usando Ollama existente" in log.read_text(encoding="utf-8-sig")
         assert "Cerrando la instancia" not in result.stdout
         if scanned:
             args = json.loads((root / "scan.json").read_text(encoding="utf-8-sig"))

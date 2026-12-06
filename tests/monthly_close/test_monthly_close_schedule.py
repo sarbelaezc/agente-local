@@ -44,6 +44,41 @@ def test_run_log_copies_the_output_but_not_progress_redraws(tmp_path, monkeypatc
     assert text.rstrip().endswith("fin: terminado")
 
 
+def test_a_detail_line_reaches_only_the_run_log(tmp_path, monkeypatch, capsys):
+    screen = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", screen)
+    with run_log.run_log(tmp_path, "scan") as path:
+        run_log.detail("Dinero / Banco: 2 filas verificadas")
+        print("Correo: 1 buzon, 1 carpetas")
+    text = path.read_text(encoding="utf-8")
+    assert "Dinero / Banco: 2 filas verificadas" in text and "Correo: 1 buzon" in text
+    assert "Dinero / Banco" not in screen.getvalue() and "Correo: 1 buzon" in screen.getvalue()
+    monkeypatch.undo()
+    run_log.detail("Sin registro abierto")  # without a log it is printed, never lost
+    assert "Sin registro abierto" in capsys.readouterr().out
+
+
+def test_colors_show_on_a_console_but_never_reach_the_log(tmp_path, monkeypatch):
+    class Console(io.StringIO):
+        def isatty(self):
+            return True
+
+    screen = Console()
+    monkeypatch.setattr(sys, "stdout", screen)
+    monkeypatch.setattr(app, "_ansi_ready", lambda: True)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    with run_log.run_log(tmp_path, "scan") as path:
+        app.attention("1 aviso(s) sin extraer.")
+    assert "\x1b[33mAtencion: 1 aviso(s) sin extraer.\x1b[0m" in screen.getvalue()
+    text = path.read_text(encoding="utf-8")
+    assert "Atencion: 1 aviso(s) sin extraer." in text and "\x1b" not in text
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(sys, "stdout", io.StringIO())  # redirected output stays plain
+    assert app.paint("Importacion terminada.", "done") == "Importacion terminada."
+
+
 def test_run_log_records_a_stop_and_lets_it_propagate(tmp_path):
     with pytest.raises(SystemExit):
         with run_log.run_log(tmp_path, "scheduled") as path:

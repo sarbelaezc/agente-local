@@ -1384,7 +1384,7 @@ def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_re
     app.refresh_reconciled_coverage(store, preferences)
     output = capsys.readouterr().out
     assert "Meses conciliados con los extractos: 2026-01." in output
-    assert "Meses que dejaron de estar conciliados: 2026-02." in output
+    assert "Atencion: meses que dejaron de estar conciliados: 2026-02." in output
 
 
 def test_the_payroll_income_follows_a_later_known_ordinary_instalment(store):

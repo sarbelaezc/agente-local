@@ -145,6 +145,30 @@ error.
   `-ReadOnly`) concilia los extractos si existe `statements.json` e importa los
   registros de créditos si existe `credit_ledgers.json`. Un fallo en cualquier
   paso detiene todo.
+- **Resumen en la terminal.** Al terminar, la terminal muestra una línea por fuente
+  (correo, extractos, créditos e Invesbot) y una línea final con los movimientos
+  nuevos, los que quedan por decidir y los avisos sin extraer, seguida de la ruta del
+  registro de la ejecución:
+
+  ```text
+  Correo: 2 buzones, 16 carpetas; 0 avisos de remitentes autorizados.
+  Extractos: 152 leidos.
+  Creditos *7736, *9055 y *2366: cuadran con el banco; sin cambios.
+  Invesbot: 8 informes leidos; 0 aportes contados de nuevo.
+  Importacion terminada: 0 movimientos nuevos; 3 por decidir; 0 avisos sin extraer.
+  Detalle en el registro: …\MonthlyCloseAgent\logs\20261206-101500-import.log
+  ```
+
+  En una consola, el total final sale en verde y las líneas de «Atencion:» en amarillo;
+  la salida redirigida, el registro y `NO_COLOR` quedan sin color.
+
+  Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
+  sin extraer, movimientos que solo están en los extractos, duplicados marcados
+  «No cuenta», un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
+  duplicados, una diferencia de Invesbot, meses que dejaron de estar conciliados y
+  Ollama sin responder al sugerir categorías. El detalle por buzón, carpeta, extracto,
+  crédito y plan de Invesbot queda solo en el registro, igual que la comprobación de
+  la configuración y el aviso de que se reutiliza un Ollama ya abierto.
 
 ## Decidir movimientos
 
@@ -682,9 +706,9 @@ Cuando sí se corrige:
 solo la diferencia del informe más reciente de cada plan, porque es acumulada: en la
 terminal («Invesbot \<plan\>: el informe de \<mes\> cuenta más (o menos) aportes que los
 registrados; revisa el panel.») y en la fila del plan del panel («El informe cuenta X en
-aportes; hay Y registrados»). Al terminar, la terminal dice por plan cuántos informes leyó
-y «N aportes contados de nuevo»: solo los corregidos en esa ejecución, no los de ejecuciones
-anteriores.
+aportes; hay Y registrados»). Al terminar, la terminal dice cuántos informes leyó y
+«N aportes contados de nuevo»: solo los corregidos en esa ejecución, no los de ejecuciones
+anteriores. El registro de la ejecución tiene esas cifras por plan.
 
 En el panel, la tarjeta «Extractos y saldos» de la pestaña Mes tiene un bloque
 por tipo de producto. Cada extracto con corte en el mes va en una fila con su

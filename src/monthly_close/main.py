@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import functools
 import hashlib
 import json
 import logging
+import os
 import sys
 import traceback
 from contextlib import contextmanager
@@ -38,7 +40,7 @@ from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
 from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.mailboxes import Mailbox, find, load_mailboxes, primary_graph
-from shared.run_log import run_log
+from shared.run_log import detail, run_log
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.server import create_server
 from monthly_close.store import Store
@@ -337,11 +339,49 @@ def scan(
     model = None if read_only else OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
     mode = ScanMode(read_only, reprocess_empty, incremental)
     progress = Progress(start, end, oldest_first=incremental, mailboxes=len(boxes))
+    reports: list[dict] = []
     for position, box in enumerate(boxes):
         if len(boxes) > 1:
-            print(f"Buzon {box.name} ({box.provider}, titular {OWNERS[box.owner]}) desde {start.isoformat()}.", flush=True)
+            detail(f"Buzon {box.name} ({box.provider}, titular {OWNERS[box.owner]}) desde {start.isoformat()}.")
         progress.mailbox(position, box.name if len(boxes) > 1 else "")
-        _scan_mailbox(store, data_dir, settings, box, preferences, start, end, mode, model, progress)
+        reports += _scan_mailbox(store, data_dir, settings, box, preferences, start, end, mode, model, progress)
+    folders = [report for report in reports if not report.get("retried")]
+    print(
+        f"Correo: {len(boxes)} {'buzon' if len(boxes) == 1 else 'buzones'}, {len(folders)} carpetas; "
+        f"{sum(report['authorized'] for report in folders)} avisos de remitentes autorizados.",
+        flush=True,
+    )
+
+
+# Yellow for what needs the person, green for the closing total.
+TONES = {"attention": "33", "done": "32"}
+
+
+def paint(text: str, tone: str) -> str:
+    """Color a terminal line; redirected output and NO_COLOR stay plain, and the run log strips it."""
+    if os.environ.get("NO_COLOR") or not getattr(sys.stdout, "isatty", lambda: False)() or not _ansi_ready():
+        return text
+    return f"\x1b[{TONES[tone]}m{text}\x1b[0m"
+
+
+@functools.cache
+def _ansi_ready() -> bool:
+    """Whether the console shows color codes; Windows needs them turned on once."""
+    if os.name != "nt":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.GetStdHandle(-11)  # standard output
+    mode = ctypes.c_ulong()
+    if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        return False
+    return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # virtual terminal processing
+
+
+def attention(text: str) -> None:
+    """A line that asks the person to act; it always reaches the terminal."""
+    print(paint(f"Atencion: {text}", "attention"), flush=True)
 
 
 @dataclass(frozen=True)
@@ -354,7 +394,8 @@ class ScanMode:
 def _scan_mailbox(
     store: Store, data_dir: Path, settings: dict, box: Mailbox, preferences: Preferences,
     start: date, end: date, mode: ScanMode, model, progress: Progress,
-) -> None:
+) -> list[dict]:
+    """Walk one mailbox; the per-folder lines go to the run log and the reports are returned."""
     scope = hashlib.sha256(json.dumps(
         [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
@@ -376,6 +417,7 @@ def _scan_mailbox(
         progress.clear()
         extraction_log.removeFilter(clear_progress)
     _report(store, scope, reports, failed_ids, mode.read_only)
+    return reports
 
 
 def _walk(
@@ -459,14 +501,12 @@ def _walk(
                     local_day.isoformat(), folder, exc.field,
                 )
                 failed_ids.add(mail.id)
-                progress.clear()
-                print(
+                detail(
                     "Aviso pendiente de revision por evidencia no literal; "
                     "sin importar movimientos: " + json.dumps({
                         "carpeta": folder, "remitente": mail.sender,
                         "asunto": mail.subject, "fecha": mail.received, "campo": exc.field,
                     }, ensure_ascii=True),
-                    flush=True,
                 )
                 return
             store.import_message(mail.id, proposals, reprocess=reprocess_empty, owner=box.owner)
@@ -522,10 +562,9 @@ def _report(
     if not read_only:
         store.clear_scan_progress(scope)
         if failed_ids:
-            print(
-                f"Recorrido finalizado con {len(failed_ids)} aviso(s) sin extraer. "
-                "Revisalos en Decision; cobertura parcial. La siguiente ejecucion los reintenta.",
-                flush=True,
+            attention(
+                f"{len(failed_ids)} aviso(s) sin extraer. "
+                "Revisalos en Decision; cobertura parcial. La siguiente ejecucion los reintenta."
             )
     for report in reports:
         cutoff = (
@@ -533,11 +572,11 @@ def _report(
             if report.get("stopped_before_start") else ""
         )
         if report.get("retried"):
-            print(f"Cola de revision: {report['rows']} aviso(s) leidos de nuevo para reintentar su extraccion.")
+            detail(f"Cola de revision: {report['rows']} aviso(s) leidos de nuevo para reintentar su extraccion.")
             continue
         if report.get("incremental"):
             cutoff += "; primera sincronizacion" if report.get("initial") else "; solo cambios desde la anterior"
-        print(
+        detail(
             f"{report['folder']}: {report['rows']} filas verificadas; "
             f"{report['authorized']} de remitentes autorizados{cutoff}."
         )
@@ -691,7 +730,7 @@ def reconcile_statements(
         model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
         proposals, model_failed = propose_statement_categories(store, model, events)
         if model_failed:
-            print("Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores.", flush=True)
+            attention("Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores.")
     cards = [
         (row_id, candidate.statement.product, candidate.statement.suffix)
         for candidate, row_id in report.matched if candidate.statement.product in statements_module.CARD_PRODUCTS
@@ -759,7 +798,15 @@ def _statement_kinds(report, preferences: Preferences) -> dict[str, str]:
     return kinds
 
 
-def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences) -> list[str]:
+@dataclass(frozen=True)
+class CreditImport:
+    """What one payment register changed; line is the full report for the run log."""
+    suffix: str
+    changes: int
+    line: str
+
+
+def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences) -> list[CreditImport]:
     """Import every configured payment register after checking it against the statements.
 
     A register whose capital differs from any statement period stops the run without
@@ -796,16 +843,27 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
             credit_ledger.events(config, payments, category, store.identity_key(config.owner)), config.product,
             first.replace(day=1).isoformat(),
         )
-        lines.append(
+        lines.append(CreditImport(
+            config.suffix,
+            result["imported"] + result["corrected"] + result["replaced"] + result["possible_duplicates"],
             f"Credito *{config.suffix}: {len(payments)} pagos leidos; cuadra con {len(balances) - 1} periodos del banco; "
             f"{result['imported']} nuevos, {result['corrected']} pagos que ya no estan en el registro quitados, "
             f"{result['replaced']} cuotas del extracto reemplazadas, "
-            f"{result['possible_duplicates']} posibles duplicados anotados."
-        )
+            f"{result['possible_duplicates']} posibles duplicados anotados.",
+        ))
     return lines
 
 
-def import_invesbot_reports(store: Store, data_dir: Path) -> list[str]:
+@dataclass(frozen=True)
+class InvesbotImport:
+    """The Invesbot reports read: one line per plan, and the differences a person must review."""
+    reports: int
+    restored: int
+    lines: list[str]
+    attention: list[str]
+
+
+def import_invesbot_reports(store: Store, data_dir: Path) -> InvesbotImport | None:
     """Store the Invesbot report checks and restore the contributions they show; lines carry no amounts.
 
     Every report is read and validated before anything is stored, and all of them are
@@ -813,7 +871,7 @@ def import_invesbot_reports(store: Store, data_dir: Path) -> list[str]:
     """
     reports = invesbot.read_reports(data_dir)
     if not reports:
-        return []
+        return None
     keys = store.identity_keys()
     reports = [replace(r, identity_key=keys[r.owner]) if r.owner in keys else r for r in reports]
     plans_by_owner: dict[str, set[str]] = {}
@@ -834,24 +892,25 @@ def import_invesbot_reports(store: Store, data_dir: Path) -> list[str]:
         differences |= outcome.differences
         justified_by |= outcome.justified_by
     store.apply_invesbot(invesbot.period_checks(reports), invesbot.Outcome(restore, differences, justified_by))
-    lines = []
+    lines, review, restored_now = [], [], 0
     for owner, plan in sorted({(r.owner, r.plan) for r in reports}):
         own = [r for r in reports if (r.owner, r.plan) == (owner, plan)]
         identities = {invesbot.report_identity(r) for r in own}
         again = sum(1 for identity in justified_by.values() if identity in identities)
+        restored_now += again
         lines.append(f"Invesbot {plan} ({owner}): {len(own)} informes leídos; {again} aportes contados de nuevo.")
         latest = max(own, key=lambda r: r.period_end)
         expected, recorded = differences.get(invesbot.report_identity(latest), (0, 0))
         if expected != recorded:
             more = "más" if expected > recorded else "menos"
-            lines.append(
+            review.append(
                 f"Invesbot {plan}: el informe de {invesbot.MONTH_NAMES[latest.period_end.month]} "
                 f"cuenta {more} aportes que los registrados; revisa el panel.")
-    lines += [
+    review += [
         f"Invesbot ({owner}): hay aportes de Invesbot que no son de ningún plan con informe; "
         "no se corrige ninguno automáticamente." for owner in sorted(blocked)
     ]
-    return lines
+    return InvesbotImport(len(reports), restored_now, lines, review)
 
 
 def refresh_reconciled_coverage(store: Store, preferences: Preferences) -> None:
@@ -861,7 +920,7 @@ def refresh_reconciled_coverage(store: Store, preferences: Preferences) -> None:
     if changed["reconciled"]:
         print("Meses conciliados con los extractos: " + ", ".join(changed["reconciled"]) + ".", flush=True)
     if changed["revoked"]:
-        print("Meses que dejaron de estar conciliados: " + ", ".join(changed["revoked"]) + ".", flush=True)
+        attention("meses que dejaron de estar conciliados: " + ", ".join(changed["revoked"]) + ".")
 
 
 def run_complements(store: Store, data_dir: Path, settings: dict, preferences: Preferences, start: date) -> None:
@@ -874,17 +933,39 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
     if (data_dir / STATEMENTS_FILE).is_file():
         since = date(start.year, 1, 1)
         result = reconcile_statements(store, data_dir, settings, preferences, since)
-        print(
+        detail(
             f"Extractos: {result['statements']} leidos desde {since.isoformat()}; {result['matched']} coinciden con "
             f"los avisos; {result['imported']} importados como pendientes; "
-            f"{result['duplicates']} duplicados marcados No cuenta.", flush=True,
+            f"{result['duplicates']} duplicados marcados No cuenta."
         )
+        print(f"Extractos: {result['statements']} leidos.", flush=True)
+        if result["imported"]:
+            attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
+        if result["duplicates"]:
+            attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
     if credit_ledger.load_configs(data_dir):
-        print("\n".join(import_credit_ledgers(store, data_dir, preferences)), flush=True)
-    lines = import_invesbot_reports(store, data_dir)
-    if lines:
-        print("\n".join(lines), flush=True)
+        _report_credits(import_credit_ledgers(store, data_dir, preferences))
+    reports = import_invesbot_reports(store, data_dir)
+    if reports:
+        for line in reports.lines:
+            detail(line)
+        print(f"Invesbot: {reports.reports} informes leidos; {reports.restored} aportes contados de nuevo.", flush=True)
+        for line in reports.attention:
+            attention(line)
     refresh_reconciled_coverage(store, preferences)
+
+
+def _report_credits(credits: list[CreditImport]) -> None:
+    """One terminal line for the registers without changes; each change asks for attention."""
+    for credit in credits:
+        detail(credit.line)
+    quiet = [f"*{credit.suffix}" for credit in credits if not credit.changes]
+    if quiet:
+        joined = quiet[0] if len(quiet) == 1 else ", ".join(quiet[:-1]) + " y " + quiet[-1]
+        print(f"{'Credito' if len(quiet) == 1 else 'Creditos'} {joined}: cuadran con el banco; sin cambios.", flush=True)
+    for credit in credits:
+        if credit.changes:
+            attention(credit.line)
 
 
 def run(args: argparse.Namespace) -> None:
@@ -978,6 +1059,7 @@ def run(args: argparse.Namespace) -> None:
         return
     # Without dates, a normal scan reads only what changed since the last one (delta).
     incremental = not (args.start or args.end or args.read_only or args.reprocess_empty)
+    before = store.movement_ids()
     start = date.fromisoformat(args.start) if args.start else date(now.year, 1, 1)
     if args.end:
         end = date.fromisoformat(args.end)
@@ -992,7 +1074,13 @@ def run(args: argparse.Namespace) -> None:
     )
     if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)
-        print("Importacion terminada. Revisa movimientos, meses parciales y decisiones en el panel.")
+        print(paint(
+            f"Importacion terminada: {len(store.movement_ids() - before)} movimientos nuevos; "
+            f"{store.undecided_count()} por decidir; {len(store.queued_failures())} avisos sin extraer.",
+            "done",
+        ))
+        if getattr(args, "log_path", None):
+            print(f"Detalle en el registro: {args.log_path}")
 
 
 def main() -> None:
@@ -1044,7 +1132,8 @@ def main() -> None:
         parser.error("--lan solo se permite con serve.")
     data_dir = args.data_dir.expanduser().resolve()
     try:
-        with run_log(data_dir, args.command, args.log_file):
+        with run_log(data_dir, args.command, args.log_file) as log_path:
+            args.log_path = log_path
             _run_reporting(args)
     except ValueError as exc:  # an invalid --log-file, before anything ran
         print(f"Detenido: {exc}", file=sys.stderr)

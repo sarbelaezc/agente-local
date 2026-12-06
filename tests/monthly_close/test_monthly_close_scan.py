@@ -502,6 +502,32 @@ def test_the_maintenance_commands_report_what_they_changed(configured_dir, capsy
     assert "Cuenta *1234 asignada a titular2" in output
 
 
+def test_an_import_ends_with_what_it_added_and_what_waits_in_the_panel(configured_dir, monkeypatch, capsys):
+    Store(configured_dir / "close.sqlite3").import_message("old", [{
+        "id": "old", "message_id": "old", "day": "2026-01-02", "merchant": "Antes", "account": "Tarjeta A",
+        "amount_minor": 1000, "currency": "COP", "category": "Compras", "kind": "purchase", "decision": "personal",
+        "reason": "Decidido.",
+    }])
+
+    def scan(store, *args, **kwargs):
+        store.import_message("new", [{
+            "id": "new", "message_id": "new", "day": "2026-01-03", "merchant": "Tienda", "account": "Tarjeta A",
+            "amount_minor": 2000, "currency": "COP", "category": "Compras", "kind": "purchase", "decision": None,
+            "reason": "Revisar.",
+        }])
+        store.record_extraction_failure("bad", "banco@example.test", "Aviso", "2026-01-04T10:00:00Z",
+                                        "2026-01-04", "Dinero", "amount")
+
+    monkeypatch.setattr(app, "scan", scan)
+    monkeypatch.setattr(app, "run_complements", lambda *args: None)
+    args = command(configured_dir, "scan", start="2026-01-01", end="2026-02-01")
+    args.log_path = configured_dir / "logs" / "20261206-100000-scan.log"
+    app.run(args)
+    output = capsys.readouterr().out
+    assert "Importacion terminada: 1 movimientos nuevos; 1 por decidir; 1 avisos sin extraer." in output
+    assert f"Detalle en el registro: {args.log_path}" in output
+
+
 def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, capsys):
     piloted = []
     monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))
@@ -522,7 +548,8 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     assert calls[0] == ((date(2026, 1, 1), date(2026, 2, 1)),
                         {"read_only": False, "reprocess_empty": False, "incremental": False,
                          "relogin_minutes": app.RELOGIN_MINUTES})
-    assert calls[1] == "complements" and "Importacion terminada" in capsys.readouterr().out
+    assert calls[1] == "complements"
+    assert "Importacion terminada: 0 movimientos nuevos; 0 por decidir; 0 avisos sin extraer." in capsys.readouterr().out
     calls.clear()
     app.run(command(configured_dir, "scan", read_only=True))
     assert calls[0][1]["read_only"] is True and "complements" not in calls
