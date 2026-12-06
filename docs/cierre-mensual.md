@@ -470,6 +470,13 @@ local):
   se usa otra vez; si hay varios posibles, el abono queda pendiente.
 - También se marca a mano con el botón «Entre titulares» de la tarjeta del
   destino, que vale para pagos futuros a ese destino.
+- **Pista de traslado.** En **Decisión**, una tarjeta pendiente sin la marca muestra
+  «Parece un traslado con <titular>…» cuando otro titular tiene un movimiento del
+  mismo valor y moneda, con hasta 3 días de diferencia y en sentido contrario (uno
+  sale y el otro llega). Lo que llega debe ser un abono a una tarjeta o nombrar al
+  titular que envía por el nombre de `runtime.json`: un ingreso del mismo valor
+  pagado por un tercero (un fondo, una aseguradora) no cuenta. Solo informa: no
+  marca, no decide ni guarda nada; si es un traslado, pulsa «Entre titulares».
 - **La ficha «Entre titulares» de Hogar** suma cada traslado una sola vez.
   El mismo dinero suele dejar un aviso en cada buzón: el que sale (por ejemplo, la
   transferencia de un titular a la tarjeta de otro) y el que llega (el abono de
@@ -1441,11 +1448,18 @@ archivos de la carpeta nunca se tocan.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
 - Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
   ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
+- Pista de traslado entre titulares en un pendiente real: hoy no hay pendientes
+  de esos tipos. Aplicada en solo lectura al historial (2026-12-06), la regla
+  encuentra 20 de las 27 marcas puestas a mano y señala un solo movimiento sin
+  marca, que es un traslado real decidido «No cuenta». En los datos reales, la
+  parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
+  titular solo está probado con pruebas sintéticas.
 
 **Limitaciones conocidas**
 
 - La sesión de Gmail en modo Testing dura 7 días: pasado ese plazo hay que volver
   a iniciar sesión. No se ha probado si pasar la app a producción lo evita.
-- Las transferencias entre titulares no se detectan solas en los datos actuales
+- Las transferencias entre titulares no se marcan solas en los datos actuales
   (los avisos del titular 1 no traen la cuenta destino); se marcan a mano por
-  destino.
+  destino, con la [pista de traslado](#cuentas-y-transferencias-entre-titulares)
+  cuando el otro titular tiene el movimiento gemelo.
