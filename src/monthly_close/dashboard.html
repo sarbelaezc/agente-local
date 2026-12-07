@@ -11,10 +11,11 @@
     /* Visual language of the reference dashboard: warm paper, ink, rounded cards and pills. */
     :root {
       color-scheme: light;
-      --bg: #f6f5f2; --surf: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --mut: #8a8984;
-      --line: #e6e5e0; --soft: #efeeea;
+      /* Text and pill colours keep at least 4.5:1 on their backgrounds, and field borders 3:1 (WCAG AA). */
+      --bg: #f6f5f2; --surf: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --mut: #68675f;
+      --line: #e6e5e0; --soft: #efeeea; --field-border: #8a8984;
       --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6;
-      --acc: #2a78d6; --good: #1a7f4b; --warn: #b26a00; --bad: #b42318;
+      --acc: #1f63b5; --good: #146b3f; --warn: #8a5200; --bad: #b42318; --badge: #b93f12;
       --surface: var(--surf); --surface-2: var(--soft); --muted: var(--ink2);
       --accent: var(--acc); --on-accent: #fff;
       --accent-soft: color-mix(in srgb, var(--acc) 13%, var(--surf));
@@ -22,8 +23,8 @@
       --orange: var(--warn); --orange-soft: color-mix(in srgb, var(--s4) 16%, var(--surf));
       --red: var(--bad); --red-soft: color-mix(in srgb, var(--bad) 11%, var(--surf));
       /* Members by their place in the configuration; the fifth reuses the first colour. */
-      --owner-0: var(--s1); --owner-0-soft: color-mix(in srgb, var(--s1) 14%, var(--surf));
-      --owner-1: #b8467a; --owner-1-soft: color-mix(in srgb, var(--s5) 20%, var(--surf));
+      --owner-0: var(--acc); --owner-0-soft: color-mix(in srgb, var(--s1) 14%, var(--surf));
+      --owner-1: #9c3566; --owner-1-soft: color-mix(in srgb, var(--s5) 20%, var(--surf));
       --owner-2: var(--good); --owner-2-soft: color-mix(in srgb, var(--s3) 16%, var(--surf));
       --owner-3: var(--s7); --owner-3-soft: color-mix(in srgb, var(--s7) 14%, var(--surf));
       font: 15px/1.4 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -33,17 +34,19 @@
       :root:not([data-theme="light"]) {
         color-scheme: dark;
         --bg: #121211; --surf: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --mut: #8e8d86;
-        --line: #2b2b29; --soft: #242422;
+        --line: #2b2b29; --soft: #242422; --field-border: #75746c;
         --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9;
-        --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84; --owner-1: #f19ac4;
+        --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84; --on-accent: #0b0b0b;
+        --owner-0: #6aa5ee; --owner-1: #f19ac4;
       }
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
       --bg: #121211; --surf: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --mut: #8e8d86;
-      --line: #2b2b29; --soft: #242422;
+      --line: #2b2b29; --soft: #242422; --field-border: #75746c;
       --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9;
-      --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84; --owner-1: #f19ac4;
+      --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84; --on-accent: #0b0b0b;
+      --owner-0: #6aa5ee; --owner-1: #f19ac4;
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
@@ -132,7 +135,7 @@
     .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .field > label { font-weight: 600; font-size: 13.5px; }
     .field input, .field select, .field textarea, .control {
-      width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid var(--line);
+      width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid var(--field-border);
       border-radius: 12px; background: var(--surf); color: var(--ink);
     }
     .field textarea { min-height: 92px; resize: vertical; }
@@ -155,7 +158,7 @@
     /* The year select looks like every other select on the page. */
     .select-button { display: inline-flex; }
     .select-button select {
-      min-width: 110px; min-height: 42px; padding: 9px 11px; border: 1px solid var(--line);
+      min-width: 110px; min-height: 42px; padding: 9px 11px; border: 1px solid var(--field-border);
       border-radius: 12px; background: var(--surf); color: var(--ink);
     }
     .owner-switch { display: inline-flex; gap: 6px; }
@@ -168,8 +171,8 @@
     .month-chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; scrollbar-width: none; }
     .chip { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; background: var(--surf); color: var(--ink2); font-size: 14px; }
     .chip:hover { border-color: var(--ink2); }
-    .chip[aria-pressed="true"] { border-color: var(--acc); background: var(--acc); color: #fff; }
-    .tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--s2); color: #fff; font-size: 11px; line-height: 18px; }
+    .chip[aria-pressed="true"] { border-color: var(--acc); background: var(--acc); color: var(--on-accent); }
+    .tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--badge); color: #fff; font-size: 11px; line-height: 18px; }
     .tab-badge[hidden] { display: none; }
     #panel-month > .month-chips { position: relative; padding-top: 0; }
     .chip .chip-year { margin-left: 4px; opacity: .7; font-size: 12px; }

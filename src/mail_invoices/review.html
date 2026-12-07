@@ -12,8 +12,9 @@
     :root {
       color-scheme: light;
       --bg: #f6f5f2; --surf: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --mut: #68675f;
-      --line: #e6e5e0; --soft: #efeeea;
-      --acc: #2a78d6; --good: #1a7f4b; --warn: #8a5200; --bad: #b42318;
+      /* Text and pill colours keep at least 4.5:1 on their backgrounds, and field borders 3:1 (WCAG AA). */
+      --line: #e6e5e0; --soft: #efeeea; --field-border: #8a8984;
+      --acc: #1f63b5; --good: #146b3f; --warn: #8a5200; --bad: #b42318;
       --good-soft: color-mix(in srgb, var(--good) 13%, var(--surf));
       --warn-soft: color-mix(in srgb, #eda100 18%, var(--surf));
       --bad-soft: color-mix(in srgb, var(--bad) 11%, var(--surf));
@@ -26,8 +27,8 @@
       :root {
         color-scheme: dark;
         --bg: #121211; --surf: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --mut: #a3a29a;
-        --line: #2b2b29; --soft: #242422;
-        --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84;
+        --line: #2b2b29; --soft: #242422; --field-border: #75746c;
+        --acc: #6aa5ee; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84;
       }
     }
     * { box-sizing: border-box; }
@@ -81,7 +82,7 @@
     .field { display: grid; gap: 4px; min-width: 0; align-content: start; }
     .field label, .field .label { font-weight: 600; font-size: 13.5px; }
     .field input, .field select {
-      width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px;
+      width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--field-border); border-radius: 10px;
       background-color: var(--bg); color: var(--ink);
     }
     .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--bad); background: var(--bad-soft); }
