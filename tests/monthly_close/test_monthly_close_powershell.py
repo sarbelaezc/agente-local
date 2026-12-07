@@ -125,7 +125,10 @@ function Start-Process {
         )
         assert result.returncode == code, result.stderr
         assert (root / "scan.json").exists() is scanned
-        if (root / "check.json").exists():  # Ollama is started and checked by the launcher, after the gate
+        # Ollama is started and checked by the launcher, after the gate. Only an -Red
+        # refusal stops before running check-config.
+        assert (root / "check.json").exists() is not bool(network and not scanned)
+        if (root / "check.json").exists():
             assert "--skip-ollama" in json.loads((root / "check.json").read_text(encoding="utf-8-sig"))
         assert (root / "opened").exists() is opened
         assert (root / "panel-started").exists() is (panel_mode == "start" and scanned)
