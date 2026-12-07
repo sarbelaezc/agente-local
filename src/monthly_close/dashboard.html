@@ -1079,7 +1079,7 @@
         return node;
       }
       // Same merchant written several ways in the notices (UBER RIDES, UBER *TRIP…). The names are
-      // personal, so they come from merchant_aliases in runtime.json, never from this page.
+      // personal, so they come from monthly_close.merchant_aliases in configuracion.yaml, never from this page.
       // Only the "where you spent most" ranking uses it; stored data keeps the notice's text.
       function merchantName(text) {
         const upper = text.toUpperCase();

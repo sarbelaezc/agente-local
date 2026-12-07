@@ -105,10 +105,11 @@ def test_company_suggestions_use_only_unanimous_history(tmp_path):
 def test_approver_is_loaded_from_config(tmp_path):
     config = tmp_path / "config.yaml"
     config.write_text(
-        "graph_client_id: 11111111-2222-3333-4444-555555555555\n"
-        "workbook: book.xlsx\n"
-        "backup_dir: backups\n"
-        "approver: '  Persona   Aprobadora '\n",
+        "microsoft: {client_id: 11111111-2222-3333-4444-555555555555}\n"
+        "invoices:\n"
+        "  workbook: book.xlsx\n"
+        "  backup_dir: backups\n"
+        "  approver: '  Persona   Aprobadora '\n",
         encoding="utf-8",
     )
     assert load_settings(config).approver == "Persona Aprobadora"

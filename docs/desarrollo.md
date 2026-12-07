@@ -26,6 +26,12 @@ src/
   shared/          lo que usan ambas funcionalidades; no depende de ninguna
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA) y aviso si queda
                      dentro de OneDrive
+    config.py        configuracion.yaml y secretos.yaml: lectura, secciones
+                     compartidas (ollama, microsoft) y la vista que lee cada
+                     funcionalidad; da al lanzador la URL y el modelo de Ollama
+    config_migration.py  migrate-config: pasa los cuatro archivos anteriores a los
+                     dos nuevos, comprueba que cada funcionalidad lee lo mismo y
+                     solo entonces borra los anteriores
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes; líneas
                      solo para la terminal (el código de emparejamiento) y el
@@ -46,6 +52,7 @@ src/
   mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel); ver la tabla
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
+  local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
   shared/  monthly_close/  mail_invoices/
 scripts/
   agente-local.ps1          lanzador único
@@ -61,8 +68,8 @@ Módulos del cierre mensual (`src/monthly_close/`):
 |---|---|
 | `main.py` | Argumentos, comandos, lectura de los buzones, registro de la ejecución y reporte de errores |
 | `diagnosis.py` | Qué falta para el cierre (`check-config`), en orden y sin contactar un buzón |
-| `runtime_config.py` | Lectura de `runtime.json`, el hogar y la base; los usan el comando principal y el diagnóstico, sin que este importe a aquel |
-| `mailboxes.py` | Buzones de `runtime.json`: proveedor, sesión, titular y verificación del recorrido |
+| `runtime_config.py` | Lectura de la sección `monthly_close` (con `ollama` y `microsoft`), el hogar y la base; los usan el comando principal y el diagnóstico, sin que este importe a aquel |
+| `mailboxes.py` | Buzones de `monthly_close.mailboxes`: proveedor, sesión, titular y verificación del recorrido |
 | `outlook.py` | Tipos comunes de lectura (`Candidate`) y el error que detiene la lectura |
 | `graph_client.py`, `graph_reader.py` | Cliente de Graph con lista cerrada (solo `GET`), su sesión, y el recorrido de carpetas y avisos |
 | `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
@@ -116,7 +123,13 @@ va en `src/shared/`.
 - No necesitan credenciales, correos ni libros reales: usan datos sintéticos,
   buzones de Graph y Gmail simulados y libros de Excel temporales.
 - `tests/conftest.py` cambia `AGENTE_LOCAL_DATA` a una carpeta temporal en cada
-  prueba: ninguna lee ni escribe `.local`.
+  prueba, y la ruta del antiguo `config\settings.yaml` a otra: ninguna lee ni
+  escribe `.local` ni la configuración real.
+- `tests/local_config.py` escribe la configuración de una prueba en esa carpeta:
+  `write_close_settings(ajustes)` recibe los ajustes del cierre como los lee el
+  cierre (`ollama_url`, `graph_client_id`…) y los reparte en sus secciones;
+  `update_close(**claves)`, `write_invoices(...)` y `write_secrets(...)` cambian
+  solo su parte.
 - Las pruebas del panel usan Chromium con Playwright (lo instala
   `bootstrap.ps1`). Las del lanzador ejecutan PowerShell con un Python y un Ollama
   simulados. `tests/shared/test_bootstrap.py` ejecuta `bootstrap.ps1 -SkipInstall` en una
@@ -129,7 +142,7 @@ va en `src/shared/`.
   preferencias configuradas sin repetir la configuración.
 - Titulares del cierre: la fixture automática `two_owners` declara en cada prueba
   los dos titulares de `OWNERS` (`builders.py`), con claves `titular1` y `titular2`
-  y nombres genéricos, como lo haría `runtime.json`. Una prueba que necesite otro
+  y nombres genéricos, como lo haría `monthly_close.owners`. Una prueba que necesite otro
   hogar llama a `monthly_close.domain.configure_owners`. Usa siempre claves y
   nombres genéricos, nunca los de personas reales.
 - Las pruebas del cierre van por tema: `extraction` (leer avisos), `decisions`
@@ -140,7 +153,7 @@ va en `src/shared/`.
   - `new_page(**opciones)` (`tests/conftest.py`) abre una página en un contexto
     nuevo de un único Chromium por ejecución; lanzar uno por prueba costaba cerca
     de un segundo cada vez.
-  - `start_panel(store, model=None)` (`tests/monthly_close/conftest.py`) arranca el
+  - `start_panel(store, model=None, merchant_aliases=None)` (`tests/monthly_close/conftest.py`) arranca el
     panel del cierre y devuelve su URL; se detiene solo al terminar la prueba y su
     cierre no espera medio segundo.
   - Tras abrir o recargar el panel del cierre, espera

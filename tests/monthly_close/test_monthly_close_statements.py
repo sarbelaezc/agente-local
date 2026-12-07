@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import re
 from contextlib import contextmanager
 from dataclasses import replace
@@ -23,7 +22,9 @@ from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.outlook import OutlookError
 from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close.store import DUPLICATE_NOTE, Store
+from shared.config import secrets_path
 from shared.local_model import LocalModelError
+from tests.local_config import update_close, write_secrets
 
 SAVINGS = """Extracto de cuenta
 DESDE: 2026/01/01 HASTA: 2026/03/31
@@ -431,10 +432,8 @@ def run_reconcile(
     opens maps an attachment name to the only password that opens it; tried records
     which password each attachment was opened with, when given.
     """
-    (tmp_path / "statements.json").write_text(json.dumps({
-        "passwords": {"titular1": "clave-titular1", "titular2": "clave-titular2"},
-        "approved_senders": ["banco@example.test"],
-    }), encoding="utf-8")
+    update_close(statement_senders=["banco@example.test"])
+    write_secrets({"titular1": "clave-titular1", "titular2": "clave-titular2"})
     tried = [] if tried is None else tried
 
     class Reader:
@@ -536,7 +535,7 @@ def test_a_statement_that_does_not_open_with_its_owners_password_stops(store, tm
 
 
 def test_a_mailbox_without_its_owners_password_stops(store, tmp_path, preferences, monkeypatch):
-    monkeypatch.setattr(app, "statement_settings", lambda data_dir: {
+    monkeypatch.setattr(app, "statement_settings", lambda: {
         "passwords": {"titular1": "clave-titular1"}, "approved_senders": ["banco@example.test"],
     })
     with pytest.raises(ValueError, match="Falta la contrasena de los extractos de titular2"):
@@ -578,29 +577,27 @@ def test_unreadable_statement_stops_without_importing(store, tmp_path, preferenc
     assert store.state()["transactions"] == []
 
 
-def test_statement_settings_require_password_and_exact_senders(tmp_path):
+def test_statement_settings_require_passwords_and_exact_senders(tmp_path):
     with pytest.raises(ValueError, match="Falta"):
-        app.statement_settings(tmp_path)
-    (tmp_path / "statements.json").write_text(json.dumps({"password": "", "approved_senders": ["x"]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="password") as error:
-        app.statement_settings(tmp_path)
+        app.statement_settings()
+    update_close(statement_senders=["x"])
+    write_secrets({"titular1": ""})
+    with pytest.raises(ValueError, match="statement_passwords") as error:
+        app.statement_settings()
     assert "clave" not in str(error.value)
-    # The older single password is Titular uno's.
-    (tmp_path / "statements.json").write_text(json.dumps({
-        "password": "clave-a", "passwords": {"titular2": "clave-b"}, "approved_senders": ["Banco@Example.test"],
-    }), encoding="utf-8")
-    assert app.statement_settings(tmp_path) == {
+    update_close(statement_senders=["Banco@Example.test"])
+    write_secrets({"titular1": "clave-a", "titular2": "clave-b"})
+    assert app.statement_settings() == {
         "passwords": {"titular1": "clave-a", "titular2": "clave-b"}, "approved_senders": ["banco@example.test"],
     }
+    update_close(statement_senders=["banco@example.test"])
     for passwords in (["clave-a"], {"otra": "clave"}, {"titular2": 7}, {"titular2": ""}):
-        (tmp_path / "statements.json").write_text(json.dumps({
-            "passwords": passwords, "approved_senders": ["banco@example.test"],
-        }), encoding="utf-8")
-        with pytest.raises(ValueError, match="passwords"):
-            app.statement_settings(tmp_path)
-    (tmp_path / "statements.json").write_text("[]", encoding="utf-8")
-    with pytest.raises(ValueError, match="objeto"):
-        app.statement_settings(tmp_path)
+        write_secrets(passwords)
+        with pytest.raises(ValueError, match="statement_passwords"):
+            app.statement_settings()
+    secrets_path().unlink()
+    with pytest.raises(ValueError, match="statement_passwords"):
+        app.statement_settings()
 
 
 def test_panel_shows_statement_checks_and_balances(store, start_panel, new_page):
@@ -1378,6 +1375,7 @@ def test_card_digits_name_only_configured_card_accounts(tmp_path, make_preferenc
 def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_reported(
     store, tmp_path, preferences, monkeypatch, capsys,
 ):
+    update_close()  # configured, but without registers
     with pytest.raises(ValueError, match="No hay registros de credito"):
         app.import_credit_ledgers(store, tmp_path, preferences)
     monkeypatch.setattr(store, "update_reconciled_coverage", lambda today: {"reconciled": ["2026-01"], "revoked": ["2026-02"]})

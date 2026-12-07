@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import io
-import json
 import sys
 from contextlib import contextmanager
 from dataclasses import replace
@@ -17,7 +16,9 @@ from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import Preferences
 from monthly_close.store import Store
+from shared.config import ledgers_view, load_config
 from shared.run_log import run_log
+from tests.local_config import update_close, write_secrets
 
 HEADER = ["", "Cuota", "Fecha", "Pago", "Abono Capital", "Pago Capital", "Pago Intereses",
           "Seguros y Cargos Adicionales", "Pago Total"]
@@ -58,10 +59,10 @@ def setup(tmp_path, categories):
         for row in rows:
             sheet.append(row)
         book.save(folder / "pagos.xlsx")
-        (folder / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
+        update_close(credit_ledgers=[{
             "owner": "titular1", "suffix": "4444", "name": "Carro de prueba", "path": str(folder / "pagos.xlsx"),
             "sheet": "Hoja1", "bonus_months": list(bonus_months), "category": "Transporte", "payroll": True,
-        }]), encoding="utf-8")
+        }])
         store = Store(folder / "close.sqlite3")
         preferences = Preferences.parse({
             "location": "Ciudad de prueba", "timezone": "America/Bogota", "currency": "COP",
@@ -120,7 +121,7 @@ def ledger_rows(store: Store) -> list[dict]:
 
 def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
     folder, store, preferences = setup()
-    config = credit_ledger.load_configs(folder)[0]
+    config = credit_ledger.load_configs()[0]
     payments = credit_ledger.read_payments(config, date(2026, 1, 1))[:1]
     configs = [config, replace(config, owner="titular2"), replace(config, product="HIPOTECARIO")]
     for item in configs:
@@ -145,7 +146,7 @@ def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
 @pytest.mark.parametrize("owner,product", [("titular2", "CREDITO"), ("titular1", "HIPOTECARIO")])
 def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, product):
     folder, store, preferences = setup()
-    config = replace(credit_ledger.load_configs(folder)[0], owner=owner, product=product)
+    config = replace(credit_ledger.load_configs()[0], owner=owner, product=product)
     payment = credit_ledger.read_payments(config, date(2026, 1, 1))[0]
     event = credit_ledger.events(config, [payment], "Transporte")[0]
     legacy_identity = f"{config.suffix}|{payment.day.isoformat()}|{payment.total_minor}|{int(payment.extra)}"
@@ -173,7 +174,7 @@ def test_a_register_cannot_be_validated_with_another_owners_statements(setup):
 
 def test_two_saved_ids_for_the_same_payment_stop_without_losing_decisions(setup):
     folder, store, preferences = setup()
-    config = credit_ledger.load_configs(folder)[0]
+    config = credit_ledger.load_configs()[0]
     events = credit_ledger.events(config, credit_ledger.read_payments(config, date(2026, 1, 1)), "Transporte")
     event = events[0]
     store.import_credit_ledger(config.owner, config.suffix, [event])
@@ -199,9 +200,9 @@ def test_two_saved_ids_for_the_same_payment_stop_without_losing_decisions(setup)
 
 def test_a_register_matches_its_owners_statements(setup):
     folder, store, preferences = setup(statement_owner="titular2")
-    raw = json.loads((folder / credit_ledger.LEDGERS_FILE).read_text(encoding="utf-8"))
+    raw = [dict(item) for item in ledgers_view(load_config())]
     raw[0]["owner"] = "titular2"
-    (folder / credit_ledger.LEDGERS_FILE).write_text(json.dumps(raw), encoding="utf-8")
+    update_close(credit_ledgers=raw)
     app.import_credit_ledgers(store, folder, preferences)
     assert len(ledger_rows(store)) == 3
     assert {r["owner"] for r in ledger_rows(store)} == {"titular2"}
@@ -285,7 +286,8 @@ def test_payroll_income_only_for_fortnights_and_pending_for_bonus_extras(setup):
 def test_statement_instalments_are_not_imported_again_for_a_credit_with_register(setup, monkeypatch):
     folder, store, preferences = setup()
     app.import_credit_ledgers(store, folder, preferences)
-    (folder / "statements.json").write_text(json.dumps({"password": "x", "approved_senders": ["banco@example.test"]}), encoding="utf-8")
+    update_close(statement_senders=["banco@example.test"])
+    write_secrets({"titular1": "x"})
     texts = {"Extracto_1_202602_CREDITO_4444.pdf": credit_text("2/05/2026", "8,000,000.00", "245,000.00")}
 
     class Reader:
@@ -332,14 +334,15 @@ def test_a_damaged_register_stops_with_a_controlled_error(tmp_path):
 
 
 def test_register_settings_are_validated(tmp_path):
-    assert credit_ledger.load_configs(tmp_path) == []
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{"suffix": "12a4"}]), encoding="utf-8")
+    update_close()
+    assert credit_ledger.load_configs() == []
+    update_close(credit_ledgers=[{"suffix": "12a4"}])
     with pytest.raises(credit_ledger.LedgerError):
-        credit_ledger.load_configs(tmp_path)
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "Titular uno", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+        credit_ledger.load_configs()
+    update_close(credit_ledgers=[{
+        "owner": "Titular uno", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}])
     with pytest.raises(credit_ledger.LedgerError, match="titular"):
-        credit_ledger.load_configs(tmp_path)
+        credit_ledger.load_configs()
 
 
 def mortgage_text(end: str, paid_day: str, total: str) -> str:
@@ -359,10 +362,10 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
     sheet.append(["", "N", "Fecha", "Pago Intereses", "Pago Capital", "Seguros y Cargos Adicionales", "Pago Total"])
     sheet.append(["", 1, datetime(2026, 2, 26), 480000.1234567, 1000000.4100001, 20000, 1500000.53])
     book.save(tmp_path / "hipotecario.xlsx")
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
+    update_close(credit_ledgers=[{
         "owner": "titular1", "suffix": "3344", "name": "Hipotecario", "path": str(tmp_path / "hipotecario.xlsx"),
         "sheet": "Pagos Reales", "category": "Vivienda", "product": "HIPOTECARIO", "contrast": "payments",
-    }]), encoding="utf-8")
+    }])
     store = Store(tmp_path / "close.sqlite3")
     preferences = Preferences.parse({
         "location": "Ciudad de prueba", "timezone": "America/Bogota", "currency": "COP",
@@ -400,9 +403,9 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
         ["Invesbot Abono casa: el informe de julio cuenta más aportes que los registrados; revisa el panel."],
     ))
     monkeypatch.setattr(app, "refresh_reconciled_coverage", lambda *args: None)
-    (tmp_path / "statements.json").write_text("{}", encoding="utf-8")
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+    update_close(statement_senders=[])
+    update_close(credit_ledgers=[{
+        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}])
     screen = io.StringIO()
     monkeypatch.setattr(sys, "stdout", screen)
     with run_log(tmp_path, "scan") as path:
@@ -428,12 +431,13 @@ def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, mo
         "statements": 0, "matched": 0, "imported": 0, "duplicates": 0})
     monkeypatch.setattr(app, "import_credit_ledgers", lambda *args: calls.append("registros") or [])
     monkeypatch.setattr(app, "refresh_reconciled_coverage", lambda *args: calls.append("conciliacion"))
+    update_close()  # a configuration with neither statements nor registers
     app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
     assert calls == ["conciliacion"]  # nothing configured: only the coverage check
     calls.clear()
-    (tmp_path / "statements.json").write_text("{}", encoding="utf-8")
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps([{
-        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}]), encoding="utf-8")
+    update_close(statement_senders=[])
+    update_close(credit_ledgers=[{
+        "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}])
     app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
     assert calls == ["extractos", "registros", "conciliacion"]
 
@@ -459,9 +463,9 @@ def test_an_invalid_register_setting_is_refused(raw, error):
 
 
 def test_the_register_list_must_be_a_list(tmp_path):
-    (tmp_path / credit_ledger.LEDGERS_FILE).write_text(json.dumps(BASE), encoding="utf-8")
+    update_close(credit_ledgers=BASE)
     with pytest.raises(credit_ledger.LedgerError, match="debe ser una lista"):
-        credit_ledger.load_configs(tmp_path)
+        credit_ledger.load_configs()
 
 
 def _register(tmp_path, rows, sheet="Hoja1"):

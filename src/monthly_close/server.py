@@ -45,14 +45,14 @@ def create_server(
     """Serve the dashboard on loopback only, with the checks every local panel shares.
 
     `model` is the optional local Ollama client used only to suggest rules; it never writes.
-    `merchant_aliases` come from runtime.json and only group the merchant ranking.
+    `merchant_aliases` come from the configuration and only group the merchant ranking.
     """
     token = secrets.token_urlsafe(32)
     aliases = merchant_aliases or {}
 
     def configured_model() -> CategoryModel:
         if model is None:
-            raise ValueError("Ollama no está configurado: revisa runtime.json.")
+            raise ValueError("Ollama no está configurado: revisa la sección ollama de configuracion.yaml.")
         return model
 
     class Handler(LocalPanelHandler):

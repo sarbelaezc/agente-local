@@ -49,7 +49,9 @@ Requisitos: Windows, Git, Python 3.12 o posterior y Ollama.
 4. Elige tus buzones y crea tus propias credenciales siguiendo
    [docs/configuracion.md](docs/configuracion.md#3-elegir-buzones): tu app de
    Azure para Outlook o tu cliente OAuth de Google para Gmail (nunca los de otra
-   persona), y completa `runtime.json` (cierre) y/o `settings.yaml` (facturas).
+   persona), y completa `.local\configuracion.yaml`: las secciones `ollama` y
+   `microsoft`, compartidas, y `monthly_close` (cierre) y/o `invoices` (facturas).
+   Si vienes de una versión anterior, ejecuta antes `migrate-config`.
 5. Comprueba la configuración; cada comando dice qué falta y qué hacer:
 
    ```powershell
@@ -62,7 +64,7 @@ Requisitos: Windows, Git, Python 3.12 o posterior y Ollama.
    ```powershell
    # Cierre mensual
    .\scripts\agente-local.ps1 login                    # sesión del Outlook del primer titular
-   .\scripts\agente-local.ps1 login -Mailbox gmail     # un buzón de Gmail (nombre de runtime.json)
+   .\scripts\agente-local.ps1 login -Mailbox gmail     # un buzón de Gmail (su name en monthly_close.mailboxes)
    .\scripts\agente-local.ps1                          # panel: completa el paso 0
    .\scripts\agente-local.ps1 import                   # lee los avisos y abre el panel
 
@@ -81,7 +83,7 @@ estas opciones a los comandos de Python.
 | Comando | Qué hace | Ollama |
 |---|---|---|
 | `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
-| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el buzón principal (el Outlook del primer titular o, si no tiene, su primer buzón); con el nombre de un buzón de `runtime.json`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
+| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el buzón principal (el Outlook del primer titular o, si no tiene, su primer buzón); con el nombre de un buzón de `monthly_close.mailboxes`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
 | `check-config` | Dice qué falta para el cierre (configuración, archivos de cliente, sesiones, paso 0, verificación de los buzones y Ollama), sin contactar el buzón | No |
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
@@ -96,6 +98,7 @@ estas opciones a los comandos de Python.
 | `invoices-cleanup [-OlderThanDays N] [-Apply]` | Limpia estados de lotes que ya no hace falta guardar | No |
 | `devices [-Revoke <nombre> \| -RevokeAll]` | Lista o revoca los dispositivos emparejados con los paneles | No |
 | `lan-firewall [-Remove]` | Como administrador, crea (o quita) la regla del firewall que deja entrar a los paneles desde tu red privada | No |
+| `migrate-config [-Apply]` | Pasa la configuración de una versión anterior (`runtime.json`, `statements.json`, `credit_ledgers.json` y `config\settings.yaml`) a `configuracion.yaml` y `secretos.yaml`; sin `-Apply`, solo muestra qué clave va a dónde ([migrar](docs/configuracion.md#migrar-la-configuración-anterior)) | No |
 
 Si la política de PowerShell bloquea los scripts, ejecútalo así desde CMD o Git
 Bash:
@@ -108,7 +111,7 @@ También puedes habilitarlo solo para la terminal actual con
 - **Alcance.** Lee en solo lectura los avisos del banco de los buzones de los
   titulares del hogar, en Outlook (Microsoft Graph) y Gmail (API de Gmail), además
   de los extractos PDF del banco y de Protección. Los titulares se declaran en
-  `runtime.json` (uno o más; cada uno con una clave `titular1`, `titular2`… y el
+  `monthly_close.owners` (uno o más; cada uno con una clave `titular1`, `titular2`… y el
   nombre que muestra el panel). Los movimientos de todos los titulares se obtienen
   del correo, desde la misma fecha y con la misma información; los que un titular
   trajo una vez por archivo se completan con sus avisos. Ollama propone los
@@ -118,9 +121,11 @@ También puedes habilitarlo solo para la terminal actual con
   Hogar. En Mes y Año, un interruptor «Categoría | Medio de pago» reparte el
   gasto por cada tarjeta de crédito (con sus últimos 4 dígitos, tomados del aviso
   o del extracto, nunca del modelo), la cuenta o «Sin identificar».
-- **Configuración.** `.local\MonthlyCloseAgent\runtime.json` (app de Microsoft,
-  titulares, buzones y Ollama), el paso 0 del panel (cuentas, categorías y remitentes
-  aprobados) y, opcionalmente, `statements.json` y `credit_ledgers.json`. Ver
+- **Configuración.** Sección `monthly_close` de `.local\configuracion.yaml`
+  (titulares, buzones, alias de comercios y, opcionalmente, remitentes de extractos
+  y registros de créditos), las secciones compartidas `ollama` y `microsoft`, las
+  contraseñas de los extractos en `.local\secretos.yaml` y el paso 0 del panel
+  (cuentas, categorías y remitentes aprobados). Ver
   [docs/configuracion.md](docs/configuracion.md).
 - **Uso.** `import` para leer y revisar; la tarea programada cierra cada mes el
   día 2 del mes siguiente a las 22:00. Los extractos se buscan en todos los buzones y cada uno
@@ -159,8 +164,8 @@ También puedes habilitarlo solo para la terminal actual con
   OCR y Ollama para lo que falte), propone la carpeta y, tras tu aprobación,
   registra cada factura en el Excel y mueve el correo (en Gmail, le pone la
   etiqueta de la carpeta y lo quita de la Bandeja de entrada).
-- **Configuración.** Sección `invoices` de `config\settings.yaml`: proveedor
-  (`provider: graph` por defecto, o `gmail`), app de Microsoft o cliente de Google, libro de Excel, OCR, Ollama, remitentes excluidos y aprobador. Ver
+- **Configuración.** Sección `invoices` de `.local\configuracion.yaml`: proveedor
+  (`provider: graph` por defecto, o `gmail`), cliente de Google, libro de Excel, OCR, remitentes excluidos y aprobador; el Ollama y la app de Microsoft son las secciones compartidas `ollama` y `microsoft`. Ver
   [docs/configuracion.md](docs/configuracion.md).
 - **Uso.** `login -Mailbox facturas` inicia la sesión del buzón elegido;
   `invoices-check-config` dice qué falta. `invoices` abre el panel de revisión con un lote; `invoices -Resume`
@@ -173,19 +178,20 @@ También puedes habilitarlo solo para la terminal actual con
 
 ## Datos locales y privacidad
 
-Los datos del agente viven en `.local` dentro del proyecto y la configuración
-de facturas en `config\settings.yaml`; Git ignora ambos. Para guardar los datos
-en otro lugar, define la variable de entorno `AGENTE_LOCAL_DATA` con esa
-carpeta: `config\settings.yaml` sigue en `config`, así que ajusta sus rutas que
-apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-de-datos)).
+Los datos y la configuración del agente viven en `.local` dentro del proyecto;
+Git lo ignora. Para guardarlos en otro lugar, define la variable de entorno
+`AGENTE_LOCAL_DATA` con esa carpeta y ajusta las rutas de la sección `invoices`
+que apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-de-datos)).
 
 | Ruta | Contenido |
 |---|---|
-| `.local\MonthlyCloseAgent\` | `runtime.json`, `close.sqlite3` (movimientos, decisiones, reglas y auditoría) y sus 3 copias más recientes, sesiones de Microsoft y Google, `statements.json` (contraseñas de los extractos de cada titular), `credit_ledgers.json`, `invesbot\` (los informes PDF de Invesbot, en una carpeta por titular) y `last-close.txt` |
+| `.local\configuracion.yaml` | La configuración de las dos funcionalidades ([archivos de configuración](docs/configuracion.md#archivos-de-configuración)) |
+| `.local\secretos.yaml` | Solo si el cierre lee extractos: la contraseña de los extractos de cada titular |
+| `.local\MonthlyCloseAgent\` | `close.sqlite3` (movimientos, decisiones, reglas y auditoría) y sus 3 copias más recientes, sesiones de Microsoft y Google, `invesbot\` (los informes PDF de Invesbot, en una carpeta por titular) y `last-close.txt` |
 | `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes) y `tessdata` |
 | `.local\red-local\` | Solo si usas `-Red`: el certificado de la red de casa y su clave, el certificado del servidor y los dispositivos emparejados de cada panel (solo un resumen de su sesión) |
 | `…\logs\` (en cada carpeta) | Un registro por ejecución; se conservan los 10 más recientes |
-| `config\settings.yaml` | Configuración de facturas (también ignorada por Git) |
+
 
 - **Sesiones y contraseñas.** El agente nunca ve tus contraseñas: inicias sesión
   en el navegador del sistema. Las sesiones son archivos locales; borrarlos cierra

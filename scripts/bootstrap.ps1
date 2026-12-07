@@ -48,8 +48,14 @@ if (-not $SkipInstall) {
 # 3. Configuración inicial desde las plantillas, sin sobrescribir nada
 $dataRoot = $env:AGENTE_LOCAL_DATA
 if ($dataRoot -and $dataRoot.Trim()) { $dataRoot = $dataRoot.Trim() } else { $dataRoot = Join-Path $root ".local" }
-$runtime = Join-Path $dataRoot "MonthlyCloseAgent\runtime.json"
-$settings = Join-Path $root "config\settings.yaml"
+$config = Join-Path $dataRoot "configuracion.yaml"
+# Former files that migrate-config moves into configuracion.yaml and secretos.yaml.
+$formerFiles = @(
+    (Join-Path $dataRoot "MonthlyCloseAgent\runtime.json"),
+    (Join-Path $dataRoot "MonthlyCloseAgent\statements.json"),
+    (Join-Path $dataRoot "MonthlyCloseAgent\credit_ledgers.json"),
+    (Join-Path $root "config\settings.yaml")
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
 
 function Copy-Template([string]$Template, [string]$Target) {
     if (Test-Path -LiteralPath $Target) {
@@ -60,25 +66,32 @@ function Copy-Template([string]$Template, [string]$Target) {
     Copy-Item -LiteralPath (Join-Path $root $Template) -Destination $Target
     Write-Host "Creado $Target"
 }
-Copy-Template "config\monthly-close.example.json" $runtime
-Copy-Template "config\settings.example.yaml" $settings
+if (-not (Test-Path -LiteralPath $config) -and $formerFiles) {
+    # A new file from the template would stop migrate-config, which never overwrites.
+    Write-Host "Hay configuracion anterior ($((@($formerFiles) | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')). Siguiente paso: .\scripts\agente-local.ps1 migrate-config (docs/configuracion.md#migrar-la-configuración-anterior)"
+} else {
+    Copy-Template "config\configuracion.example.yaml" $config
+}
 
 # 4. Ollama y Tesseract: solo informan
-$ollamaUrl = "http://127.0.0.1:11434"
-$ollamaModel = "qwen2.5:7b"
-try {
-    $runtimeConfig = Get-Content -Raw -LiteralPath $runtime | ConvertFrom-Json
-    if ($runtimeConfig.ollama_url) { $ollamaUrl = [string]$runtimeConfig.ollama_url }
-    if ($runtimeConfig.ollama_model) { $ollamaModel = [string]$runtimeConfig.ollama_model }
-} catch {
-    Write-Host "Aviso: no se pudo leer $runtime; se usan los valores de la plantilla."
+# Only the two plain values of the ollama section are read here; Python validates the whole file.
+function Get-OllamaValue([string]$Path, [string]$Key, [string]$Default) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $Default }
+    $inOllama = $false
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        if ($line -match '^\S') { $inOllama = $line -match '^ollama:\s*(#.*)?$' ; continue }
+        if ($inOllama -and $line -match "^\s+$($Key):\s*(.*?)\s*(#.*)?$") { return $Matches[1].Trim('"', "'") }
+    }
+    return $Default
 }
+$ollamaUrl = Get-OllamaValue $config "url" "http://127.0.0.1:11434"
+$ollamaModel = Get-OllamaValue $config "model" "qwen2.5:7b"
 $ollamaIsLocal = $false
 try { $uri = [System.Uri]$ollamaUrl; $ollamaIsLocal = $uri.IsAbsoluteUri -and $uri.IsLoopback -and @("http", "https") -contains $uri.Scheme } catch { }
 if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
     Write-Host "Aviso: falta Ollama. Siguiente paso: instalarlo (docs/configuracion.md#2-ollama)"
 } elseif (-not $ollamaIsLocal) {
-    Write-Host "Aviso: la URL de Ollama ($ollamaUrl) no es local; no se comprueba. Siguiente paso: revisar ollama_url en runtime.json"
+    Write-Host "Aviso: la URL de Ollama ($ollamaUrl) no es local; no se comprueba. Siguiente paso: revisar ollama.url en configuracion.yaml"
 } else {
     try {
         $tags = Invoke-RestMethod -Uri ($ollamaUrl.TrimEnd("/") + "/api/tags") -TimeoutSec 5

@@ -7,8 +7,12 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_local_data(tmp_path, monkeypatch):
-    """Tests never read or write the real data kept in the project's .local folder."""
+    """Tests never read or write the real data kept in the project's .local folder, nor the
+    project's own former config/settings.yaml."""
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "local-data"))
+    from shared import config
+
+    monkeypatch.setattr(config, "FORMER_SETTINGS", tmp_path / "former-config" / "settings.yaml")
 
 
 @pytest.fixture(autouse=True)

@@ -7,23 +7,21 @@ from mail_invoices import gmail_mailbox, graph_mailbox, main
 from mail_invoices import diagnosis as invoice_diagnosis
 from mail_invoices.diagnosis import first_missing
 from mail_invoices.settings import GRAPH_CLIENT_ID_MESSAGE, GraphClientIdError, load_settings
+from shared import config
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 ANSWERS_OK = lambda url, model: True  # noqa: E731
 
 
-def _config(tmp_path: Path, **overrides) -> Path:
-    invoices = {
-        "graph_client_id": CLIENT_ID,
-        "workbook": str(tmp_path / "book.xlsx"),
-        "backup_dir": str(tmp_path / "backups"),
-        "ollama": {"url": "http://127.0.0.1:11434", "model": "invoice-model"},
-    }
+def _config(tmp_path: Path, client_id: str | None = CLIENT_ID, **overrides) -> Path:
+    invoices = {"workbook": str(tmp_path / "book.xlsx"), "backup_dir": str(tmp_path / "backups")}
     invoices.update(overrides)
-    invoices = {key: value for key, value in invoices.items() if value is not None}
-    path = tmp_path / "settings.yaml"
-    path.write_text(yaml.safe_dump({"invoices": invoices}), encoding="utf-8")
+    data = {"ollama": {"url": "http://127.0.0.1:11434", "model": "invoice-model"}, "invoices": invoices}
+    if client_id is not None:
+        data["microsoft"] = {"client_id": client_id}
+    path = tmp_path / "configuracion.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
     return path
 
 
@@ -35,21 +33,31 @@ def _complete(tmp_path: Path, **overrides) -> Path:
     return _config(tmp_path, **overrides)
 
 
-def test_missing_settings_file(tmp_path):
-    missing = first_missing(tmp_path / "settings.yaml", ollama=ANSWERS_OK)
+def test_missing_configuration_file(tmp_path):
+    missing = first_missing(tmp_path / "configuracion.yaml", ollama=ANSWERS_OK)
 
-    assert missing.anchor == "8-facturas-settingsyaml"
-    assert "settings.yaml" in missing.what
+    assert missing.anchor == "8-facturas-invoices"
+    assert "configuracion.yaml" in missing.what and "configuracion.example.yaml" in missing.next_step
+
+
+def test_former_settings_ask_for_the_migration(tmp_path):
+    former = config.FORMER_SETTINGS
+    former.parent.mkdir(parents=True)
+    former.write_text("invoices: {}\n", encoding="utf-8")
+
+    missing = first_missing(tmp_path / "configuracion.yaml", ollama=ANSWERS_OK)
+
+    assert missing.anchor == "migrar-la-configuración-anterior" and "migrate-config" in missing.next_step
 
 
 def test_invalid_settings_file_shows_its_error(tmp_path):
-    path = tmp_path / "settings.yaml"
+    path = tmp_path / "configuracion.yaml"
     path.write_text("invoices: [1, 2]\n", encoding="utf-8")
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
-    assert missing.anchor == "8-facturas-settingsyaml"
-    assert "La configuración de invoices debe ser una sección con claves" in missing.message
+    assert missing.anchor == "8-facturas-invoices"
+    assert "invoices debe ser una sección con claves" in missing.message
 
 
 def test_settings_with_a_value_of_the_wrong_type_are_reported_not_raised(tmp_path):
@@ -57,23 +65,23 @@ def test_settings_with_a_value_of_the_wrong_type_are_reported_not_raised(tmp_pat
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
-    assert missing.anchor == "8-facturas-settingsyaml"
+    assert missing.anchor == "8-facturas-invoices"
     assert "TypeError" in missing.message
 
 
 @pytest.mark.parametrize("client_id", [None, PLACEHOLDER])
 def test_graph_client_id_missing_or_placeholder(tmp_path, client_id):
-    path = _config(tmp_path, graph_client_id=client_id)
+    path = _config(tmp_path, client_id=client_id)
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
     assert missing.anchor == "4-app-de-microsoft-outlook"
-    assert "graph_client_id" in missing.what
+    assert "microsoft.client_id" in missing.what
 
 
 def test_gmail_client_file_missing(tmp_path):
     path = _config(
-        tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(tmp_path / "client.json"),
+        tmp_path, provider="gmail", client_id=None, gmail_client_secrets=str(tmp_path / "client.json"),
     )
 
     missing = first_missing(path, ollama=ANSWERS_OK)
@@ -86,14 +94,14 @@ def test_graph_session_missing(tmp_path):
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
-    assert missing.anchor == "8-facturas-settingsyaml"
+    assert missing.anchor == "8-facturas-invoices"
     assert "login -Mailbox facturas" in missing.next_step
 
 
 def test_gmail_session_missing(tmp_path):
     secrets = tmp_path / "client.json"
     secrets.write_text("{}", encoding="utf-8")
-    path = _config(tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(secrets))
+    path = _config(tmp_path, provider="gmail", client_id=None, gmail_client_secrets=str(secrets))
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
@@ -107,7 +115,7 @@ def test_workbook_missing(tmp_path):
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 
-    assert missing.anchor == "8-facturas-settingsyaml"
+    assert missing.anchor == "8-facturas-invoices"
     assert "libro de Excel" in missing.what
 
 
@@ -151,7 +159,7 @@ def test_complete_gmail_configuration_has_nothing_missing(tmp_path):
     gmail_mailbox.gmail_token_path().parent.mkdir(parents=True, exist_ok=True)
     gmail_mailbox.gmail_token_path().write_text("{}", encoding="utf-8")
     (tmp_path / "book.xlsx").write_bytes(b"x")
-    path = _config(tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(secrets))
+    path = _config(tmp_path, provider="gmail", client_id=None, gmail_client_secrets=str(secrets))
 
     assert first_missing(path, ollama=ANSWERS_OK) is None
 
@@ -178,8 +186,8 @@ def test_invoice_diagnosis_never_contacts_a_mailbox_or_writes(tmp_path, monkeypa
 
 
 def test_the_client_id_step_is_told_by_error_type_not_by_message(tmp_path, monkeypatch):
-    with pytest.raises(GraphClientIdError, match="graph_client_id"):
-        load_settings(_config(tmp_path, graph_client_id=PLACEHOLDER))
+    with pytest.raises(GraphClientIdError, match="microsoft.client_id"):
+        load_settings(_config(tmp_path, client_id=PLACEHOLDER))
     path = _config(tmp_path)
 
     def raises(error):
@@ -189,11 +197,11 @@ def test_the_client_id_step_is_told_by_error_type_not_by_message(tmp_path, monke
 
     monkeypatch.setattr(invoice_diagnosis, "load_settings", raises(GraphClientIdError(GRAPH_CLIENT_ID_MESSAGE)))
     missing = first_missing(path, ollama=ANSWERS_OK)
-    assert missing.anchor == "4-app-de-microsoft-outlook" and "graph_client_id" in missing.what
+    assert missing.anchor == "4-app-de-microsoft-outlook" and "microsoft.client_id" in missing.what
     # The same text in a plain ValueError is just an invalid configuration.
     monkeypatch.setattr(invoice_diagnosis, "load_settings", raises(ValueError(GRAPH_CLIENT_ID_MESSAGE)))
     missing = first_missing(path, ollama=ANSWERS_OK)
-    assert missing.anchor == "8-facturas-settingsyaml" and "una configuración válida" in missing.what
+    assert missing.anchor == "8-facturas-invoices" and "una configuración válida" in missing.what
 
 
 def _check_config(monkeypatch, config: Path) -> int:
@@ -203,9 +211,9 @@ def _check_config(monkeypatch, config: Path) -> int:
 
 
 def test_check_config_command_reports_what_is_missing_and_exits_with_one(tmp_path, monkeypatch, capsys):
-    assert _check_config(monkeypatch, tmp_path / "settings.yaml") == 1
+    assert _check_config(monkeypatch, tmp_path / "configuracion.yaml") == 1
     captured = capsys.readouterr()
-    assert "settings.yaml" in captured.err and "Siguiente paso" in captured.err
+    assert "configuracion.yaml" in captured.err and "Siguiente paso" in captured.err
     assert "completa" not in captured.out
 
 

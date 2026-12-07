@@ -8,6 +8,7 @@ from pathlib import Path
 from mail_invoices import workflow
 from mail_invoices.graph_mailbox import MailboxError
 from mail_invoices.settings import load_settings
+from shared.config import config_path
 from shared.local_model import LocalModelError
 from shared.run_log import report_stop, run_log
 from shared.storage import data_root, synced_folder_warning
@@ -42,8 +43,8 @@ def _command_name(args: argparse.Namespace) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Organizador de facturas de Hotmail con revision humana.")
     parser.add_argument(
-        "--config", type=Path, default=Path("config") / "settings.yaml",
-        help="Configuracion de facturas (por defecto config\\settings.yaml).",
+        "--config", type=Path,
+        help="Configuracion (por defecto configuracion.yaml en la carpeta de datos local).",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
@@ -108,6 +109,7 @@ def main() -> int:
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",
     )
     args = parser.parse_args()
+    args.config = args.config or config_path()
     if not 1 <= args.days <= 365:
         parser.error("--days debe estar entre 1 y 365")
     if not 1 <= args.batch_size <= 20:

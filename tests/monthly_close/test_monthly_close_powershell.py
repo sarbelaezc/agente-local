@@ -45,7 +45,12 @@ def test_powershell_launcher_reuses_service_and_preserves_scan_result(
     fake = root / ".venv" / "Scripts" / "python.ps1"
     fake.parent.mkdir(parents=True)
     fake.write_text(
-        """if ($args -contains 'check-config') {
+        """if ($args -contains 'shared.config') {
+    # The Ollama URL and model of configuracion.yaml, as shared.config prints them.
+    Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\\..\\ollama-settings.txt')
+    exit 0
+}
+if ($args -contains 'check-config') {
     $args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'check.json')
 }
 if ($args -contains 'scan') {
@@ -74,9 +79,8 @@ exit 0
     thread.start()
     data = root / ".local" / "MonthlyCloseAgent"
     data.mkdir(parents=True)
-    (data / "runtime.json").write_text(json.dumps({
-        "ollama_url": f"http://127.0.0.1:{server.server_port}", "ollama_model": model,
-    }), encoding="utf-8")
+    (root / "ollama-settings.txt").write_text(
+        f"http://127.0.0.1:{server.server_port}\n{model}\n", encoding="utf-8")
     harness = root / "harness.ps1"
     harness.write_text(
         """$script:probes = 0
@@ -194,7 +198,7 @@ def test_household_commands_pass_arguments_without_ollama(tmp_path, arguments, e
         "$args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'args.json')\n"
         "exit 0\n", encoding="utf-8",
     )
-    # No runtime.json: a command that needed Ollama would fail before calling Python.
+    # The fake Python prints no Ollama settings: a command that needed Ollama would stop first.
     result = subprocess.run(
         [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
          "-File", str(root / "scripts" / original.name), *arguments],

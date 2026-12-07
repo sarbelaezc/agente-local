@@ -7,6 +7,8 @@ __pycache__/
 htmlcov/
 .local/
 config/settings.yaml
+config/configuracion.yaml
+config/secretos.yaml
 config/mail-invoices.yaml
 tmp/
 

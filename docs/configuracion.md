@@ -14,9 +14,9 @@ como usuario de prueba.
 - [3. Elegir buzones](#3-elegir-buzones)
 - [4. App de Microsoft (Outlook)](#4-app-de-microsoft-outlook)
 - [5. Cliente de Google (Gmail)](#5-cliente-de-google-gmail)
-- [6. Cierre mensual: runtime.json y paso 0](#6-cierre-mensual-runtimejson-y-paso-0)
+- [6. Cierre mensual: monthly_close y paso 0](#6-cierre-mensual-monthly_close-y-paso-0)
 - [7. Extractos, créditos e informes de Invesbot (opcional)](#7-extractos-créditos-e-informes-de-invesbot-opcional)
-- [8. Facturas: settings.yaml](#8-facturas-settingsyaml)
+- [8. Facturas: invoices](#8-facturas-invoices)
 - [9. OCR para PDF escaneados (opcional)](#9-ocr-para-pdf-escaneados-opcional)
 - [10. Tarea programada del cierre (opcional)](#10-tarea-programada-del-cierre-opcional)
 - [11. Carpeta de datos](#11-carpeta-de-datos)
@@ -29,9 +29,10 @@ como usuario de prueba.
    Python 3.12 o posterior (con `py -3` o `python`; si falta, se detiene con la
    dirección de descarga),
    crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
-   Chromium para las pruebas del panel. Después crea la configuración inicial a
-   partir de las plantillas (`runtime.json` en la carpeta de datos y
-   `config\settings.yaml`) solo si no existen: nunca sobrescribe lo que ya tienes.
+   Chromium para las pruebas del panel. Después crea `configuracion.yaml` en la
+   carpeta de datos a partir de la plantilla, solo si no existe: nunca sobrescribe
+   lo que ya tienes. Si encuentra archivos de configuración de una versión anterior,
+   no crea nada y te indica [migrarlos](#migrar-la-configuración-anterior).
    Al final informa, sin fallar, si falta Ollama, el modelo de la plantilla
    (`ollama pull qwen2.5:7b`) o Tesseract:
 
@@ -50,13 +51,69 @@ como usuario de prueba.
    La configuración de pytest usa captura `sys`; no la cambies a `fd`, porque
    las pruebas gráficas de Windows fallan.
 
-El script solo comprueba Ollama cuando `ollama_url` de `runtime.json` apunta a esta misma
+El script solo comprueba Ollama cuando `ollama.url` de `configuracion.yaml` apunta a esta misma
 computadora (`127.0.0.1`, `localhost` o `::1`); con otra dirección avisa y no la consulta.
 
 Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
 Para actualizar las dependencias más adelante:
 `.\.venv\Scripts\python.exe -m pip install -e ".[dev]"`.
+
+### Archivos de configuración
+
+Toda la configuración está en la carpeta de datos (`.local`, o la de
+`AGENTE_LOCAL_DATA`; ver [11. Carpeta de datos](#11-carpeta-de-datos)), fuera de
+Git, en dos archivos YAML que editas a mano:
+
+| Archivo | Qué guarda | Plantilla |
+|---|---|---|
+| `configuracion.yaml` | Todo lo que configuras, en cuatro secciones: `ollama` y `microsoft` (las comparten las dos funcionalidades: un solo Ollama y una sola app de Azure), `monthly_close` (cierre mensual) e `invoices` (facturas). Admite comentarios con `#` | `config\configuracion.example.yaml` |
+| `secretos.yaml` | Solo las contraseñas de los PDF de extractos (`statement_passwords`). Está aparte para que el archivo que abres para editar ajustes nunca las muestre. Créalo solo si el cierre lee extractos | `config\secretos.example.yaml` |
+
+```yaml
+ollama:
+  url: http://127.0.0.1:11434
+  model: qwen2.5:7b
+microsoft:
+  client_id: "<Application (client) ID>"
+  authority: consumers
+monthly_close:
+  # ver la sección 6
+invoices:
+  # ver la sección 8
+```
+
+Una sección desconocida o una clave que no corresponde (por ejemplo
+`graph_client_id` dentro de `invoices`) detiene el comando y dice cuál es. El
+paso 0 del cierre no está aquí: se responde en el panel y se guarda en su base,
+con quién lo cambió y cuándo.
+
+### Migrar la configuración anterior
+
+Las versiones anteriores guardaban la configuración en cuatro archivos:
+`runtime.json`, `statements.json` y `credit_ledgers.json` en
+`.local\MonthlyCloseAgent`, y `config\settings.yaml` en el proyecto. Mientras
+existan y falte `configuracion.yaml`, todos los comandos se detienen y piden
+migrarlos:
+
+```powershell
+.\scripts\agente-local.ps1 migrate-config          # vista previa: qué clave va a dónde
+.\scripts\agente-local.ps1 migrate-config -Apply   # migra
+```
+
+- La vista previa lista solo nombres de claves y su destino, nunca valores; no
+  cambia nada.
+- Con `-Apply` escribe `configuracion.yaml` y, si había contraseñas de extractos,
+  `secretos.yaml`. Los vuelve a leer y comprueba que cada funcionalidad obtiene
+  exactamente los mismos valores que con los archivos anteriores. Solo entonces
+  los deja en su sitio y **borra los cuatro archivos anteriores**.
+- Si `ollama` o la app de Microsoft tienen valores distintos en `runtime.json` y
+  en `settings.yaml`, si un archivo tiene claves que no reconoce, o si ya existe
+  `configuracion.yaml`, se detiene sin escribir ni borrar nada.
+- `source` de `runtime.json` desaparece (solo admitía `graph`), y la contraseña
+  única `password` de `statements.json` pasa a ser la de `titular1`.
+
+Después comprueba con `check-config` e `invoices-check-config`.
 
 ## 2. Ollama
 
@@ -73,10 +130,10 @@ descarga modelos. Usa el almacén de modelos predeterminado de Ollama; si define
 `OLLAMA_MODELS`, se respeta (ver la
 [guía de Ollama](https://docs.ollama.com/faq#how-do-i-configure-ollama-server)).
 
-El endpoint y el modelo se configuran en dos sitios que deben coincidir:
-`ollama_url` y `ollama_model` de `runtime.json` (cierre mensual) e
-`invoices.ollama` de `settings.yaml` (facturas). Solo se aceptan direcciones
-locales (`127.0.0.1`, `localhost` o `::1`).
+El endpoint y el modelo se configuran una sola vez, en la sección `ollama` de
+`configuracion.yaml` (`url` y `model`), y valen para las dos funcionalidades. Sin
+esa sección se usan `http://127.0.0.1:11434` y `qwen2.5:7b`. Solo se aceptan
+direcciones locales (`127.0.0.1`, `localhost` o `::1`).
 
 Se evaluó `qwen3.5:9b` para facturas y se descartó: dio las mismas respuestas,
 pero tardó 76,7 s en completar campos y 104,2 s en clasificar, frente a 7,4 s y
@@ -106,8 +163,8 @@ usar el mismo proveedor o distintos.
   ambas.
 
 Después de la sección 4 y/o la 5, sigue con la
-[6](#6-cierre-mensual-runtimejson-y-paso-0) (cierre) y/o la
-[8](#8-facturas-settingsyaml) (facturas).
+[6](#6-cierre-mensual-monthly_close-y-paso-0) (cierre) y/o la
+[8](#8-facturas-invoices) (facturas).
 
 ## 4. App de Microsoft (Outlook)
 
@@ -127,8 +184,9 @@ Microsoft que usarás en el agente.
    - `Mail.ReadWrite`, **solo si usas facturas con Outlook** (el agente mueve los
      correos aprobados).
 4. No crees secretos de cliente. Copia el `Application (client) ID`: no es un
-   secreto. Va en `graph_client_id` de `runtime.json` (cierre) y de `settings.yaml`
-   (facturas).
+   secreto. Va una sola vez en `microsoft.client_id` de `configuracion.yaml`, y
+   `microsoft.authority` es `consumers` (por defecto, cuentas personales) o
+   `common`.
 
 **Por qué es seguro usar una sola app para ambas.** Como la app puede tener
 `Mail.ReadWrite`, los tokens de cualquiera de las dos funcionalidades pueden
@@ -167,56 +225,50 @@ nueva queda en Testing.
 El agente rechaza una sesión si Google concede cualquier permiso distinto del que
 pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas).
 
-## 6. Cierre mensual: runtime.json y paso 0
+## 6. Cierre mensual: monthly_close y paso 0
 
-1. Crea la configuración técnica y abre el panel (el script de la sección 1 ya
-   pudo crearla):
+1. Comprueba que existe `configuracion.yaml` en la carpeta de datos (el script de
+   la sección 1 lo crea desde la plantilla; no la copies encima de una
+   configuración tuya):
 
    ```powershell
-   $data = ".local\MonthlyCloseAgent"
-   New-Item -ItemType Directory -Force $data | Out-Null
-   if (-not (Test-Path (Join-Path $data "runtime.json"))) {
-     Copy-Item config\monthly-close.example.json (Join-Path $data "runtime.json")
+   if (-not (Test-Path ".local\configuracion.yaml")) {
+     Copy-Item config\configuracion.example.yaml .local\configuracion.yaml
    }
    ```
 
-2. Completa `runtime.json`. Con **solo Outlook**:
+2. Completa la sección `monthly_close` (y `microsoft` si algún buzón es de
+   Outlook). Con **solo Outlook**:
 
-   ```json
-   {
-     "graph_client_id": "<Application (client) ID>",
-     "graph_authority": "consumers",
-     "ollama_url": "http://127.0.0.1:11434",
-     "ollama_model": "qwen2.5:7b",
-     "max_messages": 200,
-     "folder_scan_verified": false
-   }
+   ```yaml
+   microsoft:
+     client_id: "<Application (client) ID>"
+   monthly_close:
+     max_messages: 200
+     folder_scan_verified: false
    ```
 
-   Con **solo Gmail** no hay `graph_client_id` ni `folder_scan_verified`; el buzón
-   se declara en `mailboxes` (ver [Buzones](#buzones-en-runtimejson)):
+   Con **solo Gmail** no hace falta `microsoft` ni `folder_scan_verified`; el buzón
+   se declara en `mailboxes` (ver [Buzones](#buzones-en-monthly_close)):
 
-   ```json
-   {
-     "ollama_url": "http://127.0.0.1:11434",
-     "ollama_model": "qwen2.5:7b",
-     "max_messages": 200,
-     "mailboxes": [
-       {"name": "gmail", "provider": "gmail", "owner": "titular1",
-        "address": "<correo de Gmail>", "verified": false}
-     ]
-   }
+   ```yaml
+   monthly_close:
+     max_messages: 200
+     mailboxes:
+       - {name: gmail, provider: gmail, owner: titular1, address: "<correo de Gmail>", verified: false}
    ```
 
-   | Clave | Uso |
+   | Clave de `monthly_close` | Uso |
    |---|---|
-   | `graph_client_id` | `Application (client) ID` de tu app de Azure. Solo se exige si algún buzón es de Outlook |
-   | `graph_authority` | `consumers` (por defecto, cuentas personales) o `common` |
    | `max_messages` | Máximo de filas que lista un recorrido, sumando todas las carpetas (hasta 10000). Si se supera, se detiene sin saltarse carpetas. Una primera sincronización grande puede necesitar más |
    | `folder_scan_verified` | Verificación del Outlook: `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada de ese buzón |
    | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
-   | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-runtimejson). Sin ella se lee solo el Outlook del primer titular |
-   | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas: `{"Uber": ["UBER"], "La Tienda del Café": ["LATIENDADELCAFE", "LA TIENDA DEL CAFE"]}`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
+   | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-monthly_close). Sin ella se lee solo el Outlook del primer titular |
+   | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas, por ejemplo `Uber: [UBER]` o `La Tienda del Café: [LATIENDADELCAFE, LA TIENDA DEL CAFE]`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
+   | `statement_senders`, `credit_ledgers` | Opcionales: extractos y registros de créditos; ver la [sección 7](#7-extractos-créditos-e-informes-de-invesbot-opcional) |
+
+   El Outlook usa la app de `microsoft.client_id`, que solo se exige si algún
+   buzón es de Outlook.
 
 3. Abre el panel y completa el **paso 0**: ubicación y zona horaria, alias de tus
    cuentas, cuentas excluidas, etiqueta para transferencias, tratamiento de ahorros
@@ -262,22 +314,20 @@ pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas
    paso y la sección de esta guía; repite hasta que diga que está lista. No
    contacta ningún buzón.
 
-### Buzones en runtime.json
+### Buzones en monthly_close
 
 `mailboxes` declara cada buzón que lee el cierre. Ejemplo con un Outlook y un
 Gmail de dos titulares:
 
-```json
-{
-  "graph_client_id": "<Application (client) ID>",
-  "folder_scan_verified": true,
-  "owners": [{"name": "<nombre del primer titular>"}, {"name": "<nombre del segundo titular>"}],
-  "mailboxes": [
-    {"name": "outlook", "provider": "graph", "owner": "titular1"},
-    {"name": "gmail", "provider": "gmail", "owner": "titular2",
-     "address": "<correo de Gmail del titular>", "verified": false}
-  ]
-}
+```yaml
+monthly_close:
+  folder_scan_verified: true
+  owners:
+    - name: "<nombre del primer titular>"
+    - name: "<nombre del segundo titular>"
+  mailboxes:
+    - {name: outlook, provider: graph, owner: titular1}
+    - {name: gmail, provider: gmail, owner: titular2, address: "<correo de Gmail del titular>", verified: false}
 ```
 
 | Clave | Significado |
@@ -302,20 +352,20 @@ son de remitentes aprobados. Revísalo antes de marcar el buzón como verificado
 
 ### Titulares del hogar
 
-Si en el hogar hay más de un titular, decláralos en `runtime.json`, en el orden
-que quieras ver en el panel:
+Si en el hogar hay más de un titular, decláralos en `monthly_close.owners`, en el
+orden que quieras ver en el panel:
 
-```json
-"owners": [
-  {"name": "<nombre del primer titular>"},
-  {"name": "<nombre del segundo titular>"}
-]
+```yaml
+monthly_close:
+  owners:
+    - name: "<nombre del primer titular>"
+    - name: "<nombre del segundo titular>"
 ```
 
 - Cada titular recibe una **clave** por su posición en la lista: `titular1`,
   `titular2`… (hasta 20). Es la que se usa en `owner` de cada buzón, en
-  `statements.json`, en `credit_ledgers.json`, en las carpetas `invesbot` y en
-  `-Owner` del lanzador. `name` es solo el nombre que muestra el panel; los
+  `statement_passwords` de `secretos.yaml`, en `owner` de `credit_ledgers`, en las
+  carpetas `invesbot` y en `-Owner` del lanzador. `name` es solo el nombre que muestra el panel; los
   nombres no se pueden repetir.
 - **No cambies el orden después de importar**: la clave va con la posición, así
   que reordenar la lista cambiaría de dueño los movimientos. Un titular nuevo va
@@ -329,19 +379,19 @@ que quieras ver en el panel:
 **Si tu base usa otras claves** (de una versión anterior), indica una sola vez la
 clave anterior de cada titular con `previous_key`:
 
-```json
-"owners": [
-  {"name": "<nombre>", "previous_key": "<clave anterior>"},
-  {"name": "<nombre>", "previous_key": "<clave anterior>"}
-]
+```yaml
+monthly_close:
+  owners:
+    - {name: "<nombre>", previous_key: "<clave anterior>"}
+    - {name: "<nombre>", previous_key: "<clave anterior>"}
 ```
 
 1. Cierra el panel y cualquier ejecución del cierre.
-2. En `runtime.json`, agrega `owners` con su `previous_key` y cambia el `owner` de
+2. En `monthly_close`, agrega `owners` con su `previous_key` y cambia el `owner` de
    cada buzón a la clave nueva (`titular1`, `titular2`…). El `name` de cada buzón
    puede quedarse igual: cambiarlo obliga a volver a iniciar sesión en Gmail.
-3. Cambia también a las claves nuevas `passwords` de `statements.json`, `owner`
-   de `credit_ledgers.json` y el nombre de las carpetas `invesbot\<clave>`.
+3. Cambia también a las claves nuevas `statement_passwords` de `secretos.yaml`,
+   `owner` de `credit_ledgers` y el nombre de las carpetas `invesbot\<clave>`.
 4. Abre el panel o ejecuta cualquier comando del cierre. Al abrir la base se
    guarda una copia junto a ella (`close.sqlite3.backup-…`), se cambia la clave
    de todos sus datos y queda auditado (`migrate-owner-key`).
@@ -355,37 +405,53 @@ el cierre.
 
 ## 7. Extractos, créditos e informes de Invesbot (opcional)
 
-**Extractos del banco y de Protección.** Crea
-`.local\MonthlyCloseAgent\statements.json`:
+**Extractos del banco y de Protección.** Agrega los remitentes exactos en
+`monthly_close.statement_senders` de `configuracion.yaml`:
 
-```json
-{"passwords": {"titular1": "<contraseña de los PDF del primer titular>",
-               "titular2": "<contraseña de los PDF del segundo titular>"},
- "approved_senders": ["<remitente exacto del banco>", "afp_proteccion@proteccion.com"]}
+```yaml
+monthly_close:
+  statement_senders: ["<remitente exacto del banco>", afp_proteccion@proteccion.com]
 ```
 
-Los extractos se buscan en **todos los buzones** configurados, y el banco cifra los
-PDF de cada titular con su propia contraseña. `passwords` asigna una a cada
-titular, y los PDF de un buzón se abren **solo con la contraseña de su titular**.
-Si no la abre (por ejemplo, un extracto de otra persona reenviado a ese buzón), la
-conciliación se detiene y dice cuál y de qué buzón, sin importar nada: nunca se
-cuenta como del titular equivocado. Un buzón con extractos y sin contraseña de su
-titular también la detiene. La clave antigua `password`, con una sola contraseña,
-se toma como la del primer titular. Escribe tú las contraseñas en el archivo: el agente
-nunca las pide.
+y las contraseñas de los PDF en `secretos.yaml` (plantilla
+`config\secretos.example.yaml`), junto a `configuracion.yaml`:
 
-Las contraseñas quedan en texto plano, fuera de Git, por decisión del usuario, y
-nunca se imprimen. Solo se leen adjuntos de esos remitentes exactos. Uso en
-[Extractos](cierre-mensual.md#conciliar-extractos).
+```yaml
+statement_passwords:
+  titular1: "<contraseña de los PDF del primer titular>"
+  titular2: "<contraseña de los PDF del segundo titular>"
+```
+
+Los extractos se leen cuando hay cualquiera de las dos; si falta la otra, la
+lectura se detiene y dice qué falta. Se buscan en **todos los buzones**
+configurados, y el banco cifra los PDF de cada titular con su propia contraseña.
+`statement_passwords` asigna una a cada titular, y los PDF de un buzón se abren
+**solo con la contraseña de su titular**. Si no la abre (por ejemplo, un extracto
+de otra persona reenviado a ese buzón), la conciliación se detiene y dice cuál y de
+qué buzón, sin importar nada: nunca se cuenta como del titular equivocado. Un
+buzón con extractos y sin contraseña de su titular también la detiene. Escribe tú
+las contraseñas en el archivo: el agente nunca las pide.
+
+Las contraseñas quedan en texto plano en `secretos.yaml`, fuera de Git, por
+decisión del usuario, y nunca se imprimen. Solo se leen adjuntos de esos
+remitentes exactos. Uso en [Extractos](cierre-mensual.md#conciliar-extractos).
 
 **Registro de pagos de un crédito.** Si llevas tus pagos de un crédito en Excel,
-descríbelo en `.local\MonthlyCloseAgent\credit_ledgers.json`:
+descríbelo en `monthly_close.credit_ledgers`:
 
-```json
-[{"owner": "titular1", "suffix": "NNNN", "name": "Nombre del crédito",
-  "path": "C:\\ruta\\al\\libro.xlsx", "sheet": "Hoja1",
-  "bonus_months": [6, 12], "category": "Transporte", "payroll": true,
-  "product": "CREDITO", "contrast": "capital"}]
+```yaml
+monthly_close:
+  credit_ledgers:
+    - owner: titular1
+      suffix: "NNNN"
+      name: Nombre del crédito
+      path: "C:\\ruta\\al\\libro.xlsx"
+      sheet: Hoja1
+      bonus_months: [6, 12]
+      category: Transporte
+      payroll: true
+      product: CREDITO
+      contrast: capital
 ```
 
 | Clave | Uso |
@@ -407,74 +473,56 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
 ([11. Carpeta de datos](#11-carpeta-de-datos)). Uso en
 [Informes de Invesbot](cierre-mensual.md#informes-de-invesbot).
 
-## 8. Facturas: settings.yaml
+## 8. Facturas: invoices
 
-1. Crea la configuración si no existe (el script de la sección 1 ya pudo crearla;
-   no copies la plantilla encima de una configuración tuya):
-
-   ```powershell
-   if (-not (Test-Path "config\settings.yaml")) {
-     Copy-Item "config\settings.example.yaml" "config\settings.yaml"
-   }
-   ```
+1. Comprueba que existe `configuracion.yaml` en la carpeta de datos (ver la
+   [sección 6](#6-cierre-mensual-monthly_close-y-paso-0), paso 1).
 
 2. Elige el proveedor con `invoices.provider` y completa la sección `invoices`.
-   Con **Outlook** (`graph`, el valor por defecto; la app de la
-   [sección 4](#4-app-de-microsoft-outlook) con `Mail.ReadWrite`):
+   El Ollama y la app de Azure son los de las secciones `ollama` y `microsoft`,
+   compartidas con el cierre. Con **Outlook** (`graph`, el valor por defecto; la
+   app de la [sección 4](#4-app-de-microsoft-outlook) con `Mail.ReadWrite`):
 
    ```yaml
+   microsoft:
+     client_id: "<Application (client) ID>"
    invoices:
      provider: graph
-     graph_client_id: "<Application (client) ID>"
-     graph_authority: consumers
-     workbook: "C:\Ruta\Resumen_Facturas.xlsx"
+     workbook: "C:\\Ruta\\Resumen_Facturas.xlsx"
+     backup_dir: ".local\\MailInvoiceAgent\\Backups"
      sheet: Hoja1
      approver: "<tu nombre>"
-     ollama:
-       url: http://127.0.0.1:11434
-       model: qwen2.5:7b
    ```
 
    Con **Gmail** (el cliente de la [sección 5](#5-cliente-de-google-gmail)); no
-   se usa `graph_client_id`:
+   hace falta `microsoft`:
 
    ```yaml
    invoices:
      provider: gmail
-     gmail_client_secrets: ".local\MailInvoiceAgent\gmail_client_secret.json"
-     workbook: "C:\Ruta\Resumen_Facturas.xlsx"
+     gmail_client_secrets: ".local\\MailInvoiceAgent\\gmail_client_secret.json"
+     workbook: "C:\\Ruta\\Resumen_Facturas.xlsx"
+     backup_dir: ".local\\MailInvoiceAgent\\Backups"
      sheet: Hoja1
      approver: "<tu nombre>"
-     ollama:
-       url: http://127.0.0.1:11434
-       model: qwen2.5:7b
    ```
 
-   | Clave | Uso |
+   | Clave de `invoices` | Uso |
    |---|---|
    | `provider` | `graph` (por defecto) o `gmail` |
-   | `graph_client_id` | Solo con `graph`: el `Application (client) ID` de tu app de Azure (puede ser el mismo de `runtime.json`) |
-   | `graph_authority` | Solo con `graph`: `consumers` (por defecto) o `common` |
    | `gmail_client_secrets` | Solo con `gmail`: ruta del JSON del cliente de Google (por defecto `.local\MailInvoiceAgent\gmail_client_secret.json`) |
    | `workbook`, `sheet` | Libro de Excel y hoja (`Hoja1`) donde se registran las facturas |
-   | `backup_dir` | Carpeta de copias del libro; se conservan las 5 más recientes |
+   | `backup_dir` | Obligatoria. Carpeta de copias del libro; se conservan las 5 más recientes |
    | `approver` | Nombre que se precarga en «Aprobado por» |
-   | `ollama.url`, `ollama.model` | El Ollama compartido; deben coincidir con `runtime.json` |
    | `ocr` | Ruta de Tesseract, de `tessdata` e idiomas (`spa+eng`) |
    | `excluded_senders` | Direcciones exactas o `@dominio` cuyos correos nunca son facturas para registrar (por ejemplo, recibos en USD, porque el libro solo admite COP). Se archivan a mano |
    | `folder_rules` | Opcional. Carpeta por remitente exacto o `@dominio`; solo se usa cuando un correo no trae contenido que analizar |
    | `batch_limit` | Correos que abre `--classify-invoices` (no afecta los lotes) |
    | `attachments_dir` | Carpeta temporal de adjuntos; cada ejecución borra lo suyo |
 
-   Los ejemplos muestran solo lo esencial: conserva el resto de claves de la
-   plantilla `config\settings.example.yaml`, en especial `backup_dir`, que es
-   obligatoria (carpeta de copias del libro, por ejemplo
-   `.local\MailInvoiceAgent\Backups`).
-
-   Las rutas relativas se resuelven desde la raíz del proyecto. Un archivo antiguo
-   con los ajustes en la raíz (sin `invoices`) sigue funcionando; para migrarlo,
-   agrúpalos dentro de `invoices`. Un bloque global `ollama` antiguo se usa como
-   endpoint compartido.
+   `ollama`, `graph_client_id` y `graph_authority` dentro de `invoices` detienen
+   el comando: van en las secciones compartidas. Las rutas relativas se resuelven
+   desde la raíz del proyecto.
 
 3. Con Gmail, crea en Gmail las **etiquetas** que usarás como carpetas (por
    ejemplo `Facturas/Luz`): el agente nunca crea etiquetas y se detiene si falta
@@ -510,7 +558,7 @@ quedan para revisión manual.
    [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) a
    `.local\MailInvoiceAgent\tessdata` y copia ahí `eng.traineddata` desde
    `C:\Program Files\Tesseract-OCR\tessdata`.
-3. Ajusta `invoices.ocr` en `settings.yaml` si usas otras rutas.
+3. Ajusta `invoices.ocr` en `configuracion.yaml` si usas otras rutas.
 
 ## 10. Tarea programada del cierre (opcional)
 
@@ -528,10 +576,12 @@ Para quitarla: `.\scripts\register-monthly-close.ps1 -Remove`. Qué hace y cuán
 
 ## 11. Carpeta de datos
 
-Por defecto todo se guarda en `.local` dentro del proyecto. Para usar otra
-carpeta, define la variable de entorno `AGENTE_LOCAL_DATA` con esa ruta y ajusta
-las rutas de `settings.yaml` que apunten a `.local`. El lanzador y la tarea
-programada usan esa carpeta, salvo que indiques otra con `-DataDir`. Definir la
+Por defecto todo se guarda en `.local` dentro del proyecto, incluidos
+`configuracion.yaml` y `secretos.yaml`. Para usar otra carpeta, define la variable
+de entorno `AGENTE_LOCAL_DATA` con esa ruta y ajusta las rutas de la sección
+`invoices` que apunten a `.local`. El lanzador y la tarea programada usan esa
+carpeta; `-DataDir` cambia solo la carpeta de datos del cierre, y la configuración
+se sigue leyendo de `configuracion.yaml` en la carpeta de datos. Definir la
 variable no mueve los datos:
 
 1. Cierra los paneles y copia el contenido de `.local` a la carpeta nueva.
@@ -551,7 +601,7 @@ los pasos anteriores.
 Las pruebas usan siempre una carpeta temporal y nunca leen ni
 escriben `.local`.
 
-Los estados de lotes de facturas dependen de la app (`graph_client_id`), el libro
+Los estados de lotes de facturas dependen de la app (`microsoft.client_id`), el libro
 y la hoja. Si cambias alguno, los lotes guardados dejan de reconocerse; la
 [limpieza de lotes](facturas.md#limpiar-lotes) los borra.
 

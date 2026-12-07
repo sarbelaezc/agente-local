@@ -18,15 +18,15 @@ def _run_bootstrap(tmp_path: Path, existing: dict[str, bytes] | None = None):
     (root / "scripts").mkdir(parents=True)
     (root / "config").mkdir()
     shutil.copy(REPO / "scripts" / "bootstrap.ps1", root / "scripts")
-    for name in ("monthly-close.example.json", "settings.example.yaml"):
+    for name in ("configuracion.example.yaml", "secretos.example.yaml"):
         shutil.copy(REPO / "config" / name, root / "config")
     # Unreachable endpoint: the test never touches a real Ollama.
-    template = root / "config" / "monthly-close.example.json"
+    template = root / "config" / "configuracion.example.yaml"
     template.write_text(
         template.read_text(encoding="utf-8").replace("11434", "1"), encoding="utf-8")
     data = tmp_path / "data"
     for relative, content in (existing or {}).items():
-        target = (data / relative) if not relative.startswith("config") else root / relative
+        target = (data / relative) if not relative.startswith("config/") else root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
     env = {**os.environ, "AGENTE_LOCAL_DATA": str(data)}
@@ -38,28 +38,32 @@ def _run_bootstrap(tmp_path: Path, existing: dict[str, bytes] | None = None):
     return root, data, result
 
 
-def test_bootstrap_creates_missing_configuration_from_templates(tmp_path):
+def test_bootstrap_creates_missing_configuration_from_the_template(tmp_path):
     root, data, result = _run_bootstrap(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    runtime = data / "MonthlyCloseAgent" / "runtime.json"
-    settings = root / "config" / "settings.yaml"
-    assert runtime.read_bytes() == (root / "config" / "monthly-close.example.json").read_bytes()
-    assert settings.read_bytes() == (root / "config" / "settings.example.yaml").read_bytes()
+    config = data / "configuracion.yaml"
+    assert config.read_bytes() == (root / "config" / "configuracion.example.yaml").read_bytes()
+    # The secrets file is only for statements: never created with a placeholder password.
+    assert not (data / "secretos.yaml").exists()
     assert "Creado" in result.stdout
+    assert "Aviso: Ollama no responde en http://127.0.0.1:1." in result.stdout or "falta Ollama" in result.stdout
     assert "docs/configuracion.md#3-elegir-buzones" in result.stdout
 
 
 def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
-    existing = {
-        "MonthlyCloseAgent/runtime.json": b'{"personal": "kept"}\r\n\xc3\xb1',
-        "config/settings.yaml": b"personal: kept\n",
-    }
+    existing = {"configuracion.yaml": b"ollama:\n  url: http://127.0.0.1:1 # personal\r\n\xc3\xb1: kept\n"}
     root, data, result = _run_bootstrap(tmp_path, existing)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (data / "MonthlyCloseAgent" / "runtime.json").read_bytes() == existing[
-        "MonthlyCloseAgent/runtime.json"]
-    assert (root / "config" / "settings.yaml").read_bytes() == existing["config/settings.yaml"]
+    assert (data / "configuracion.yaml").read_bytes() == existing["configuracion.yaml"]
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
+
+
+@pytest.mark.parametrize("former", ["MonthlyCloseAgent/runtime.json", "config/settings.yaml"])
+def test_bootstrap_with_former_files_asks_for_the_migration_instead(tmp_path, former):
+    root, data, result = _run_bootstrap(tmp_path, {former: b"{}"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (data / "configuracion.yaml").exists()
+    assert "migrate-config" in result.stdout and former.split("/")[-1] in result.stdout
 
 
 def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1"):
@@ -70,10 +74,10 @@ def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "ht
     (root / "scripts").mkdir(parents=True)
     (root / "config").mkdir()
     shutil.copy(REPO / "scripts" / "bootstrap.ps1", root / "scripts")
-    for name in ("monthly-close.example.json", "settings.example.yaml"):
+    for name in ("configuracion.example.yaml", "secretos.example.yaml"):
         shutil.copy(REPO / "config" / name, root / "config")
     # Unreachable endpoint: the test never touches a real Ollama.
-    template = root / "config" / "monthly-close.example.json"
+    template = root / "config" / "configuracion.example.yaml"
     template.write_text(
         template.read_text(encoding="utf-8").replace("http://127.0.0.1:11434", ollama_url), encoding="utf-8")
     bin_dir = tmp_path / "bin"

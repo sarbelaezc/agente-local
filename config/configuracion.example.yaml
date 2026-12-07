@@ -1,0 +1,43 @@
+# Configuración del agente local: las dos funcionalidades (docs/configuracion.md).
+# Cópiala a .local\configuracion.yaml (bootstrap.ps1 lo hace) y complétala.
+# Las contraseñas de los extractos van en secretos.yaml, nunca aquí.
+
+# Ollama local que usan las dos funcionalidades.
+ollama:
+  url: http://127.0.0.1:11434
+  model: qwen2.5:7b
+
+# La app de Azure que comparten el cierre (Mail.Read) y las facturas (Mail.ReadWrite).
+microsoft:
+  client_id: "00000000-0000-0000-0000-000000000000"
+  authority: consumers
+
+# Cierre mensual: buzones, titulares, alias de comercios, extractos y créditos.
+monthly_close:
+  max_messages: 200
+  # true solo después de revisar el recorrido de solo lectura del Outlook.
+  folder_scan_verified: false
+  # Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas.
+  merchant_aliases:
+    Uber: [UBER]
+    Netflix: [NETFLIX]
+
+# Facturas: buzón, libro de Excel, OCR y reglas de carpetas.
+invoices:
+  # Buzón de las facturas: graph (Microsoft, por defecto) o gmail.
+  provider: graph
+  # Solo con provider: gmail; por defecto .local\MailInvoiceAgent\gmail_client_secret.json
+  # gmail_client_secrets: ".local\\MailInvoiceAgent\\gmail_client_secret.json"
+  # Direcciones exactas o @dominio cuyo correo nunca es una factura que registrar.
+  excluded_senders: []
+  workbook: "C:\\Documents\\Resumen_Facturas.xlsx"
+  backup_dir: ".local\\MailInvoiceAgent\\Backups"
+  sheet: Hoja1
+  batch_limit: 20
+  approver: ""
+  attachments_dir: tmp
+  ocr:
+    tesseract_executable: "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+    tessdata_dir: ".local\\MailInvoiceAgent\\tessdata"
+    languages: spa+eng
+  folder_rules: {}
