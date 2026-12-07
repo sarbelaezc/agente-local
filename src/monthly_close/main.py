@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from shared.lan_access import LanAccess, start_in_background
+from shared.diagnosis import PLACEHOLDER_CLIENT_ID, ollama_has_model
 from shared.local_model import LocalModelError, validate_local_url
 from shared.storage import data_root
 from monthly_close.model import OllamaJsonModel
@@ -34,11 +35,14 @@ from monthly_close.extraction import EvidenceError, extract, income_category
 from monthly_close.graph_client import (
     AUTHORITIES, CLIENT_ID, GraphClient, interactive_login, silent_token,
 )
+from monthly_close.diagnosis import first_missing
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
 from monthly_close.gmail_reader import GmailSourceReader
-from monthly_close.mailboxes import Mailbox, find, has_graph, load_mailboxes, primary_mailbox
+from monthly_close.mailboxes import (
+    Mailbox, find, has_graph, load_mailboxes, primary_mailbox, unverified_mailboxes,
+)
 from shared.run_log import detail, run_log
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.server import create_server
@@ -93,8 +97,9 @@ def runtime(data_dir: Path) -> dict:
     boxes = load_mailboxes(raw)
     primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail
     if has_graph(boxes):
-        if not isinstance(raw.get("graph_client_id"), str) or not CLIENT_ID.fullmatch(raw["graph_client_id"]):
-            raise ValueError("Configura graph_client_id con el Application (client) ID de tu app.")
+        client_id = raw.get("graph_client_id")
+        if not isinstance(client_id, str) or client_id == PLACEHOLDER_CLIENT_ID or not CLIENT_ID.fullmatch(client_id):
+            raise ValueError("Configura graph_client_id con el Application (client) ID de tu app de Azure.")
         if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
             raise ValueError("graph_authority debe ser consumers o common.")
     if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
@@ -299,14 +304,6 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
                 timeout_seconds=relogin_minutes * 60, expected=box.address,
             )
             print(f"Sesion de Google renovada para {account} (buzon {box.name}).", flush=True)
-
-
-def unverified_mailboxes(boxes: list[Mailbox]) -> list[str]:
-    """Each mailbox that still lacks a verified read-only walk, with the key that confirms it."""
-    return [
-        f"{box.name} ({'folder_scan_verified' if box.provider == 'graph' else 'verified'})"
-        for box in boxes if not box.verified
-    ]
 
 
 def scan(
@@ -990,6 +987,15 @@ def _report_credits(credits: list[CreditImport]) -> None:
 
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
+    if args.command == "check-config":
+        # Before opening the store: without runtime.json the diagnosis says what to do first.
+        missing = first_missing(data_dir, ollama=ollama_has_model)
+        if missing is not None:
+            # stderr: the launcher hides this command's output but shows its errors.
+            print(missing.message, file=sys.stderr)
+            raise SystemExit(1)
+        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
+        return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
         raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
@@ -1055,15 +1061,6 @@ def run(args: argparse.Namespace) -> None:
         return
     if args.command == "login":
         print(login(data_dir, settings, getattr(args, "mailbox", None)))
-        return
-    if args.command == "check-config":
-        unverified = unverified_mailboxes(load_mailboxes(settings))
-        if not preferences.approved_senders or unverified:
-            raise ValueError(
-                "Faltan remitentes aprobados o recorrido de carpetas verificado de: " + ", ".join(unverified) + "."
-                if unverified else "Faltan remitentes aprobados."
-            )
-        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
         return
     if args.command == "scheduled":
         assert closing_month is not None

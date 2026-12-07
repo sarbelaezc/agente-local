@@ -1121,6 +1121,17 @@ Outlook: un cierre solo con Gmail no necesita la app de Azure. Cada buzón se
 verifica con su propia clave: `verified` en Gmail y `folder_scan_verified` en
 Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
 
+`check-config` dice exactamente qué falta y qué hacer: imprime una sola línea
+`Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<sección>)` en el
+canal de errores y termina con código 1 (el lanzador lo trata como bloqueo antes de
+importar). Revisa, en este orden: `runtime.json`; `graph_client_id` (ausente o con el
+valor de la plantilla, si algún buzón es de Outlook); el archivo de cliente de Google
+de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <nombre>`);
+el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
+Ollama, que debe responder y tener el modelo. Solo mira archivos locales, la base y
+el Ollama local: no contacta ningún buzón. Sin faltantes, muestra el mensaje de
+éxito de siempre.
+
 ### Outlook (Microsoft Graph)
 
 - **Permisos.** Permiso `Mail.Read` y cliente limitado a `GET`: no puede enviar,

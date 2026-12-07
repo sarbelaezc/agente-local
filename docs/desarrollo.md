@@ -37,7 +37,10 @@ src/
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
     pairing.html     página de emparejamiento
+    diagnosis.py     formato de «qué falta» (Falta…, Siguiente paso…, sección de la
+                     guía) y comprobación de Ollama local
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
+    diagnosis.py     qué falta para el cierre, en orden y sin contactar un buzón
     invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
                      aportes por corregir, sin tocar la base
     store.py         base local (close.sqlite3): esquema y migraciones, avisos,

@@ -145,3 +145,11 @@ def find(boxes: list[Mailbox], name: str | None) -> Mailbox:
         if box.name == name:
             return box
     raise ValueError("Buzon no configurado: " + ", ".join(box.name for box in boxes) + ".")
+
+
+def unverified_mailboxes(boxes: list[Mailbox]) -> list[str]:
+    """Each mailbox that still lacks a verified read-only walk, with the key that confirms it."""
+    return [
+        f"{box.name} ({'folder_scan_verified' if box.provider == 'graph' else 'verified'})"
+        for box in boxes if not box.verified
+    ]
