@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from mail_invoices import main
-from mail_invoices.batch_cleanup import cleanup_batches, plan_cleanup
+from mail_invoices.batch_cleanup import CleanupPlan, apply_cleanup, cleanup_backups, cleanup_batches, plan_cleanup
 from mail_invoices.batch_state import batch_lock, batch_scope, batch_state_path
 from mail_invoices.settings import MailSettings
 
@@ -90,15 +90,42 @@ def test_a_preview_changes_nothing(settings, stored, capsys):
     assert not list(stored.parent.glob("*.backup-*"))
 
 
-def test_apply_backs_up_first_and_deletes_exactly_the_plan(settings, stored, capsys):
+def test_apply_deletes_exactly_the_plan_and_then_its_verified_copy(settings, stored, capsys):
     assert cleanup_batches(settings, 30, apply=True, now=NOW) == 0
     assert remaining(stored) == KEPT
-    [backup] = stored.parent.glob("invoice-batches.sqlite3.backup-*")
-    assert len(remaining(backup)) == 12  # the copy holds everything that was deleted
+    # The copy held everything that was deleted, so it goes once the result is verified.
+    assert not list(stored.parent.glob("invoice-batches.sqlite3.backup-*"))
     out = capsys.readouterr().out
+    assert "Base verificada; se borro la copia de seguridad previa." in out
     assert "Borrados 5 registros; aprobado por Persona Sintetica" in out
     # The output has counts only: no sender or subject of any message.
     assert "proveedor.example" not in out and "SYNTH" not in out and EXCLUDED not in out
+
+
+def test_apply_also_deletes_the_copies_of_earlier_cleanups_and_nothing_else(settings, stored, capsys):
+    earlier = stored.with_name("invoice-batches.sqlite3.backup-20261101-090000")
+    earlier.write_bytes(stored.read_bytes())
+    others = [
+        stored.with_name("invoice-batches.sqlite3.backup-manual"),
+        stored.with_name("classification-decisions.sqlite3.backup-20261101-090000"),
+    ]
+    for other in others:
+        other.write_bytes(b"x")
+    cleanup_batches(settings, 30, apply=True, now=NOW)
+    assert not earlier.exists() and all(other.exists() for other in others)
+    assert "y 1 de limpiezas anteriores." in capsys.readouterr().out
+
+
+def test_a_cleanup_that_fails_keeps_its_copy_and_every_record(settings, stored):
+    earlier = stored.with_name("invoice-batches.sqlite3.backup-20261101-090000")
+    earlier.write_bytes(stored.read_bytes())
+    plan = CleanupPlan(archived=[(batch_scope(settings), "does-not-exist")])
+    with pytest.raises(ValueError, match="no se aplico ningun cambio"):
+        apply_cleanup(stored, plan, NOW)
+    assert len(remaining(stored)) == 12
+    copies = cleanup_backups(stored)
+    assert earlier in copies and len(copies) == 2
+    assert all(len(remaining(copy)) == 12 for copy in copies)
 
 
 def test_zero_days_forgets_every_archived_message(settings, stored):

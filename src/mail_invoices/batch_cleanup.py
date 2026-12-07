@@ -10,11 +10,13 @@ Three groups are deleted, and nothing else:
 
 Approved, registered, moving and blocked messages of the current configuration are
 never deleted. Without ``apply`` it only reports counts; with it, the database is
-backed up first and compacted afterwards so the deleted rows do not linger in it.
+backed up first and compacted afterwards so the deleted rows do not linger in it,
+and the copy is deleted once the result is verified.
 """
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import Counter
 from contextlib import closing
@@ -69,8 +71,20 @@ def plan_cleanup(
     return plan
 
 
-def apply_cleanup(path: Path, plan: CleanupPlan, now: datetime) -> Path:
-    """Back up the database, delete the planned records and compact the file."""
+def cleanup_backups(path: Path) -> list[Path]:
+    """The copies this cleanup made of the database, by their exact name pattern."""
+    pattern = re.compile(re.escape(path.name) + r"\.backup-\d{8}-\d{6}")
+    return sorted(copy for copy in path.parent.glob(f"{path.name}.backup-*") if pattern.fullmatch(copy.name))
+
+
+def apply_cleanup(path: Path, plan: CleanupPlan, now: datetime) -> int:
+    """Back up the database, delete the planned records, compact and verify the file.
+
+    The copy only protects a cleanup that fails halfway: it is kept when anything
+    fails, and deleted, with the copies of earlier cleanups, once the file is
+    verified, because they still hold the content the cleanup removed. Returns how
+    many copies were deleted.
+    """
     backup = path.with_name(f"{path.name}.backup-{now.astimezone():%Y%m%d-%H%M%S}")
     with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(backup)) as target:
         source.backup(target)
@@ -82,7 +96,15 @@ def apply_cleanup(path: Path, plan: CleanupPlan, now: datetime) -> Path:
             if before - after != len(plan.keys):
                 raise ValueError("La limpieza no borro exactamente lo previsto; no se aplico ningun cambio")
         connection.execute("VACUUM")
-    return backup
+    with closing(sqlite3.connect(path)) as connection:
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+    if integrity != "ok" or count != after:
+        raise ValueError(f"La base no quedo verificada tras la limpieza; se conserva la copia {backup.name}")
+    copies = cleanup_backups(path)
+    for copy in copies:
+        copy.unlink()
+    return len(copies)
 
 
 def cleanup_batches(
@@ -108,9 +130,12 @@ def cleanup_batches(
         if not apply:
             print("Vista previa: no se borro nada. Para borrar, repite con -Apply.")
             return 0
-        backup = apply_cleanup(path, plan, moment)
+        deleted_copies = apply_cleanup(path, plan, moment)
         approver = settings.approver or "quien ejecuto el comando"
-        print(f"Copia de seguridad previa: {backup.name}")
+        print(
+            "Base verificada; se borro la copia de seguridad previa"
+            + (f" y {deleted_copies - 1} de limpiezas anteriores." if deleted_copies > 1 else ".")
+        )
         print(
             f"Borrados {len(plan.keys)} registros; aprobado por {approver} "
             f"el {moment.astimezone().isoformat(timespec='seconds')}."

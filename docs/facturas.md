@@ -171,8 +171,10 @@ Borra de la base de estados (`invoice-batches.sqlite3`) solo esto:
   decisiones de carpetas.
 - Con `-Apply`, primero copia la base a
   `invoice-batches.sqlite3.backup-AAAAMMDD-HHMMSS`, borra exactamente lo previsto
-  (si no coincide, no aplica nada) y compacta el archivo. La copia conserva todo:
-  bórrala cuando compruebes el resultado.
+  (si no coincide, no aplica nada), compacta el archivo y comprueba su integridad y
+  el número de registros. Solo entonces borra esa copia y las que quedaran de
+  limpiezas anteriores, porque guardan lo que la limpieza quitó. Si algo falla, la
+  copia se conserva para restaurar la base y el comando se detiene.
 - El informe solo tiene cantidades y queda en el registro de la ejecución con quién
   la aprobó y cuándo. No corre mientras haya un lote en curso.
 - Si un correo archivado vuelve a la bandeja, se clasifica como nuevo; al
