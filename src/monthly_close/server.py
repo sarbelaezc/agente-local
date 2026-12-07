@@ -47,7 +47,7 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
 
     def configured_model() -> CategoryModel:
         if model is None:
-            raise ValueError("Ollama no esta configurado: revisa runtime.json.")
+            raise ValueError("Ollama no está configurado: revisa runtime.json.")
         return model
 
     class Handler(LocalPanelHandler):
@@ -80,34 +80,34 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                 if self.route == "/api/config":
                     store.configure(raw)
                 elif self.route == "/api/decision":
-                    event_id, decision = required_texts(raw, "id", "decision", error="Decision invalida.")
+                    event_id, decision = required_texts(raw, "id", "decision", error="Decisión inválida.")
                     store.decide(
-                        event_id, decision, optional_text(raw, "category", "Categoria invalida."),
-                        currency=optional_text(raw, "currency", "Moneda invalida."),
-                        exchange_rate=optional_text(raw, "exchange_rate", "Tasa invalida: debe enviarse como texto decimal."),
+                        event_id, decision, optional_text(raw, "category", "Categoría inválida."),
+                        currency=optional_text(raw, "currency", "Moneda inválida."),
+                        exchange_rate=optional_text(raw, "exchange_rate", "Tasa inválida: debe enviarse como texto decimal."),
                     )
                 elif self.route == "/api/decision-group":
                     owner, group, decision = required_texts(
-                        raw, "owner", "group", "decision", error="Decision por destino invalida.",
+                        raw, "owner", "group", "decision", error="Decisión por destino inválida.",
                     )
                     scope, remember = raw.get("scope", "pending"), raw.get("remember", False)
                     if scope not in {"pending", "all"} or type(remember) is not bool:
-                        raise ValueError("Alcance de la decision invalido.")
+                        raise ValueError("Alcance de la decisión inválido.")
                     store.decide_group(
                         owner, group, decision, pending_only=scope == "pending", remember=remember,
-                        category=optional_text(raw, "category", "Categoria invalida."),
-                        exchange_rate=optional_text(raw, "exchange_rate", "Tasa invalida: debe enviarse como texto decimal."),
+                        category=optional_text(raw, "category", "Categoría inválida."),
+                        exchange_rate=optional_text(raw, "exchange_rate", "Tasa inválida: debe enviarse como texto decimal."),
                     )
                 elif self.route == "/api/between-owners":
-                    owner, group = required_texts(raw, "owner", "group", error="Marca entre titulares invalida.")
+                    owner, group = required_texts(raw, "owner", "group", error="Marca entre titulares inválida.")
                     remember, value = raw.get("remember", False), raw.get("value")
                     if type(remember) is not bool or type(value) is not bool:
-                        raise ValueError("Marca entre titulares invalida.")
+                        raise ValueError("Marca entre titulares inválida.")
                     store.mark_between_owners(owner, group, value, remember=remember)
                 elif self.route == "/api/group-rules/delete":
-                    store.delete_group_rule(*required_texts(raw, "owner", "group", error="Regla de destino invalida."))
+                    store.delete_group_rule(*required_texts(raw, "owner", "group", error="Regla de destino inválida."))
                 elif self.route == "/api/rules":
-                    store.add_rule(*required_texts(raw, "pattern", "category", "decision", error="Regla invalida."))
+                    store.add_rule(*required_texts(raw, "pattern", "category", "decision", error="Regla inválida."))
                 elif self.route == "/api/rules/suggest":
                     self.json_response(200, {"suggestions": suggest_rules(store, configured_model())})
                     return
@@ -118,17 +118,17 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                     return
                 elif self.route == "/api/rules/delete":
                     if type(raw.get("id")) is not int:
-                        raise ValueError("Regla invalida.")
+                        raise ValueError("Regla inválida.")
                     store.delete_rule(raw["id"])
                 elif self.route == "/api/failure/dismiss":
-                    store.dismiss_failure(*required_texts(raw, "message_id", error="Aviso invalido."))
+                    store.dismiss_failure(*required_texts(raw, "message_id", error="Aviso inválido."))
                 elif self.route == "/api/card-series":
-                    error = "Respuesta de tarjeta invalida."
+                    error = "Respuesta de tarjeta inválida."
                     owner, product, suffix = required_texts(raw, "owner", "product", "suffix", error=error)
                     store.decide_card_series(owner, product, suffix, optional_text(raw, "replaces", error))
                 elif self.route == "/api/coverage":
                     if raw.get("status") != "reviewed":
-                        raise ValueError("Solo se permite confirmar una revision manual.")
+                        raise ValueError("Solo se permite confirmar una revisión manual.")
                     store.coverage(raw.get("month", ""), "reviewed", raw.get("note", ""))
                 else:
                     self.json_response(404, {"error": "Ruta inexistente."})

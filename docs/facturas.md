@@ -65,12 +65,18 @@ aprobación automática: cada lote necesita a una persona en el panel.
    sus facturas. «Seleccionar correos aptos» marca solo los pendientes sin avisos,
    errores ni campos por contrastar con el PDF, con todos los datos y la carpeta
    completos; los bloqueados y los que tienen avisos se marcan a mano.
-3. Pulsa **«Aprobar y ejecutar»**. El panel muestra el avance de cada correo
-   (registrado, archivado o con error) y el resultado.
+3. Pulsa **«Aprobar y ejecutar»**. Antes de guardar nada, el panel pide
+   confirmar la lista de lo que hará: cada correo con su carpeta, su número de
+   facturas y su total, y las aprobaciones anteriores que se retoman. Después
+   muestra el avance de cada correo (registrado, archivado o con error); el error
+   que detiene el lote aparece en la tarjeta de su correo. El resultado separa los
+   archivados, los aprobados sin terminar (se retoman con `invoices -Resume`), los
+   bloqueados y los que no seleccionaste, y enlaza cada correo con error.
 
 Antes de guardar la aprobación, «Cerrar sin ejecutar», o cerrar la pestaña,
 termina sin escribir el Excel ni mover correos; los pendientes se conservan para
-la próxima vez. Una aprobación guardada no se cancela al cerrar: el lote continúa.
+la próxima vez. Si hay cambios o correos seleccionados, «Cerrar sin ejecutar»
+pregunta antes de descartarlos. Una aprobación guardada no se cancela al cerrar: el lote continúa.
 El lote se detiene en el primer fallo y conserva las demás aprobaciones.
 Si la sesión o Microsoft Graph
 fallan mientras se prepara el lote, todo se detiene sin abrir el panel ni cambiar
@@ -222,7 +228,9 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Cabecera y barra.** La cabecera muestra solo el nombre del Excel (la ruta
   completa aparece al pasar el cursor). «Seleccionar correos aptos» está encima de
   la lista; la barra fija de abajo deja «Aprobado por», «Cerrar sin ejecutar» y
-  «Aprobar y ejecutar», en una sola fila de botones en el móvil.
+  «Aprobar y ejecutar», en una sola fila de botones en el móvil. Con poca altura de
+  pantalla (menos de 500 px, por ejemplo con zoom o el celular en horizontal) la
+  barra deja de estar fija y queda al final de la página.
 - **Advertencias corregibles.** Los campos que Ollama no pudo respaldar y una
   diferencia entre el número del asunto y el del documento se muestran como
   advertencias: contrasta con el PDF y corrige antes de aprobar.

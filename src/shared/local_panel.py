@@ -215,7 +215,10 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         try:
             raw = self.read_json()
             if self.route == "/api/pairing/request":
-                lan.pairing.request(clean_device_name(raw.get("name")), client, lan.panel)
+                name = clean_device_name(raw.get("name"))
+                # Checked before a code is shown, so a taken name never costs an attempt.
+                lan.devices.check_name_free(name)
+                lan.pairing.request(name, client, lan.panel)
                 self.json_response(200, {"ok": True})
                 return
             token = lan.devices.pair(lan.pairing.confirm(raw.get("code"), client))

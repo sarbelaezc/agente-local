@@ -75,6 +75,9 @@ que estén todos. Se confirma de dos formas:
 - **Conciliado** (automático): el agente lo marca cuando los extractos de todos
   los titulares cuadran. Ver [Conciliación automática del mes](#conciliación-automática-del-mes).
 - **Revisado** (manual): lo marcas tú en el panel, con una nota de conciliación.
+  La línea de cobertura dice qué falta en el mes («Falta: 2 movimientos por
+  decidir y 1 aviso sin extraer»). Con avisos sin extraer no se puede marcar; con
+  movimientos por decidir, el panel pregunta antes de marcarlo.
 
 Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 
@@ -948,7 +951,8 @@ equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispos
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
 [Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
-desplazarte. Todo se muestra en la moneda del cierre (COP): las compras en
+desplazarte, salvo con poca altura de pantalla (zoom o celular en horizontal),
+donde se desplazan con la página para no tapar el contenido. Todo se muestra en la moneda del cierre (COP): las compras en
 dólares cuentan con la tasa que les pusiste al decidirlas, y las que aún no la
 tienen esperan en **Decisión**, sin sumar a los totales. No hay selector de
 moneda: una vista en USD solo mostraría esas compras sin tasa. La
@@ -1108,7 +1112,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
 - Los botones, selectores y campos tienen al menos 44 px de alto para tocarlos
   sin errores, y los campos usan letra de 16 px para que el teléfono no acerque
   la vista al escribir.
-- El titular y las pestañas siguen visibles al desplazarte.
+- El titular y las pestañas siguen visibles al desplazarte, salvo con poca altura
+  de pantalla (menos de 500 px), donde se desplazan con la página.
 - Los botones de una decisión van en dos columnas; si sobra uno, ocupa la fila
   completa.
 - Las listas con barras muestran el nombre completo en su propia línea.

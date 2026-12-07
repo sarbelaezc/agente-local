@@ -415,7 +415,7 @@ class StatementsMixin:
                 if reason is None and status.get(month) not in {"reviewed", "reconciled"}:
                     note = (
                         f"Conciliado automaticamente con {used} extractos de {owners}: todos sus "
-                        "movimientos coinciden, sin pendientes ni avisos en cola de ningun titular."
+                        "movimientos coinciden, sin pendientes ni avisos en cola de ningún titular."
                     )
                     db.execute(
                         """INSERT INTO coverage VALUES (?,'reconciled',?) ON CONFLICT(month)
@@ -615,21 +615,21 @@ class StatementsMixin:
         if db.execute(
             "SELECT 1 FROM extraction_failures WHERE day LIKE ? LIMIT 1", (month + "-%",),
         ).fetchone():
-            return "hay avisos en la cola de revision", 0, ""
+            return "hay avisos en la cola de revisión", 0, ""
         owners = sorted({OWNERS.get(owner, owner) for owner, _, _ in required})
         return None, used, " y ".join(owners)
 
     def coverage(self, month: str, status: str, note: str) -> None:
         if not MONTH.fullmatch(month):
-            raise ValueError("Mes invalido.")
+            raise ValueError("Mes inválido.")
         if status not in {"partial", "unverified", "reviewed"}:
-            raise ValueError("Estado de cobertura invalido.")
+            raise ValueError("Estado de cobertura inválido.")
         note = clean_text(note, 1000)
         with self.connect() as db:
             if status == "reviewed" and db.execute(
                 "SELECT 1 FROM extraction_failures WHERE day LIKE ? LIMIT 1", (month + "-%",),
             ).fetchone():
-                raise ValueError("Hay avisos pendientes de extraccion en este mes; reintenta su importacion.")
+                raise ValueError("Hay avisos pendientes de extracción en este mes; reintenta su importación.")
             # Repeated scans must not erase a person's reconciliation or warning.
             if status != "reviewed":
                 db.execute("INSERT OR IGNORE INTO coverage VALUES (?,?,?)", (month, status, note))

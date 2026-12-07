@@ -45,7 +45,7 @@ class ClassificationDecisionStore:
         if not approver:
             raise ValueError("Indique quien confirma las decisiones")
         if not decisions:
-            raise ValueError("Seleccione al menos una decision para confirmar")
+            raise ValueError("Seleccione al menos una decisión para confirmar")
         if any(example.folder not in available_folders for example in decisions):
             raise ValueError("Cada decision seleccionada requiere una carpeta existente")
         rows = []

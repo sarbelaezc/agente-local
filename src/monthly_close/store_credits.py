@@ -102,7 +102,7 @@ class CreditLedgerMixin:
                     ).fetchone():
                         raise ValueError(
                             "Hay dos identificadores guardados para un mismo pago del registro; "
-                            "revisa ese credito antes de importar. No se guarda ningun cambio del credito."
+                            "revisa ese crédito antes de importar. No se guarda ningún cambio del crédito."
                         )
                     event = {**event, "id": legacy["id"]}
                 current.add(event["id"])

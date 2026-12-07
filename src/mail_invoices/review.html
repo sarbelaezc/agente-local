@@ -57,6 +57,7 @@
     .alert.good { background: var(--good-soft); }
     .alert h2 { margin: 0 0 6px; font-size: 15px; }
     .alert ul { margin: 0; padding-left: 20px; }
+    .alert p { margin: 0 0 6px; }
     .alert a { color: inherit; font-weight: 600; }
 
     .card { margin: 0 0 12px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surf); }
@@ -135,6 +136,13 @@
       .bar-actions .button { min-height: 44px; padding: 8px 12px; font-size: 13.5px; }
       .bar-actions .primary { font-size: 15px; }
     }
+    /* With little height (zoom, a phone held sideways) a fixed bar would cover most of the
+       screen: it goes to the end of the page instead. */
+    @media (max-height: 500px) {
+      .bar { position: static; backdrop-filter: none; }
+      .shell { padding-bottom: 16px; }
+      html { scroll-padding-bottom: 16px; }
+    }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   </style>
 </head>
@@ -160,7 +168,7 @@
     <div id="cards"></div>
   </main>
 
-  <div class="bar" id="bar">
+  <aside class="bar" id="bar" aria-label="Aprobación del lote">
     <div class="bar-inner">
       <div>
         <p class="summary" id="summary">Ningún correo seleccionado</p>
@@ -176,7 +184,7 @@
         <button type="button" class="button primary" id="approve">Aprobar y ejecutar</button>
       </div>
     </div>
-  </div>
+  </aside>
 
   <script>
     "use strict";
@@ -271,7 +279,11 @@
       head.append(tags);
       box.append(head);
       const warnings = [];
-      if (invoice.rejected_fields.length) warnings.push([`Ollama propuso valores sin respaldo en el documento para: ${invoice.rejected_fields.join(", ")}. Complétalos con el PDF.`, "warn"]);
+      if (invoice.rejected_fields.length) {
+        // The page names fields as the form does, never by their internal key.
+        const labels = invoice.rejected_fields.map((key) => (FIELDS.find(([name]) => name === key) || [key, key])[1].toLocaleLowerCase("es"));
+        warnings.push([`Ollama propuso valores sin respaldo en el documento para: ${labels.join(", ")}. Complétalos con el PDF.`, "warn"]);
+      }
       if (invoice.model_error) warnings.push([`Ollama no respondió: ${invoice.model_error}`, "warn"]);
       const extra = notes(warnings);
       if (extra) box.append(extra);
@@ -349,6 +361,21 @@
       return message.folder ? `Sugerida: ${message.folder} (${message.reason}).` : `Sin carpeta sugerida: ${message.reason}.`;
     }
 
+    // A card's notices for the message's current state; rebuilt on every check-in, so an
+    // error that stops the batch shows on its card and a solved one goes away.
+    function messageNotes(message, editable) {
+      const items = [];
+      if (message.state === "blocked") items.push(["Corrige el conflicto en Excel o en los datos. Seleccionarlo y ejecutar pide una nueva aprobación.", "warn"]);
+      for (const error of message.errors) items.push([error, "bad"]);
+      for (const warning of message.warnings) items.push([warning, "warn"]);
+      if (message.last_error) items.push([`Último error: ${message.last_error}`, "bad"]);
+      if (message.editable && !message.selectable) items.push(["No se puede aprobar mientras tenga errores de extracción. Revísalo en tu correo.", "bad"]);
+      if (message.reason && !editable) items.push([folderSuggestion(message), ""]);
+      const list = notes(items);
+      if (list) list.dataset.role = "notes";
+      return list;
+    }
+
     function batchCard(message) {
       const card = el("article", "card");
       card.dataset.id = message.id;
@@ -361,7 +388,11 @@
       // A message with extraction errors stays locked whatever the phase does to other controls.
       if (choose.disabled) choose.dataset.locked = "true";
       choose.setAttribute("aria-label", `Aprobar «${message.subject}» con sus ${plural(message.invoices.length, "factura", "facturas")}`);
-      choose.addEventListener("change", () => { card.classList.toggle("chosen", choose.checked); updateSummary(); });
+      choose.addEventListener("change", () => {
+        card.classList.toggle("chosen", choose.checked);
+        if (!choose.checked) clearErrors(card);
+        updateSummary();
+      });
       if (!message.editable) choose.hidden = true;
       const hit = el("label", "choose-hit");
       hit.append(choose);
@@ -378,15 +409,8 @@
       pill.hidden = message.state === "pending";
       head.append(hit, titles, pill);
       card.append(head);
-      const items = [];
-      if (message.state === "blocked") items.push(["Corrige el conflicto en Excel o en los datos. Seleccionarlo y ejecutar pide una nueva aprobación.", "warn"]);
-      for (const error of message.errors) items.push([error, "bad"]);
-      for (const warning of message.warnings) items.push([warning, "warn"]);
-      if (message.last_error) items.push([`Último error: ${message.last_error}`, "bad"]);
-      if (message.editable && !message.selectable) items.push(["No se puede aprobar mientras tenga errores de extracción. Revísalo en Outlook.", "bad"]);
-      if (message.reason && !editable) items.push([folderSuggestion(message), ""]);
-      const list = notes(items);
-      if (list) { list.dataset.role = "notes"; card.append(list); }
+      const list = messageNotes(message, editable);
+      if (list) card.append(list);
       if (editable) {
         const select = folderSelect(`d-${message.id}`.replace(/[^\w-]/g, "_"), state.view.folders, message.folder, false);
         select.addEventListener("blur", () => checkField(select));
@@ -571,12 +595,27 @@
 
     // ---------------------------------------------------------------- actions
 
+    // The confirmation before running the batch: each chosen email with its folder and total.
+    function approvalPlan(payload) {
+      const lines = payload.messages.map((chosen) => {
+        const message = state.view.messages.find((m) => m.id === chosen.id);
+        const total = chosen.invoices.reduce((sum, invoice) => sum + Number(parseMoney(invoice.amount) || 0), 0);
+        const shown = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2, useGrouping: "always" }).format(total);
+        return `• ${message ? message.subject : chosen.id} → ${chosen.folder} · ${plural(chosen.invoices.length, "factura", "facturas")} · $ ${shown} COP`;
+      });
+      const resumed = executableCount();
+      if (resumed) lines.push(`• Se ${resumed === 1 ? "retoma" : "retoman"} ${plural(resumed, "aprobación anterior", "aprobaciones anteriores")}.`);
+      return `Se registrarán las facturas en Excel y se moverán los correos:\n\n${lines.join("\n")}\n\n¿Aprobar y ejecutar?`;
+    }
+
     async function approve() {
       if (state.busy || state.phase !== "review") return;
       if (state.view.mode !== "batch") return saveExamples();
       const { problems, payload } = collectBatch();
       if (problems.length) { showProblems(problems); return; }
       showProblems([]);
+      // Writing Excel and moving emails is not undone from the panel: say exactly what will happen.
+      if (!window.confirm(approvalPlan(payload))) return;
       state.busy = true;
       const label = $("approve").textContent;
       $("approve").textContent = "Aprobando…";
@@ -616,6 +655,9 @@
     }
 
     async function closePanel() {
+      // Closing before approving drops every edit and selection: ask first when there are any.
+      if (state.phase === "review" && state.view.mode === "batch" && (state.dirty || chosenCards().length)
+        && !window.confirm("¿Cerrar sin ejecutar? Se descartan los cambios y la selección; no se escribe el Excel ni se mueve ningún correo.")) return;
       const folders = {};
       for (const card of document.querySelectorAll(".card[data-id]")) { const select = card.querySelector("select"); if (select) folders[card.dataset.id] = select.value; }
       try { await api("/api/close", { folders }); }
@@ -629,9 +671,30 @@
         : "Panel cerrado sin ejecutar nada. Puedes cerrar esta pestaña."));
     }
 
+    // Under the result, each email that ended with an error, linked to its card.
+    function listFailures(results) {
+      const failed = results.filter((item) => item.error);
+      if (!failed.length) return;
+      const list = el("ul");
+      for (const item of failed) {
+        const message = state.view.messages.find((m) => m.id === item.id);
+        const title = document.querySelector(`.card[data-id="${CSS.escape(item.id)}"] h2`);
+        const text = `${message ? message.subject : "Correo"}: ${item.error}`;
+        const entry = el("li");
+        if (title) { const link = el("a", "", text); link.href = `#${title.id}`; entry.append(link); }
+        else entry.textContent = text;
+        list.append(entry);
+      }
+      const summary = $("status").firstElementChild;
+      const box = el("div", "alert bad");
+      box.append(el("p", "", summary ? summary.textContent : "Lote terminado."), list);
+      $("status").replaceChildren(box);
+    }
+
     function applyPhase() {
       const review = state.phase === "review";
       for (const control of document.querySelectorAll("#cards input, #cards select, #legacy input, #approver")) control.disabled = !review || control.dataset.locked === "true";
+      if (!review) { clearErrors(document); showProblems([]); }
       $("approve").hidden = !review;
       $("select-ready").hidden = !review || state.view.mode !== "batch";
       $("approver-field").hidden = !review;
@@ -643,6 +706,7 @@
         $("summary").textContent = result.summary || "Lote terminado";
         $("summary-detail").textContent = result.failed ? "El lote se detuvo en el primer error; las demás aprobaciones se retoman en la próxima ejecución." : "";
         announce(result.summary || "Lote terminado.");
+        listFailures(result.messages || []);
       }
       if (state.phase === "closed") {
         $("bar").hidden = true;
@@ -657,7 +721,17 @@
         const card = document.querySelector(`.card[data-id="${CSS.escape(message.id)}"]`);
         const pill = card && card.querySelector('[data-role="state"]');
         if (pill) { pill.textContent = message.state_text; pill.dataset.tone = TONE[message.state] || ""; pill.hidden = message.state === "pending"; }
+        if (!card || view.mode === "classification") continue;
+        const old = card.querySelector('[data-role="notes"]');
+        const fresh = messageNotes({ ...message }, message.editable && message.selectable && state.phase === "review");
+        if (old && fresh) old.replaceWith(fresh);
+        else if (old) old.remove();
+        else if (fresh) card.querySelector(".card-head").after(fresh);
       }
+    }
+    // Errors under fields that will not be sent, or after the review, only get in the way.
+    function clearErrors(scope) {
+      for (const input of scope.querySelectorAll('[aria-invalid="true"]')) setError(input, "");
     }
 
     async function poll() {
