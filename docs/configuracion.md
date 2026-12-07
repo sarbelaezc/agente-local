@@ -599,6 +599,9 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    Permite la entrada solo a los puertos 8767 (cierre) y 8768 (facturas), solo
    en redes privadas y solo desde tu subred. Mientras ningún panel se abre con
    `-Red`, nada escucha en esos puertos. Para quitarla: `lan-firewall -Remove`.
+   Cada vez que usas `-Red`, el lanzador avisa (sin detenerse) si falta esta regla
+   o si alguna red del equipo no es privada, porque en ese caso los otros
+   dispositivos solo verían que la página no carga.
 
 **Cada vez**
 
@@ -611,7 +614,9 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    ```
 
    La terminal muestra la dirección para los otros dispositivos (por ejemplo
-   `https://192.168.1.20:8767/`) y la huella del certificado de la red de casa. Si
+   `https://192.168.1.20:8767/`) y la huella del certificado de la red de casa. Con
+   `import -Red` el panel se abre en otra ventana de terminal, y es ahí donde
+   aparecen la dirección y los códigos; el lanzador lo recuerda al terminar. Si
    el equipo no tiene una dirección de red privada, el comando se detiene sin
    abrir nada.
 2. En el otro dispositivo abre esa dirección. La primera vez, el navegador avisa
