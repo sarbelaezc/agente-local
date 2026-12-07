@@ -45,13 +45,13 @@
       <label for="code">Código de la terminal</label>
       <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required placeholder="1234 5678">
       <button type="submit">Entrar</button>
-      <p class="muted">Vence en 5 minutos. Tras 5 códigos fallidos, hay que reiniciar el panel.</p>
+      <p class="muted">Vence en 5 minutos. Tras 5 códigos fallidos seguidos, hay que reiniciar el panel.</p>
     </form>
 
     <p id="message" role="status" aria-live="polite"></p>
 
-    <p class="muted">Huella del certificado: <code id="fingerprint">…</code>. Debe coincidir con la que muestra la terminal.
-      <a href="/certificado-red-de-casa.crt">Descargar el certificado</a> para instalarlo una vez en este dispositivo.</p>
+    <p class="muted"><a href="/certificado-red-de-casa.crt">Descargar el certificado</a> para instalarlo una vez en este dispositivo.
+      Comprueba que la huella que muestra el dispositivo al instalarlo coincide con la de la terminal del computador: esta página no puede demostrarlo por sí misma.</p>
   </main>
   <script>
     const message = document.getElementById("message");
@@ -98,12 +98,10 @@
       if (!r.ok) throw new Error();
       return r.json();
     }).then((info) => {
-      document.getElementById("fingerprint").textContent = info.fingerprint;
       const panel = info.panel === "cierre" ? "cierre mensual" : "facturas";
       document.title = `Emparejar · ${panel}`;
     }).catch(() => {
-      // The fingerprint is what the person compares with the terminal: never leave it silently blank.
-      say("No se pudo leer la huella del certificado; no continúes hasta verla y compararla con la terminal.", true);
+      say("No se pudo contactar el panel. Revisa que siga abierto en el computador.", true);
     });
   </script>
 </body>

@@ -299,21 +299,29 @@ class Pairing:
         )
 
     def confirm(self, code: object, client: str) -> str:
-        """The paired device's name for a correct code from the client that asked for it."""
+        """The paired device's name for a correct code from the client that asked for it.
+
+        Only a wrong guess at a code pending for this client uses an attempt: otherwise any
+        device of the network could close pairing without ever having asked for a code.
+        A success starts the attempts again.
+        """
         with self._lock:
             self._check_open()
             pending = self._pending
+            if pending is None or pending[3] <= self._clock() or pending[1] != client:
+                raise LanError("No hay un código vigente para este dispositivo: pide uno nuevo.")
             typed = "".join(code.split()) if isinstance(code, str) else ""
-            if (
-                pending is None or pending[3] <= self._clock() or pending[1] != client
-                or not secrets.compare_digest(typed.encode(), pending[2].encode())
-            ):
+            if not secrets.compare_digest(typed.encode(), pending[2].encode()):
                 self.failures += 1
-                if self.failures >= MAX_FAILURES:
+                left = MAX_FAILURES - self.failures
+                if left <= 0:
                     self._pending = None
                     self._announce("Emparejamiento bloqueado por códigos fallidos; reinicia el panel para volver a intentarlo.")
-                raise LanError("Código incorrecto o vencido.")
+                    raise LanError("Emparejamiento bloqueado por códigos fallidos; reinicia el panel en el computador.")
+                self._announce(f"Código fallido para «{pending[0]}» ({client}): quedan {left} intentos.")
+                raise LanError(f"Código incorrecto. Te quedan {left} intentos.")
             self._pending = None
+            self.failures = 0
             return pending[0]
 
     def _check_open(self) -> None:
@@ -389,6 +397,13 @@ class LanAccess:
             f"Huella del certificado de la red de casa: {fingerprint(self.authority)}"
         )
         return server
+
+    def announce_paired(self, name: str) -> None:
+        """Tell this computer's terminal that a device now holds a session."""
+        self._announce(
+            f"«{name}» quedó emparejado con el panel de {self.panel} "
+            f"(sesión de {SESSION_SECONDS // 3600} horas; revócalo con devices -Revoke \"{name}\")."
+        )
 
     @property
     def authority_pem(self) -> bytes:

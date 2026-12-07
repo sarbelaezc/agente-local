@@ -624,9 +624,13 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    ejecución. Escríbelo en el dispositivo y pulsa **Entrar**.
 
 El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
-que lo pidió. Tras 5 códigos fallidos el emparejamiento se bloquea hasta reiniciar
-el panel. Si aparece en la terminal una solicitud que no hiciste, no escribas el
-código y cierra el panel.
+que lo pidió. Solo cuenta como intento fallido un código equivocado del dispositivo
+que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
+gastar intentos. Tras 5 fallos seguidos el emparejamiento se bloquea hasta
+reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. La
+terminal avisa de cada código fallido, con los intentos que quedan, y de cada
+dispositivo que queda emparejado. Si aparece en la terminal una solicitud que no
+hiciste, no escribas el código y cierra el panel.
 
 La sesión del dispositivo dura 12 horas; después el panel vuelve a la página de
 emparejamiento y pide un código nuevo, y el nombre queda libre. Cada
@@ -651,7 +655,9 @@ para que el navegador deje de avisar:
    usuario.
 
 Sin instalarlo también puedes aceptar el aviso del navegador, pero entonces no hay
-forma de saber si otro equipo de la red se interpone; compara siempre la huella.
+forma de saber si otro equipo de la red se interpone. La página de emparejamiento
+no muestra la huella: la serviría el mismo equipo que quieres comprobar, así que
+la única comparación válida es la del dispositivo al instalar el certificado.
 No compartas `ca.key`: es la clave que firma ese certificado.
 
 **Dispositivos emparejados**
