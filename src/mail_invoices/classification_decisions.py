@@ -39,8 +39,9 @@ class ClassificationDecisionStore:
 
     def save(
         self, decisions: Sequence[ConfirmedExample], approver: str,
-        available_folders: Sequence[str],
+        available_folders: Sequence[str], device: str = "",
     ) -> int:
+        """Confirm these examples; device is the paired device the approval came from, if any."""
         approver = " ".join(approver.split())[:100]
         if not approver:
             raise ValueError("Indique quien confirma las decisiones")
@@ -55,19 +56,23 @@ class ClassificationDecisionStore:
             )
             rows.append((
                 sha256(context.encode("utf-8")).hexdigest(), context, example.folder,
-                approver, datetime.now(timezone.utc).isoformat(),
+                approver, datetime.now(timezone.utc).isoformat(), device,
             ))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.path) as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS decisions ("
                 "identity TEXT PRIMARY KEY, context TEXT NOT NULL, folder TEXT NOT NULL, "
-                "approver TEXT NOT NULL, confirmed_at TEXT NOT NULL)"
+                "approver TEXT NOT NULL, confirmed_at TEXT NOT NULL, device TEXT NOT NULL DEFAULT '')"
             )
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(decisions)")}
+            if "device" not in columns:  # a store created before devices were recorded
+                connection.execute("ALTER TABLE decisions ADD COLUMN device TEXT NOT NULL DEFAULT ''")
             connection.executemany(
-                "INSERT INTO decisions VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO decisions (identity, context, folder, approver, confirmed_at, device) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(identity) DO UPDATE SET folder=excluded.folder, "
-                "approver=excluded.approver, confirmed_at=excluded.confirmed_at",
+                "approver=excluded.approver, confirmed_at=excluded.confirmed_at, device=excluded.device",
                 rows,
             )
         return len(rows)

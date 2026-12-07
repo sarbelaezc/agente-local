@@ -202,6 +202,7 @@ def execute_message(
             raise LookupError("La carpeta aprobada ya no existe; no se movera el correo")
         decisions.save(
             [ConfirmedExample(message.context, message.folder)], message.approver, folders,
+            device=message.approved_device,
         )
         if message.state == "moving":
             verify_destination(mailbox, data, message.folder)

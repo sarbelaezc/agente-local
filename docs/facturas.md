@@ -405,8 +405,8 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 
 | Dónde | Qué |
 |---|---|
-| `.local\MailInvoiceAgent\invoice-batches.sqlite3` | Estados de lotes: identificador, metadatos, campos para registrar, extractos acotados de contexto, destino, aprobador, fecha y último error. Sin adjuntos ni el PDF |
-| `.local\MailInvoiceAgent\classification-decisions.sqlite3` | Carpetas confirmadas como ejemplo: remitente, asunto, proveedor, extractos acotados del cuerpo y de hasta 10 facturas, carpeta, confirmador y fecha. Sin adjuntos ni importes |
+| `.local\MailInvoiceAgent\invoice-batches.sqlite3` | Estados de lotes: identificador, metadatos, campos para registrar, extractos acotados de contexto, destino, aprobador, dispositivo emparejado (si se aprobó desde la red de casa), fecha y último error. Sin adjuntos ni el PDF |
+| `.local\MailInvoiceAgent\classification-decisions.sqlite3` | Carpetas confirmadas como ejemplo: remitente, asunto, proveedor, extractos acotados del cuerpo y de hasta 10 facturas, carpeta, confirmador, dispositivo emparejado (si se aprobó desde la red de casa) y fecha. Sin adjuntos ni importes |
 | `.local\MailInvoiceAgent\graph_token_cache.bin` | Sesión de Microsoft de facturas |
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |
