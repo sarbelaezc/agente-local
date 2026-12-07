@@ -959,8 +959,24 @@ navegador recuerda que lo cerraste, igual que el tema; en otro dispositivo, o
 con otra dirección, como la de `-Red`, aparece de nuevo hasta cerrarlo allí. El
 aviso del formulario de configuración inicial no se puede cerrar.
 
-Si la base de datos local no responde (por ejemplo, la usa otra ejecución), el
-panel muestra el error y pide recargar en vez de quedarse sin respuesta.
+Cuando algo falla, el panel dice qué pasó con el cambio:
+
+- **Base de datos ocupada** (por ejemplo, la usa otra ejecución): muestra el
+  motivo y pide recargar en vez de quedarse sin respuesta. Si un cambio no se
+  guardó, lo dice con el motivo del servidor.
+- **Cambio guardado sin conciliar.** Si la decisión se guardó pero no se pudo
+  recalcular la cobertura de los meses, el panel dice que se guardó y que la
+  cobertura se recalcula con el próximo cambio o escaneo.
+- **Vista sin actualizar.** Si un cambio se guardó pero no se pudo volver a
+  cargar la vista, el panel conserva lo que mostraba y avisa que puede estar
+  desactualizado.
+- **Sin conexión con el panel** (la terminal se cerró o se cortó la red): dice
+  que no se sabe si el cambio se guardó y que lo compruebes con «Actualizar».
+- **Panel reiniciado.** Una pestaña abierta antes de reiniciar el panel tiene el
+  token de la ejecución anterior: el primer cambio se rechaza, el panel carga el
+  token nuevo y pide repetir el cambio.
+- **Sesión de red vencida.** En un dispositivo emparejado, el panel vuelve a la
+  página de emparejamiento.
 
 Los cambios del panel se animan para que se vea qué pasó: una lista o un detalle
 se despliega desde su título y se pliega de vuelta en él; al abrir la lista de

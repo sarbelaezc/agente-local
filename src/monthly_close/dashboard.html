@@ -809,8 +809,9 @@
         const box = $("#global-message");
         box.className = `alert ${type}`;
         clearTimeout(messageTimer);
-        fillToast(box, message, type === "error");
-        if (!message || type === "error" || message.endsWith("…")) return;
+        const stays = type === "error" || type === "warning";
+        fillToast(box, message, stays);
+        if (!message || stays || message.endsWith("…")) return;
         const hideLater = () => {
           messageTimer = setTimeout(() => {
             if (state.busy || box.matches(":hover, :focus-within")) hideLater();
@@ -1212,17 +1213,56 @@
         return box;
       }
 
+      // An error that keeps the server's reason and, when it gives one, its code:
+      // "pairing" (this device needs pairing), "csrf" (page from an earlier run of the panel)
+      // or "network" (no answer, so whether a change was saved is unknown).
+      class PanelError extends Error {
+        constructor(message, code = "") {
+          super(message);
+          this.code = code;
+        }
+      }
+      async function panelFetch(url, options) {
+        let response;
+        try {
+          response = await fetch(url, options);
+        } catch {
+          throw new PanelError("No hay conexión con el panel local; comprueba que siga abierto en la terminal", "network");
+        }
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          const reason = body && typeof body.detail === "string" ? body.detail : body && typeof body.error === "string" ? body.error : "";
+          const code = response.status === 401 ? "pairing" : body && typeof body.code === "string" ? body.code : "";
+          // The server's own reason says what to fix; the status code only when there is none.
+          throw new PanelError(reason ? reason.replace(/\.+$/, "") : `El servidor respondió ${response.status} ${response.statusText || ""}`.trim(), code);
+        }
+        return body;
+      }
+      // A refusal the page can solve itself; true when it was handled.
+      async function recoverSession(error) {
+        if (error.code === "pairing") {
+          location.replace("/emparejar");
+          return true;
+        }
+        if (error.code === "csrf") {
+          await loadState(true);
+          showMessage("El panel se reinició después de abrir esta página: ya se actualizó la vista. Repite el cambio.", "warning");
+          return true;
+        }
+        return false;
+      }
+
+      // Load the panel's data; true when it was loaded. A quiet reload that fails keeps the
+      // last view visible, marked as possibly out of date.
       async function loadState(quiet = false) {
         if (!quiet) {
-          if (state.busy) return;
+          if (state.busy) return false;
           setBusy(true);
           showMessage("Actualizando datos…", "success");
         }
         setError("");
         try {
-          const response = await fetch("/api/state", { headers: { Accept: "application/json" }, cache: "no-store" });
-          if (!response.ok) throw new Error(`El servidor respondió ${response.status} ${response.statusText || ""}`.trim());
-          const data = await response.json();
+          const data = await panelFetch("/api/state", { headers: { Accept: "application/json" }, cache: "no-store" });
           if (!data || typeof data.configured !== "boolean" || !Array.isArray(data.transactions) || !Array.isArray(data.categories) || !Array.isArray(data.coverage)) {
             throw new Error("La respuesta de /api/state no coincide con el contrato esperado.");
           }
@@ -1238,14 +1278,24 @@
           state.data = data;
           if (!quiet) showMessage("");
           render();
+          return true;
         } catch (error) {
+          if (error.code === "pairing") {
+            location.replace("/emparejar");
+            return false;
+          }
+          $("#refresh-button").hidden = false;
+          if (quiet && state.data) {
+            setError(`No se pudo actualizar la vista: ${error.message}. Lo que ves puede estar desactualizado; pulsa Actualizar.`);
+            return false;
+          }
           state.data = null;
           $("#setup-area").hidden = true;
           $("#dashboard-area").hidden = true;
-          $("#refresh-button").hidden = false;
           $("#edit-config-button").hidden = true;
           showMessage("");
-          setError(`No se pudo cargar el panel local: ${error.message}. Comprueba que el servidor esté disponible y vuelve a intentar.`);
+          setError(`No se pudo cargar el panel local: ${error.message}.`);
+          return false;
         } finally {
           if (!quiet) setBusy(false);
         }
@@ -1380,19 +1430,13 @@
         await postJson("/api/config", { ...config, confidential_confirmed: form.elements.confidential_confirmed.checked }, "Configuración guardada.");
       }
 
-      // POST with this run's CSRF token: the JSON answer, or an error that keeps the server's reason.
+      // POST with this run's CSRF token: the JSON answer, or a PanelError.
       async function sendJson(url, payload) {
-        const response = await fetch(url, {
+        const body = await panelFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": state.data.csrf },
           body: JSON.stringify(payload)
         });
-        const body = await response.json().catch(() => null);
-        if (!response.ok) {
-          const reason = body && typeof body.detail === "string" ? body.detail : body && typeof body.error === "string" ? body.error : "";
-          // The server's own reason says what to fix; the status code only when there is none.
-          throw new Error(reason ? reason.replace(/\.+$/, "") : `El servidor respondió ${response.status} ${response.statusText || ""}`.trim());
-        }
         return body || {};
       }
 
@@ -1405,15 +1449,17 @@
         showMessage("Guardando…", "success");
         setBusy(true);
         try {
-          await sendJson(url, payload);
+          const answer = await sendJson(url, payload);
+          // The change is saved even when the view cannot be refreshed; loadState reports that part.
           await loadState(true);
-          if (state.data) {
-            showMessage(successText);
-            return true;
-          }
-          return false;
+          if (typeof answer.warning === "string") showMessage(`${successText} ${answer.warning}`, "warning");
+          else showMessage(successText);
+          return true;
         } catch (error) {
-          showMessage(`No se guardó el cambio: ${error.message}. Nada cambió: revisa el motivo y vuelve a intentar.`, "error");
+          if (await recoverSession(error)) return false;
+          showMessage(error.code === "network"
+            ? `${error.message}: no se sabe si el cambio se guardó. Cuando vuelva la conexión, pulsa Actualizar para comprobarlo.`
+            : `No se guardó el cambio: ${error.message}.`, "error");
           return false;
         } finally {
           setBusy(false);
@@ -3489,6 +3535,7 @@
         try {
           showMessage(await onAnswer(await sendJson(url, {})));
         } catch (error) {
+          if (await recoverSession(error)) return;
           showMessage(`No se pudieron pedir sugerencias: ${error.message}`, "error");
         } finally {
           setBusy(false);

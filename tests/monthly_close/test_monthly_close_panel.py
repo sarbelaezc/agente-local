@@ -118,6 +118,24 @@ def test_a_month_can_be_confirmed_as_reviewed_and_a_destination_rule_forgotten(c
     assert post("/api/nada", {}).status_code == 404
 
 
+def test_a_saved_decision_is_reported_as_saved_when_only_the_reconciliation_fails(configured, monkeypatch):
+    import sqlite3
+
+    from builders import movement
+
+    store, post, _ = configured
+    store.import_message("m1", [movement("a", "FLYPASS PEAJE")])
+
+    def busy(today):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(store, "update_reconciled_coverage", busy)
+    answer = post("/api/decision", {"id": "a", "decision": "personal", "category": "Transporte"})
+    # The decision was committed before the reconciliation: the page must not call it lost.
+    assert answer.status_code == 200
+    assert answer.json()["ok"] is True and "cobertura" in answer.json()["warning"]
+    assert store.state()["transactions"][0]["decision"] == "personal"
+
+
 def test_category_suggestions_are_saved_and_returned(configured):
     from builders import movement
 
