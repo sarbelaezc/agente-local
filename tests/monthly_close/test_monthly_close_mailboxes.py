@@ -10,6 +10,7 @@ import pytest
 
 from builders import file_imported
 from monthly_close import gmail_client
+from shared import gmail_auth
 from monthly_close import main as app
 from monthly_close.gmail_client import GmailClient, GmailError, validate_gmail_url
 from monthly_close.gmail_reader import GmailSourceReader
@@ -481,10 +482,10 @@ def test_gmail_session_is_required_and_only_read_only_scopes_are_kept(tmp_path):
         granted_scopes = ["https://www.googleapis.com/auth/gmail.readonly", "https://mail.google.com/"]
         scopes = granted_scopes
 
-    with pytest.raises(GmailError, match="gmail.readonly"):
-        gmail_client._read_only(Credentials())
+    with pytest.raises(gmail_auth.GoogleAuthError, match="gmail.readonly"):
+        gmail_auth._only_scope(Credentials(), gmail_auth.READONLY)
     Credentials.granted_scopes = list(gmail_client.SCOPES)
-    gmail_client._read_only(Credentials())
+    gmail_auth._only_scope(Credentials(), gmail_auth.READONLY)
 
 
 def test_login_with_a_gmail_mailbox_uses_its_client_and_session_files(tmp_path, monkeypatch):
