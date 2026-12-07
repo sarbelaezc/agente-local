@@ -414,7 +414,7 @@ class GraphMailbox:
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
-        since = datetime.combine(today - timedelta(days=days), day_time.min, timezone.utc)
+        since = received_since(days, today)
         found = []
         for examined, raw in enumerate(self._pages(f"{GRAPH_ROOT}/me/mailFolders/inbox/messages", {
             "$filter": f"receivedDateTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')} and hasAttachments eq true",
@@ -502,8 +502,6 @@ class GraphMailbox:
 
     def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
         """Sender and subject of the latest messages in explicitly authorized folders."""
-        if not 1 <= limit <= 5:
-            raise ValueError("El límite del historial debe estar entre 1 y 5")
         history = []
         for path in authorized:
             folder = self.folder(path)
@@ -545,7 +543,13 @@ def scan_candidates(mailbox: InvoiceMailbox, days: int, today: date) -> list[Inb
     return mailbox.candidates(days, today)
 
 
+def received_since(days: int, today: date) -> datetime:
+    """Start of the --days range: midnight UTC of `days` days before `today`, for every provider."""
+    return datetime.combine(today - timedelta(days=days), day_time.min, timezone.utc)
+
+
 def read_history(mailbox: InvoiceMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
+    """The mailbox's history of each authorized folder, at most five messages per folder."""
     if not 1 <= limit <= 5:
         raise ValueError("El límite del historial debe estar entre 1 y 5")
     if not authorized:

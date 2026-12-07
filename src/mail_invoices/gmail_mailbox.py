@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from html.parser import HTMLParser
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from itertools import islice
@@ -25,7 +26,7 @@ from mail_invoices.folders import FiledMessage
 from mail_invoices.graph_mailbox import (
     BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate,
     InvoiceGraphClient, MailboxError, MailFolder, MessageDetail, has_dot_segments,
-    is_invoice_candidate, safe_file_name,
+    is_invoice_candidate, received_since, safe_file_name,
 )
 from shared import gmail_auth
 from shared.storage import data_root
@@ -35,6 +36,7 @@ MODIFY_PATH = re.compile(r"/gmail/v1/users/me/messages/[A-Za-z0-9]+/modify")
 USER_LABEL = re.compile(r"Label_\d+")
 QUOTA_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 NOT_ALLOWED = "Operación de Gmail no permitida: el agente solo lee y mueve correos."
+EMPTY = "el archivo está vacío"
 
 
 def gmail_token_path() -> Path:
@@ -182,6 +184,36 @@ def _decoded_text(part: dict) -> str:
     return data.decode("utf-8", "replace")
 
 
+class _HtmlText(HTMLParser):
+    """The visible text of an HTML body: no tags, styles or scripts, with entities decoded."""
+
+    HIDDEN = {"style", "script", "head", "title"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._hidden = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in self.HIDDEN:
+            self._hidden += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.HIDDEN and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.parts.append(data)
+
+
+def _html_text(html: str) -> str:
+    parser = _HtmlText()
+    parser.feed(html)
+    parser.close()
+    return " ".join(" ".join(parser.parts).split())
+
+
 def _text_body(payload: dict) -> str:
     """The plain-text part, or the HTML part without tags when there is none."""
     found = {}
@@ -192,7 +224,7 @@ def _text_body(payload: dict) -> str:
     if "text/plain" in found:
         return _decoded_text(found["text/plain"])
     if "text/html" in found:
-        return re.sub(r"<[^>]+>", " ", _decoded_text(found["text/html"]))
+        return _html_text(_decoded_text(found["text/html"]))
     return ""  # an e-mail that only carries attachments has no body, as with Graph
 
 
@@ -263,12 +295,9 @@ class GmailMailbox:
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
-        # Gmail counts days back from now, not from `today`.
-        age = days + (date.today() - today).days
-        listing = {
-            "labelIds": "INBOX", "q": f"newer_than:{max(age, 0)}d has:attachment",
-            "maxResults": PAGE_SIZE,
-        }
+        # The same range as Graph: after: takes seconds since the epoch.
+        since = int(received_since(days, today).timestamp())
+        listing = {"labelIds": "INBOX", "q": f"after:{since} has:attachment", "maxResults": PAGE_SIZE}
         found = []
         for examined, entry in enumerate(self._listed(listing), start=1):
             if examined > CANDIDATE_SCAN_LIMIT:
@@ -325,6 +354,9 @@ class GmailMailbox:
             if not isinstance(name, str) or not name or Path(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
             attachment, inline, size = body.get("attachmentId"), body.get("data"), body.get("size")
+            if size == 0 and type(size) is int:
+                errors.append(f"{Path(name).name}: {EMPTY}")  # Gmail sends no data for an empty file
+                continue
             if type(size) is not int or not isinstance(attachment, str) and not isinstance(inline, str):
                 raise MailboxError("Adjunto sin identificador o tamaño reconocibles.")
             if size > 2 * MAX_FILE_BYTES:
@@ -343,8 +375,6 @@ class GmailMailbox:
 
     def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
         """Sender and subject of the latest messages in explicitly authorized labels."""
-        if not 1 <= limit <= 5:
-            raise ValueError("El límite del historial debe estar entre 1 y 5")
         history = []
         for path in authorized:
             folder = self.folder(path)

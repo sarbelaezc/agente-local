@@ -377,7 +377,10 @@ Con Gmail, las carpetas son etiquetas propias que ya existen: un nombre como
 antes de usarlas; el agente nunca crea etiquetas y, si la etiqueta del destino no
 existe, se detiene antes de mover nada. Archivar un correo le agrega la etiqueta de
 destino y le quita `INBOX`, conservando sus demás etiquetas, y se verifica después.
-Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`. El
+Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`, que
+empieza a las 00:00 UTC del primer día, igual que con Outlook. Un correo que solo
+trae HTML se lee como texto, sin estilos ni scripts, y un adjunto vacío se anota
+como error de ese archivo sin detener el lote. El
 inicio de sesión es el mismo comando, `login -Mailbox facturas`; con Gmail abre el
 navegador, comprueba que Google concedió solo `gmail.modify` y guarda
 `gmail_token.json` únicamente si pudo leer la cuenta.

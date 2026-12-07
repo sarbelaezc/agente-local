@@ -266,7 +266,8 @@ def test_gmail_candidates_come_from_inbox_within_days(box, gmail):
     assert [(c.id, c.sender, c.subject, c.unread) for c in found] == [("m1", "facturas@tienda.example", "Factura FE-1", True)]
     assert found[0].received == datetime(2026, 12, 1, 15, tzinfo=timezone.utc)
     params = gmail.requests[0][2]
-    assert params["labelIds"] == "INBOX" and params["q"] == "newer_than:30d has:attachment"
+    since = int(datetime.combine(date.fromordinal(date.today().toordinal() - 30), datetime.min.time(), timezone.utc).timestamp())
+    assert params["labelIds"] == "INBOX" and params["q"] == f"after:{since} has:attachment"
 
 
 def test_gmail_message_reads_body_and_labels(box):
@@ -316,8 +317,6 @@ def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
     history = box.history(["Salud"], 3)
     assert [(item.sender, item.subject, item.folder) for item in history] == [("facturas@tienda.example", "Factura FE-1", "Salud")]
     assert gmail.requests[1][2]["labelIds"] == "Label_2" and gmail.requests[1][2]["maxResults"] == 3
-    with pytest.raises(ValueError, match="entre 1 y 5"):
-        box.history(["Salud"], 6)
 
 
 @pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
@@ -551,9 +550,9 @@ def test_gmail_candidates_skip_a_message_without_sender_or_subject(box, gmail):
     assert [candidate.id for candidate in box.candidates(30, date.today())] == ["m1"]
 
 
-def test_gmail_candidates_count_the_days_back_from_the_given_day(box, gmail):
-    box.candidates(30, date.fromordinal(date.today().toordinal() - 2))
-    assert gmail.requests[0][2]["q"] == "newer_than:32d has:attachment"
+def test_gmail_candidates_start_at_midnight_utc_like_graph(box, gmail):
+    box.candidates(30, date(2026, 12, 7))
+    assert gmail.requests[0][2]["q"] == f"after:{int(datetime(2026, 11, 7, tzinfo=timezone.utc).timestamp())} has:attachment"
 
 
 @pytest.mark.parametrize("date_value", [None, "no-es-fecha", str(10**30)])
@@ -638,7 +637,27 @@ def test_gmail_html_only_body_drops_the_tags_and_ignores_unreadable_parts(box, g
         "no es una parte",
         {"mimeType": "text/html", "filename": "", "body": {"data": b64(b"<p>Factura <b>FE-1</b></p>")}},
     ]
-    assert box.message("m1").body.split() == ["Factura", "FE-1"]
+    assert box.message("m1").body == "Factura FE-1"
+
+
+def test_gmail_html_body_drops_styles_and_scripts_and_decodes_entities(box, gmail):
+    html = (
+        "<html><head><title>Aviso</title><style>p { color: red; }</style></head>"
+        "<body><script>var x = 1;</script><p>Factura de Pe&ntilde;a&nbsp;por $5&#46;000</p></body></html>"
+    )
+    gmail.messages["m1"]["payload"]["parts"] = [
+        {"mimeType": "text/html", "filename": "", "body": {"data": b64(html.encode())}},
+    ]
+    assert box.message("m1").body == "Factura de Peña por $5.000"
+
+
+def test_gmail_an_empty_attachment_is_reported_and_the_rest_is_kept(box, gmail, tmp_path):
+    gmail.messages["m1"]["payload"]["parts"].insert(
+        1, {"mimeType": "application/pdf", "filename": "vacio.pdf", "body": {"size": 0}},
+    )
+    saved, errors = box.download_attachments("m1", tmp_path)
+    assert [path.name for path in saved] == ["FE-1.pdf"]
+    assert errors == ["vacio.pdf: el archivo está vacío", "enorme.zip: supera los 10 MB"]
 
 
 def test_gmail_an_attachment_too_large_once_decoded_is_reported(box, gmail, tmp_path, monkeypatch):

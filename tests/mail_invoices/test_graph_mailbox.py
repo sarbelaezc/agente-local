@@ -787,10 +787,11 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
     assert saved == [] and errors == ["FE.pdf: supera los 10 MB"]
 
 
-def test_history_is_limited_to_five_messages_per_folder(mailbox):
+def test_history_is_limited_to_five_messages_per_folder(mailbox, graph):
     for limit in (0, 6):
         with pytest.raises(ValueError, match="entre 1 y 5"):
-            mailbox.history(["Salud"], limit)
+            gm.read_history(mailbox, ["Salud"], limit)
+    assert graph.requests == []
 
 
 def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
