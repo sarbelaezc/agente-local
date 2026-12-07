@@ -45,7 +45,10 @@ def test_powershell_launcher_reuses_service_and_preserves_scan_result(
     fake = root / ".venv" / "Scripts" / "python.ps1"
     fake.parent.mkdir(parents=True)
     fake.write_text(
-        """if ($args -contains 'scan') {
+        """if ($args -contains 'check-config') {
+    $args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'check.json')
+}
+if ($args -contains 'scan') {
     $args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'scan.json')
     @{host=$env:OLLAMA_HOST; models=$env:OLLAMA_MODELS} | ConvertTo-Json |
         Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'ollama-env.json')
@@ -122,6 +125,8 @@ function Start-Process {
         )
         assert result.returncode == code, result.stderr
         assert (root / "scan.json").exists() is scanned
+        if (root / "check.json").exists():  # Ollama is started and checked by the launcher, after the gate
+            assert "--skip-ollama" in json.loads((root / "check.json").read_text(encoding="utf-8-sig"))
         assert (root / "opened").exists() is opened
         assert (root / "panel-started").exists() is (panel_mode == "start" and scanned)
         if panel_mode == "start":

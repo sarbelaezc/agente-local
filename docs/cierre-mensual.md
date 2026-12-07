@@ -1130,7 +1130,11 @@ de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <no
 el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
 Ollama, que debe responder y tener el modelo. Solo mira archivos locales, la base y
 el Ollama local: no contacta ningún buzón. Sin faltantes, muestra el mensaje de
-éxito de siempre.
+éxito de siempre. La opción `--skip-ollama` omite esa última comprobación: el
+lanzador la usa antes de `import` (también con `-ReadOnly`) y
+`register-monthly-close.ps1` la usa al registrar la tarea, porque el lanzador
+inicia Ollama y comprueba el modelo después; así `import` funciona con Ollama
+apagado. `.\scriptsgente-local.ps1 check-config` sí lo comprueba.
 
 ### Outlook (Microsoft Graph)
 

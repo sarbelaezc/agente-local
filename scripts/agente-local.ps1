@@ -293,8 +293,9 @@ try {
     }
     if ($Command -eq "import") {
         if ($Red) { Assert-PanelOnNetwork }
-        # Its confirmation stays in the run log; a failure still reaches the terminal.
-        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile | Out-Null
+        # Its confirmation stays in the run log; a failure still reaches the terminal. Ollama is
+        # started and checked below, so the gate must not require it to be running already.
+        & $python -m monthly_close.main check-config --skip-ollama --data-dir $DataDir --log-file $script:logFile | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Configuracion no validada; no se inicia la importacion." }
     }
     if ($needsOllama) {

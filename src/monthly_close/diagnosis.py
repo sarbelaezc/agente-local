@@ -15,10 +15,12 @@ CLOSE_ANCHOR = "6-cierre-mensual-runtimejson-y-paso-0"
 
 def first_missing(
     data_dir: Path, ollama: Callable[[str, str], bool | None] = ollama_has_model,
+    check_ollama: bool = True,
 ) -> Missing | None:
     """The first missing piece, in the order a person sets them up; None when nothing is.
 
-    It never contacts a mailbox: only files, the local database and the local Ollama.
+    It never contacts a mailbox: only files, the local database and the local Ollama
+    (not even that with check_ollama False, for a caller that starts Ollama itself).
     """
     # Imported here: main imports this module for check-config.
     from monthly_close.main import open_store, runtime
@@ -78,6 +80,8 @@ def first_missing(
             "ejecuta scan -ReadOnly, revisa el resultado y marca la clave indicada en runtime.json",
             CLOSE_ANCHOR,
         )
+    if not check_ollama:
+        return None
     found = ollama(settings["ollama_url"], settings["ollama_model"])
     if found is not True:
         return Missing(

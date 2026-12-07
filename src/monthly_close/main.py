@@ -989,7 +989,7 @@ def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
         # Before opening the store: without runtime.json the diagnosis says what to do first.
-        missing = first_missing(data_dir, ollama=ollama_has_model)
+        missing = first_missing(data_dir, ollama=ollama_has_model, check_ollama=not getattr(args, "skip_ollama", False))
         if missing is not None:
             # stderr: the launcher hides this command's output but shows its errors.
             print(missing.message, file=sys.stderr)
@@ -1131,6 +1131,10 @@ def main() -> None:
         "--lan", action="store_true",
         help="Con serve, abre tambien el panel a dispositivos emparejados de la red de casa (HTTPS).",
     )
+    parser.add_argument(
+        "--skip-ollama", action="store_true",
+        help="Con check-config, no comprueba Ollama (el lanzador lo inicia y comprueba despues).",
+    )
     parser.add_argument("--start", help="YYYY-MM-DD")
     parser.add_argument("--end", help="YYYY-MM-DD, exclusivo")
     parser.add_argument("--month", help="YYYY-MM")
@@ -1149,6 +1153,8 @@ def main() -> None:
         parser.error("--mailbox solo se permite con login.")
     if args.read_only and args.command not in {"pilot", "scan"}:
         parser.error("--read-only solo se permite con pilot o scan.")
+    if args.skip_ollama and args.command != "check-config":
+        parser.error("--skip-ollama solo se permite con check-config.")
     if args.lan and args.command != "serve":
         parser.error("--lan solo se permite con serve.")
     data_dir = args.data_dir.expanduser().resolve()

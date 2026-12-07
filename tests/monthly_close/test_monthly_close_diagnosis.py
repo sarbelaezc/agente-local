@@ -42,6 +42,16 @@ def test_complete_configuration_has_nothing_missing(tmp_path, preferences):
     assert asked == [("http://127.0.0.1:11434", "local-test")]
 
 
+def test_the_ollama_step_can_be_skipped(tmp_path, preferences):
+    configure(tmp_path, preferences, files=[graph_client.CACHE_NAME])
+
+    def never(url, model):
+        raise AssertionError("Ollama no debe consultarse")
+
+    assert first_missing(tmp_path, answering(None)).what == "Ollama activo"
+    assert first_missing(tmp_path, never, check_ollama=False) is None
+
+
 def test_without_runtime_json_the_first_step_is_the_installation(tmp_path):
     missing = first_missing(tmp_path, answering(True))
     assert "runtime.json" in missing.what

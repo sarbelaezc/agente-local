@@ -20,7 +20,8 @@ $root = Split-Path $PSScriptRoot -Parent
 $python = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) { throw "Falta .venv." }
 $env:PYTHONPATH = Join-Path $root "src"
-& $python -m monthly_close.main check-config --data-dir $DataDir
+# The scheduled task starts Ollama itself, so it need not be running while registering.
+& $python -m monthly_close.main check-config --skip-ollama --data-dir $DataDir
 if ($LASTEXITCODE -ne 0) { throw "Completa y verifica primero la configuracion local." }
 $runner = Join-Path $PSScriptRoot "agente-local.ps1"
 if ($runner.Contains('"') -or $DataDir.Contains('"')) { throw "Ruta no valida." }
