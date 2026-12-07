@@ -190,6 +190,18 @@ def test_a_negative_retry_budget_stops_without_sending():
     assert http.requests == []
 
 
+@pytest.mark.parametrize("payload", [
+    None, {}, {"destinationId": ""}, {"destinationId": "  "}, {"destinationId": 7},
+    {"destinationId": "deleteditems"}, {"destinationId": "DeletedItems"}, {"destinationId": "junkemail"},
+    {"destinationId": "x", "extra": 1},
+])
+def test_a_move_to_a_system_folder_or_with_another_body_is_refused_before_sending(payload):
+    graph_client, http = client()
+    with pytest.raises(gm.MailboxError, match="carpeta del usuario"):
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", payload)
+    assert http.requests == []
+
+
 def test_reads_are_retried_but_an_ambiguous_move_is_not():
     graph_client, http = client(Response(503), Response(payload={"ok": True}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"ok": True}
