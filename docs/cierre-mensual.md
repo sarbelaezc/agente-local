@@ -925,8 +925,10 @@ aprobar):
 .\scripts\agente-local.ps1 pilot             # además propone movimientos
 ```
 
-Toma el aviso autorizado más reciente entre los últimos mensajes de cada carpeta
-del Outlook del primer titular, sin recorrer el histórico. Repetirlo no duplica nada.
+Toma el aviso autorizado más reciente entre los últimos 50 mensajes del buzón
+principal, sin recorrer el histórico: cada carpeta del Outlook del primer titular o,
+si no tiene Outlook, los mensajes de sus remitentes aprobados en su Gmail (Spam y
+Papelera incluidos, solo lectura). Repetirlo no duplica nada.
 
 Si PowerShell no permite scripts, la entrada de Python equivalente es
 (requiere Ollama activo para los comandos que lo usan):
@@ -1108,6 +1110,16 @@ responde solo a sí mismo (Host, Origin y token por ejecución) y, con `-Red`, s
 dispositivos emparejados con su sesión vigente.
 
 ## Lectura de los buzones
+
+El **buzón principal** es el Outlook del primer titular si lo tiene; si no, el primer
+buzón de ese titular en `mailboxes`. Lo leen por defecto `pilot` y las comprobaciones;
+un `mailboxes` sin ningún buzón del primer titular se rechaza («Falta un buzón del
+primer titular en mailboxes.»).
+
+`graph_client_id` y `graph_authority` solo se exigen cuando algún buzón es de
+Outlook: un cierre solo con Gmail no necesita la app de Azure. Cada buzón se
+verifica con su propia clave: `verified` en Gmail y `folder_scan_verified` en
+Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
 
 ### Outlook (Microsoft Graph)
 
@@ -1446,6 +1458,8 @@ archivos de la carpeta nunca se tocan.
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
+- Cierre solo con Gmail (sin Outlook para el primer titular, incluido `pilot`): verificado
+  solo con pruebas sintéticas; falta validarlo con datos reales.
 - Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
   ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
 - Pista de traslado entre titulares en un pendiente real: hoy no hay pendientes

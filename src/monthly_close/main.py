@@ -38,7 +38,7 @@ from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
 from monthly_close.gmail_reader import GmailSourceReader
-from monthly_close.mailboxes import Mailbox, find, load_mailboxes, primary_graph
+from monthly_close.mailboxes import Mailbox, find, has_graph, load_mailboxes, primary_mailbox
 from shared.run_log import detail, run_log
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.server import create_server
@@ -90,16 +90,18 @@ def runtime(data_dir: Path) -> dict:
         raise ValueError("Cierre mensual debe compartir Ollama de facturas en el puerto 11434.")
     if raw.get("source", "graph") != "graph":
         raise ValueError("source debe ser graph: el lector por navegador se retiro.")
-    if not isinstance(raw.get("graph_client_id"), str) or not CLIENT_ID.fullmatch(raw["graph_client_id"]):
-        raise ValueError("Configura graph_client_id con el Application (client) ID de tu app.")
-    if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
-        raise ValueError("graph_authority debe ser consumers o common.")
+    boxes = load_mailboxes(raw)
+    primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail
+    if has_graph(boxes):
+        if not isinstance(raw.get("graph_client_id"), str) or not CLIENT_ID.fullmatch(raw["graph_client_id"]):
+            raise ValueError("Configura graph_client_id con el Application (client) ID de tu app.")
+        if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
+            raise ValueError("graph_authority debe ser consumers o common.")
     if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
         raise ValueError("max_messages debe estar entre 1 y 10000.")
     if not isinstance(raw.get("ollama_model"), str) or not raw["ollama_model"].strip():
         raise ValueError("Configura ollama_model.")
     parse_owners(raw.get("owners"))  # open_store already applied the same list
-    primary_graph(load_mailboxes(raw))  # validates the mailbox list; the first member's Outlook is required
     return raw
 
 
@@ -107,8 +109,8 @@ def runtime(data_dir: Path) -> dict:
 def open_source(
     data_dir: Path, settings: dict, approved_senders: list[str], mailbox: Mailbox | None = None,
 ) -> Iterator:
-    """Read-only reader of one mailbox (the first member's Outlook by default), using its saved session."""
-    box = mailbox or primary_graph(load_mailboxes(settings))
+    """Read-only reader of one mailbox (the first member's by default), using its saved session."""
+    box = mailbox or primary_mailbox(load_mailboxes(settings))
     if box.provider == "gmail":
         client = GmailClient(gmail_client.silent_token(data_dir / box.token_cache))
         reader = GmailSourceReader(client, approved_senders, box.origin)
@@ -299,6 +301,14 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
             print(f"Sesion de Google renovada para {account} (buzon {box.name}).", flush=True)
 
 
+def unverified_mailboxes(boxes: list[Mailbox]) -> list[str]:
+    """Each mailbox that still lacks a verified read-only walk, with the key that confirms it."""
+    return [
+        f"{box.name} ({'folder_scan_verified' if box.provider == 'graph' else 'verified'})"
+        for box in boxes if not box.verified
+    ]
+
+
 def scan(
     store: Store, data_dir: Path, settings: dict, preferences: Preferences,
     start: date, end: date, read_only: bool = False, reprocess_empty: bool = False,
@@ -312,16 +322,11 @@ def scan(
     boxes = load_mailboxes(settings)
     if incremental and (read_only or reprocess_empty):
         raise ValueError("El recorrido incremental no admite solo lectura ni reprocesar avisos.")
-    if not read_only and settings.get("folder_scan_verified") is not True:
-        raise ValueError(
-            "Recorrido de carpetas no verificado. Ejecuta scan --read-only y valida "
-            "Entrada, Spam, Eliminados y Dinero con todas sus subcarpetas antes de habilitarlo."
-        )
-    unverified = [box.name for box in boxes if not box.verified]
+    unverified = unverified_mailboxes(boxes)
     if not read_only and unverified:
         raise ValueError(
             "Buzones sin recorrido verificado: " + ", ".join(unverified)
-            + ". Ejecuta scan --read-only, revisa el resultado y marca verified en runtime.json."
+            + ". Ejecuta scan --read-only, revisa el resultado y marca la clave indicada en runtime.json."
         )
     if not preferences.approved_senders:
         raise ValueError("Aprueba primero los remitentes exactos en el panel.")
@@ -402,7 +407,7 @@ def _scan_mailbox(
         [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
-        + ([box.name] if box != primary_graph(load_mailboxes(settings)) else [])
+        + ([box.name] if box != primary_mailbox(load_mailboxes(settings)) else [])
         + (["incremental"] if mode.incremental else []),
         sort_keys=True, ensure_ascii=False,
     ).encode()).hexdigest()
@@ -1052,8 +1057,12 @@ def run(args: argparse.Namespace) -> None:
         print(login(data_dir, settings, getattr(args, "mailbox", None)))
         return
     if args.command == "check-config":
-        if not preferences.approved_senders or settings.get("folder_scan_verified") is not True:
-            raise ValueError("Faltan remitentes aprobados o recorrido de carpetas verificado.")
+        unverified = unverified_mailboxes(load_mailboxes(settings))
+        if not preferences.approved_senders or unverified:
+            raise ValueError(
+                "Faltan remitentes aprobados o recorrido de carpetas verificado de: " + ", ".join(unverified) + "."
+                if unverified else "Faltan remitentes aprobados."
+            )
         print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
         return
     if args.command == "scheduled":

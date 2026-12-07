@@ -588,7 +588,7 @@ def test_an_interrupted_command_exits_with_130(monkeypatch, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("settings,approved,start,end,error", [
-    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "no verificado"),
+    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "sin recorrido verificado.*folder_scan_verified"),
     (RUNTIME, False, date(2026, 1, 1), date(2026, 2, 1), "Aprueba primero los remitentes"),
     (RUNTIME, True, date(2026, 2, 1), date(2026, 2, 1), "anterior al fin"),
 ])

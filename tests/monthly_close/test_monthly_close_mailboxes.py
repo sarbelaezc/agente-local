@@ -16,7 +16,7 @@ from monthly_close.gmail_client import GmailClient, GmailError, validate_gmail_u
 from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.graph_client import GraphError, validate_graph_url
 from monthly_close.graph_reader import GraphSourceReader
-from monthly_close.mailboxes import load_mailboxes, primary_graph
+from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.store import Store
 
@@ -67,7 +67,7 @@ def test_without_a_mailbox_list_only_first_members_outlook_is_read_with_its_exis
 def test_gmail_mailbox_defaults_keep_its_own_identifiers_and_files():
     boxes = load_mailboxes(graph_settings(mailboxes=[OUTLOOK_BOX, GMAIL_BOX]))
     outlook, gmail = boxes
-    assert primary_graph(boxes) is outlook and outlook.token_cache == "graph_token_cache.bin"
+    assert primary_mailbox(boxes) is outlook and outlook.token_cache == "graph_token_cache.bin"
     assert (gmail.origin, gmail.token_cache, gmail.client_secrets) == (
         "mail.google.com", "gmail_token_titular2.json", "gmail_client_secret.json",
     )
@@ -91,9 +91,58 @@ def test_invalid_mailbox_lists_are_rejected(boxes, message):
         load_mailboxes(graph_settings(mailboxes=boxes))
 
 
-def test_runtime_requires_first_members_outlook_among_the_mailboxes(tmp_path):
-    (tmp_path / "runtime.json").write_text(json.dumps(graph_settings(mailboxes=[GMAIL_BOX])), encoding="utf-8")
-    with pytest.raises(ValueError, match="Outlook del primer titular"):
+def test_primary_mailbox_is_first_members_outlook_when_present():
+    gmail, outlook = load_mailboxes(graph_settings(mailboxes=[
+        {**GMAIL_BOX, "name": "personal", "owner": "titular1"}, OUTLOOK_BOX,
+    ]))
+    assert primary_mailbox([gmail, outlook]) is outlook
+
+
+def test_primary_mailbox_is_first_members_first_box_without_outlook():
+    other, first, second = load_mailboxes(graph_settings(mailboxes=[
+        GMAIL_BOX, {**GMAIL_BOX, "name": "uno", "owner": "titular1", "origin": "mail.google.com/uno"},
+        {**GMAIL_BOX, "name": "dos", "owner": "titular1", "origin": "mail.google.com/dos"},
+    ]))
+    assert primary_mailbox([other, first, second]) is first
+    with pytest.raises(ValueError, match="Falta un buzón del primer titular en mailboxes."):
+        primary_mailbox([other])
+
+
+def test_has_graph_tells_whether_any_mailbox_is_outlook():
+    assert has_graph(load_mailboxes(graph_settings(mailboxes=[OUTLOOK_BOX, GMAIL_BOX])))
+    assert not has_graph(load_mailboxes(graph_settings(mailboxes=[{**GMAIL_BOX, "owner": "titular1"}])))
+
+
+GMAIL_ONLY = {"mailboxes": [{**GMAIL_BOX, "name": "personal", "owner": "titular1"}]}
+
+
+def write_runtime(tmp_path, settings: dict) -> None:
+    (tmp_path / "runtime.json").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_runtime_without_outlook_does_not_require_graph_client_id(tmp_path):
+    for client_id in (None, "00000000-0000-0000-0000-000000000000"):
+        settings = graph_settings(**GMAIL_ONLY)
+        del settings["graph_client_id"]
+        if client_id:
+            settings["graph_client_id"] = client_id
+        write_runtime(tmp_path, settings)
+        assert app.runtime(tmp_path)["mailboxes"] == GMAIL_ONLY["mailboxes"]
+
+
+def test_runtime_with_outlook_still_requires_graph_client_id(tmp_path):
+    for settings in (
+        {key: value for key, value in graph_settings().items() if key != "graph_client_id"},
+        graph_settings(mailboxes=[OUTLOOK_BOX, GMAIL_BOX], graph_client_id=None),
+    ):
+        write_runtime(tmp_path, settings)
+        with pytest.raises(ValueError, match="graph_client_id"):
+            app.runtime(tmp_path)
+
+
+def test_runtime_requires_a_mailbox_of_the_first_member(tmp_path):
+    write_runtime(tmp_path, graph_settings(mailboxes=[GMAIL_BOX]))
+    with pytest.raises(ValueError, match="Falta un buzón del primer titular en mailboxes."):
         app.runtime(tmp_path)
 
 
@@ -342,6 +391,50 @@ def test_gmail_lists_exact_senders_with_spam_and_trash_and_reads_only_authorized
     assert box.raw_reads == []  # listing never opens a message
     mail = reader.read(Candidate("g1", SENDER, "Compra Tienda"))
     assert mail.sender == SENDER and "Compraste en Tienda" in mail.body and box.raw_reads == ["g1"]
+
+
+def test_gmail_pilot_candidate_is_the_newest_authorized_notice():
+    box = gmail_box()  # g1 is the newest from the approved sender; g2 is from another sender
+    box.add("newest-other", datetime(2026, 11, 20, 15, tzinfo=timezone.utc), sender="otro@example.test")
+    box.add("newest-own", datetime(2026, 11, 21, 15, tzinfo=timezone.utc), labels=("SENT",))
+    reader = GmailSourceReader(box, [SENDER])
+    candidate = reader.candidate()
+    assert (candidate.item_id, candidate.sender) == ("g1", SENDER)
+    assert reader.read(candidate).sender == SENDER
+    assert "after:" not in box.queries[0]["q"] and box.queries[0]["includeSpamTrash"] == "true"
+
+
+def test_gmail_pilot_without_authorized_notice_stops():
+    box = FakeGmail()
+    box.add("x", datetime(2026, 11, 13, 15, tzinfo=timezone.utc), sender="otro@example.test")
+    with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados"):
+        GmailSourceReader(box, [SENDER]).candidate()
+    with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados"):
+        GmailSourceReader(FakeGmail(), [SENDER]).candidate()
+
+
+def test_gmail_pilot_looks_only_at_the_most_recent_messages():
+    box = FakeGmail()
+    box.add("a", datetime(2026, 11, 13, 15, tzinfo=timezone.utc), sender="otro@example.test")
+    reader = GmailSourceReader(box, [SENDER])
+    reader.pilot_window = 1
+    box.add("b", datetime(2026, 11, 12, 15, tzinfo=timezone.utc))
+    with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados entre los 1 mas recientes"):
+        reader.candidate()
+
+
+def test_pilot_uses_the_first_members_gmail_without_outlook(tmp_path, preferences, monkeypatch, capsys):
+    gmail = gmail_box()
+    monkeypatch.setattr(app.gmail_client, "silent_token", lambda path: (lambda: "t"))
+    monkeypatch.setattr(app, "GmailClient", lambda token: gmail)
+    monkeypatch.setattr(app, "GraphClient", lambda *args: pytest.fail("no Outlook without an Outlook mailbox"))
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    settings = graph_settings(mailboxes=[{**GMAIL_BOX, "name": "personal", "owner": "titular1"}])
+    del settings["graph_client_id"]
+    app.run_pilot(store, tmp_path, settings, read_only=True)
+    assert "Piloto: 1 aviso autorizado validado" in capsys.readouterr().out
+    assert gmail.closed and gmail.raw_reads == ["g1"]
 
 
 def test_gmail_message_identity_is_hashed_with_its_own_origin():
@@ -665,6 +758,30 @@ def test_sync_state_is_saved_per_mailbox_and_pruned(tmp_path):
     store.save_sync("titular1", "inbox", "c")
     store.prune_sync("titular1", {"inbox"})
     assert store.sync_state("titular1") == {"inbox": "c"} and store.sync_state("titular2") == {"history": "9"}
+
+
+def test_scan_requires_each_mailbox_verified(tmp_path, preferences):
+    store = Store(tmp_path / "close.sqlite3")
+    args = (store, tmp_path)
+    dates = (date(2026, 1, 1), date(2026, 2, 1))
+    unverified_gmail = graph_settings(mailboxes=[{**GMAIL_BOX, "owner": "titular1", "verified": False}])
+    with pytest.raises(ValueError, match=r"titular2.*verified"):
+        app.scan(*args, unverified_gmail, preferences, *dates)
+    unverified_graph = graph_settings(mailboxes=[OUTLOOK_BOX], folder_scan_verified=False)
+    with pytest.raises(ValueError, match=r"titular1.*folder_scan_verified"):
+        app.scan(*args, unverified_graph, preferences, *dates)
+
+
+def test_scope_of_an_existing_outlook_configuration_is_unchanged(tmp_path, preferences, monkeypatch):
+    scopes = []
+    monkeypatch.setattr(app, "_walk", lambda *args: scopes.append(args[9]) or [])
+    monkeypatch.setattr(app, "_report", lambda *args: None)
+    [box] = load_mailboxes(graph_settings())
+    app._scan_mailbox(
+        None, tmp_path, graph_settings(), box, preferences, date(2026, 1, 1), date(2026, 2, 1),
+        app.ScanMode(False, False, False), None, app.Progress(date(2026, 1, 1), date(2026, 2, 1)),
+    )
+    assert scopes == ["93411df318c2d8ea44fbb6c6de0f6697bd85c603769ef3603076c2dd4c3f2faf"]
 
 
 # ---------------------------------------------------------------- end to end
