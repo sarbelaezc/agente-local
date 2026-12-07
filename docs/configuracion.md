@@ -563,12 +563,14 @@ variable no mueve los datos:
 4. Comprueba con `.\scripts\agente-local.ps1 check-config` y borra la copia anterior
    cuando todo funcione.
 
-Si el proyecto está dentro de OneDrive (por ejemplo en `Documentos`), `.local` se
-copia a la nube de Microsoft con las sesiones de los buzones, la clave de la
-autoridad local de la red y las bases de datos. `check-config` de las dos
-funcionalidades avisa cuando la carpeta de datos queda dentro de OneDrive; el aviso
-no detiene nada. Para evitarlo, mueve los datos a una carpeta fuera de OneDrive con
-los pasos anteriores.
+Si el proyecto está dentro de OneDrive (por ejemplo en `Documentos`) y OneDrive
+está en ejecución, `.local` se copia a la nube de Microsoft con las sesiones de los
+buzones, la clave de la autoridad local de la red y las bases de datos.
+`check-config` de las dos funcionalidades avisa cuando la carpeta de datos queda
+dentro de una carpeta de OneDrive y el proceso `OneDrive.exe` está en ejecución;
+con OneDrive cerrado o desactivado no avisa, aunque Windows conserve la carpeta.
+El aviso no detiene nada. Para evitarlo, mueve los datos a una carpeta fuera de
+OneDrive con los pasos anteriores.
 
 Las pruebas usan siempre una carpeta temporal y nunca leen ni
 escriben `.local`.
