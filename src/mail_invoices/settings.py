@@ -5,14 +5,11 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shared.config import invoices_view, load_config_file, ollama_settings
+from shared.config import AZURE_AUTHORITIES, invoices_view, is_azure_client_id, load_config_file, ollama_settings
 from shared.storage import REPO_ROOT, data_root
 
 DEFAULT_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-AUTHORITIES = {"consumers", "common"}
 PROVIDERS = {"graph", "gmail"}
-TEMPLATE_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
 GRAPH_CLIENT_ID_MESSAGE = "Configura microsoft.client_id con el Application (client) ID de tu app de Azure."
 
 
@@ -104,13 +101,13 @@ def load_settings(path: Path) -> MailSettings:
     client_id = str(raw.get("graph_client_id") or "").strip()
     secrets = None
     if provider == "graph":
-        if not CLIENT_ID.fullmatch(client_id) or client_id == TEMPLATE_CLIENT_ID:
+        if not is_azure_client_id(client_id):
             raise GraphClientIdError(GRAPH_CLIENT_ID_MESSAGE)
     else:
         configured = raw.get("gmail_client_secrets")
         secrets = _path(str(configured)) if configured else data_root() / "MailInvoiceAgent" / "gmail_client_secret.json"
     authority = str(raw.get("graph_authority", "consumers"))
-    if authority not in AUTHORITIES:
+    if authority not in AZURE_AUTHORITIES:
         raise ValueError("microsoft.authority debe ser consumers o common")
     return MailSettings(
         client_id, _path(raw["workbook"]), _path(raw["backup_dir"]),

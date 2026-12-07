@@ -527,9 +527,9 @@ def test_silent_token_asks_for_login_instead_of_prompting(tmp_path, monkeypatch,
 def test_invalid_graph_settings_and_missing_msal_are_reported(tmp_path, monkeypatch):
     module, _ = fake_msal([])
     monkeypatch.setitem(sys.modules, "msal", module)
-    with pytest.raises(GraphError, match="invalidos"):
+    with pytest.raises(GraphError, match="microsoft.client_id o microsoft.authority inválidos"):
         graph_client.silent_token("no-guid", "consumers", tmp_path / "c.bin")
-    with pytest.raises(GraphError, match="invalidos"):
+    with pytest.raises(GraphError, match="microsoft.client_id o microsoft.authority inválidos"):
         graph_client.silent_token(CLIENT_ID, "organizations", tmp_path / "c.bin")
     monkeypatch.setitem(sys.modules, "msal", None)
     with pytest.raises(GraphError, match="msal"):

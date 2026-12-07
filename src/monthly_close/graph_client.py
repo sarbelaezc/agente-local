@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -10,13 +9,12 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from monthly_close.outlook import OutlookError
+from shared.config import AZURE_AUTHORITIES, AZURE_CLIENT_ID
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 # Read-only scope. The app is shared with the invoice organizer, which adds Mail.ReadWrite,
 # so tokens may carry write access: this client stays read-only because it only sends GET.
 SCOPES = ["Mail.Read"]
-AUTHORITIES = {"consumers", "common"}
-CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 CACHE_NAME = "graph_token_cache.bin"
 # Throttling and transient gateway failures; a GET is safe to repeat.
 RETRYABLE = {429, 500, 502, 503, 504}
@@ -148,8 +146,8 @@ def _msal_app(client_id: str, authority: str, cache_path: Path):
         import msal
     except ImportError as exc:
         raise GraphError("Falta el paquete msal. Ejecuta: pip install -e \".[dev]\"") from exc
-    if not CLIENT_ID.fullmatch(client_id) or authority not in AUTHORITIES:
-        raise GraphError("graph_client_id o graph_authority invalidos.")
+    if not AZURE_CLIENT_ID.fullmatch(client_id) or authority not in AZURE_AUTHORITIES:
+        raise GraphError("microsoft.client_id o microsoft.authority inválidos.")
     cache = msal.SerializableTokenCache()
     if cache_path.is_file():
         cache.deserialize(cache_path.read_text(encoding="utf-8"))

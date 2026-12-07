@@ -484,7 +484,7 @@ def test_login_returns_the_account_and_invalid_settings_stop(monkeypatch, tmp_pa
     fake_msal(monkeypatch, [], None)
     with pytest.raises(gm.MailboxError, match="cancelado"):
         gm.interactive_login(CLIENT_ID, "consumers", tmp_path / "cache.bin")
-    with pytest.raises(gm.MailboxError, match="invalidos"):
+    with pytest.raises(gm.MailboxError, match="microsoft.client_id o microsoft.authority inválidos"):
         gm.silent_token("no-es-un-id", "consumers", tmp_path / "cache.bin")
 
 

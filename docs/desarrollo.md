@@ -27,7 +27,8 @@ src/
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA) y aviso si queda
                      dentro de OneDrive mientras OneDrive está en ejecución
     config.py        configuracion.yaml y secretos.yaml: lectura, secciones
-                     compartidas (ollama, microsoft) y la vista que lee cada
+                     compartidas (ollama, microsoft, con la validación del
+                     client id y la authority de Azure) y la vista que lee cada
                      funcionalidad; da al lanzador la URL y el modelo de Ollama
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes; líneas

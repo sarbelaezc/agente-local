@@ -7,9 +7,6 @@ import httpx
 
 from shared.local_model import validate_local_url
 
-# Value the Azure app template ships with; it never identifies a real app.
-PLACEHOLDER_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
-
 
 @dataclass(frozen=True)
 class Missing:

@@ -10,6 +10,7 @@ Each feature reads the view of these files it understands: ``runtime_view``,
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,10 @@ SECTIONS = ("ollama", "microsoft", "monthly_close", "invoices")
 SECRET_KEYS = ("statement_passwords",)
 OLLAMA_KEYS = {"url", "model"}
 MICROSOFT_KEYS = {"client_id", "authority"}
+AZURE_AUTHORITIES = frozenset({"consumers", "common"})
+AZURE_CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+# Value the Azure app template ships with; it never identifies a real app.
+PLACEHOLDER_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
 # Optional keys of the monthly_close section that each feature view leaves out or exposes.
@@ -103,6 +108,11 @@ def load_secrets() -> dict:
         return {}
     raw = _sections(read_yaml(path, quote_errors=False), SECRET_KEYS, SECRETS_FILE)
     return raw
+
+
+def is_azure_client_id(value: object) -> bool:
+    """Whether value is a real Application (client) ID, not the template placeholder."""
+    return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and AZURE_CLIENT_ID.fullmatch(value) is not None
 
 
 def ollama_settings(config: dict) -> tuple[str, str]:

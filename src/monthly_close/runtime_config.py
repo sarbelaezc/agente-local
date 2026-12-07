@@ -4,18 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.config import (
-    config_path, load_config, ollama_settings, runtime_view,
+    AZURE_AUTHORITIES, config_path, is_azure_client_id, load_config, ollama_settings, runtime_view,
 )
-from shared.diagnosis import PLACEHOLDER_CLIENT_ID
 from monthly_close.domain import Household, configure_owners, parse_owners
-from monthly_close.graph_client import AUTHORITIES, CLIENT_ID
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.store import Store
-
-
-def has_azure_client_id(value: object) -> bool:
-    """Whether the configuration holds a real Application (client) ID, not the template placeholder."""
-    return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and CLIENT_ID.fullmatch(value) is not None
 
 
 # Keys of the monthly_close section; a misspelled one stops instead of being ignored.
@@ -105,9 +98,9 @@ def runtime() -> dict:
     boxes = load_mailboxes(raw)
     primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail
     if has_graph(boxes):
-        if not has_azure_client_id(raw.get("graph_client_id")):
+        if not is_azure_client_id(raw.get("graph_client_id")):
             raise ValueError("Configura microsoft.client_id con el Application (client) ID de tu app de Azure.")
-        if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
+        if raw.setdefault("graph_authority", "consumers") not in AZURE_AUTHORITIES:
             raise ValueError("microsoft.authority debe ser consumers o common.")
     if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
         raise ValueError("monthly_close.max_messages debe estar entre 1 y 10000.")

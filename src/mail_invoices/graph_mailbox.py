@@ -26,6 +26,7 @@ import httpx
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
+from shared.config import AZURE_AUTHORITIES, AZURE_CLIENT_ID
 from shared.storage import data_root
 
 if TYPE_CHECKING:
@@ -33,8 +34,6 @@ if TYPE_CHECKING:
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Mail.ReadWrite"]
-AUTHORITIES = {"consumers", "common"}
-CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 # Immutable ids survive a move; text bodies read the same on every request.
 PREFER = 'IdType="ImmutableId", outlook.body-content-type="text"'
 RETRYABLE = {429, 500, 502, 503, 504}
@@ -202,8 +201,8 @@ def _msal_app(client_id: str, authority: str, cache_path: Path):
         import msal
     except ImportError as exc:
         raise MailboxError("Falta el paquete msal. Ejecuta: pip install -e \".[dev]\"") from exc
-    if not CLIENT_ID.fullmatch(client_id) or authority not in AUTHORITIES:
-        raise MailboxError("invoices.graph_client_id o graph_authority invalidos.")
+    if not AZURE_CLIENT_ID.fullmatch(client_id) or authority not in AZURE_AUTHORITIES:
+        raise MailboxError("microsoft.client_id o microsoft.authority inválidos.")
     cache = msal.SerializableTokenCache()
     if cache_path.is_file():
         cache.deserialize(cache_path.read_text(encoding="utf-8"))
