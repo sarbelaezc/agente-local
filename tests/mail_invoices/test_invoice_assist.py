@@ -81,7 +81,6 @@ def test_document_text_is_delimited_as_untrusted_data():
     assert user.startswith("<documento>") and user.endswith("</documento>")
 
 
-
 @pytest.mark.parametrize("field,value", [
     ("number", 12345),  # not text
     ("number", "FE-1\n2"),  # control character

@@ -189,7 +189,6 @@ que apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-
 | `.local\red-local\` | Solo si usas `-Red`: el certificado de la red de casa y su clave, el certificado del servidor y los dispositivos emparejados de cada panel (solo un resumen de su sesión) |
 | `…\logs\` (en cada carpeta) | Un registro por ejecución; se conservan los 10 más recientes |
 
-
 - **Sesiones y contraseñas.** El agente nunca ve tus contraseñas: inicias sesión
   en el navegador del sistema. Las sesiones son archivos locales; borrarlos cierra
   la sesión.

@@ -295,7 +295,6 @@ def test_statement_instalments_are_not_imported_again_for_a_credit_with_register
             for name in texts:
                 yield name, name.encode()
 
-
     @contextmanager
     def fake_source(*args):
         yield Reader()
@@ -444,6 +443,7 @@ def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, mo
 
 # ---------------------------------------------------------------- every refusal of a register
 
+
 BASE = {"owner": "titular1", "suffix": "4444", "name": "Carro", "path": "pagos.xlsx", "sheet": "Hoja1"}
 
 
@@ -501,7 +501,6 @@ def test_empty_cells_count_as_zero_and_payments_are_contrasted_with_the_statemen
     assert (payment.capital_minor, payment.insurance_minor, payment.total_minor) == (30000050, 0, 35000050)
     problems = credit_ledger.contrast_payments([payment], [("2026-01-01", 0), ("2026-01-31", 100)])
     assert problems == ["2026-01-31: el registro paga 350,000 y el extracto lista 1"]
-
 
 
 def test_a_payroll_income_leaves_when_its_register_payment_stops_counting(setup):

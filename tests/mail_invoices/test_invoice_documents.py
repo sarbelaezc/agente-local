@@ -177,6 +177,7 @@ def test_pdf_text_is_extracted_and_missing_supplier_requires_review():
 
 # ---------------------------------------------------------------- DIAN container without an invoice
 
+
 CONTAINER_ONLY = b"""<?xml version="1.0" encoding="UTF-8"?>
 <AttachedDocument xmlns="urn:oasis:names:specification:ubl:schema:xsd:AttachedDocument-2"
   xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
@@ -240,6 +241,7 @@ def test_a_pdf_that_breaks_the_reader_needs_manual_review(monkeypatch):
 
 
 # ---------------------------------------------------------------- every refusal of a document
+
 
 def _text_pdf(*lines: str, pages: int = 1, password: str | None = None) -> bytes:
     """A PDF whose first page prints these lines in Helvetica."""

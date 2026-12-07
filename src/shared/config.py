@@ -42,6 +42,7 @@ def config_path() -> Path:
 def secrets_path() -> Path:
     return data_root() / SECRETS_FILE
 
+
 def read_yaml(path: Path) -> dict:
     """A YAML file whose top level is a mapping; an empty file is an empty mapping."""
     try:

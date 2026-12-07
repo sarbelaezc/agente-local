@@ -14,6 +14,7 @@ from mail_invoices.review import (
 from mail_invoices.settings import load_settings
 from mail_invoices.workbook import InvoiceWorkbook
 
+
 def test_review_fields_are_converted_and_validated():
     invoice = reviewed_invoice_from_fields(review_fields())
     assert invoice.issued == date(2026, 10, 27)

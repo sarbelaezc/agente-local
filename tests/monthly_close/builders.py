@@ -48,7 +48,6 @@ def statement_line(event_id: str, merchant: str, **overrides) -> dict:
     }
 
 
-
 FILE_IMPORT_COLUMNS = (
     "id", "message_id", "owner", "day", "time", "merchant", "account", "account_label", "amount_minor",
     "currency", "category", "kind", "decision", "reason", "group_key", "note", "category_uncertain",

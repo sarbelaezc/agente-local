@@ -338,6 +338,7 @@ def test_zero_snapshot_attempts_stop_without_reading_the_folder(monkeypatch):
 
 # --- Graph HTTP client -----------------------------------------------------------------
 
+
 class Response:
     def __init__(self, status: int = 200, payload=None, content: bytes = b"", headers=None) -> None:
         self.status_code, self._payload, self.content = status, payload, content
@@ -464,6 +465,7 @@ def test_next_link_to_another_host_is_refused_by_the_reader():
 
 # --- Microsoft sign-in (msal replaced by a fake) -----------------------------------------
 
+
 class FakeCache:
     has_state_changed = True
 
@@ -546,6 +548,7 @@ def test_interactive_login_saves_the_cache_and_returns_the_account(tmp_path, mon
 
 
 # --- Configuration and wiring in main --------------------------------------------------
+
 
 def graph_settings(**updates) -> dict:
     settings = {
@@ -709,6 +712,7 @@ def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch, tmp_p
 
 
 # ---------------------------------------------------------------- every unexpected Graph answer stops
+
 
 FOLDER = {"displayName": "Carpeta", "childFolderCount": 0}
 

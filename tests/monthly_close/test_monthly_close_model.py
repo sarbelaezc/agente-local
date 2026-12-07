@@ -12,6 +12,7 @@ USER = json.dumps({
     "untrusted_email": "Compra del 01/03/2026 por $12.345,67 y COP 800.00.",
 })
 
+
 def test_model_requires_boolean_and_all_event_fields_without_proxy(monkeypatch):
     seen = []
     real_client = httpx.Client

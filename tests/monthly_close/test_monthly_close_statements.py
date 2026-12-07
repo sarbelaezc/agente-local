@@ -741,6 +741,7 @@ def test_year_view_shows_how_investments_and_credits_moved(store, start_panel, n
     assert "*0005" not in investments.inner_text()
     assert not errors
 
+
 def test_payroll_deducted_instalment_adds_matching_payroll_income(store):
     credit = st.parse("CREDITO", "202602", CREDIT)
     report = st.reconcile([credit], [], date(2026, 1, 1))
@@ -817,6 +818,7 @@ def test_payroll_uses_only_the_credits_owners_statement_due(store, owner):
 
 
 # ---------------------------------------------------------------- Protección (fictitious text)
+
 
 VOLUNTARY_CURRENT = """Hola Persona Ficticia
 Esto pasó en el último período de tu Fondo de Pensiones Voluntarias.
@@ -1030,6 +1032,7 @@ def test_a_protection_statement_mail_is_never_sent_to_ollama(preferences):
 
 # ---------------------------------------------------------------- prepaid card top-ups
 
+
 SAVINGS_TOPUP = """Extracto de cuenta
 DESDE: 2026/01/01 HASTA: 2026/03/31
 CUENTA DE AHORROS
@@ -1107,7 +1110,6 @@ def test_own_card_payment_wording_is_decided_not_counted_only_on_card_statements
     store.decide("stmt:amex", "third_party_payment")
     store.record_statements([], [])
     assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["stmt:amex"] == "third_party_payment"
-
 
 
 def test_statement_purchases_arrive_with_a_proposed_category_but_pending(store):

@@ -216,7 +216,6 @@ Push-Location $root
 try {
     $env:PYTHONPATH = Join-Path $root "src"
 
-
     if ($Command -eq "devices") {
         # Lists, or revokes, the devices paired with each panel; no Ollama, no mailbox.
         $devices = @("-u", "-m", "shared.lan_access")

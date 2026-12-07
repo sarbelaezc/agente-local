@@ -385,7 +385,6 @@ def test_destination_card_decides_every_pending_payment_with_audit(household):
     assert re.search(r"\b1[.\s]?650,00", spend(page))  # + 100 in family spending
 
 
-
 def tiles_page(make_store, start_panel, new_page, **options):
     """A month with two secondary tiles side by side: third-party payments and card payments."""
     store = make_store()
