@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import json
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import unquote, urlparse
@@ -19,6 +18,7 @@ from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.store import Store
+from tests.local_config import write_close_settings
 
 SENDER = "avisos@example.test"
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
@@ -116,18 +116,14 @@ def test_has_graph_tells_whether_any_mailbox_is_outlook():
 GMAIL_ONLY = {"mailboxes": [{**GMAIL_BOX, "name": "personal", "owner": "titular1"}]}
 
 
-def write_runtime(tmp_path, settings: dict) -> None:
-    (tmp_path / "runtime.json").write_text(json.dumps(settings), encoding="utf-8")
-
-
 def test_runtime_without_outlook_does_not_require_graph_client_id(tmp_path):
     for client_id in (None, "00000000-0000-0000-0000-000000000000"):
         settings = graph_settings(**GMAIL_ONLY)
         del settings["graph_client_id"]
         if client_id:
             settings["graph_client_id"] = client_id
-        write_runtime(tmp_path, settings)
-        assert app.runtime(tmp_path)["mailboxes"] == GMAIL_ONLY["mailboxes"]
+        write_close_settings(settings)
+        assert app.runtime()["mailboxes"] == GMAIL_ONLY["mailboxes"]
 
 
 def test_runtime_with_outlook_still_requires_graph_client_id(tmp_path):
@@ -135,15 +131,15 @@ def test_runtime_with_outlook_still_requires_graph_client_id(tmp_path):
         {key: value for key, value in graph_settings().items() if key != "graph_client_id"},
         graph_settings(mailboxes=[OUTLOOK_BOX, GMAIL_BOX], graph_client_id=None),
     ):
-        write_runtime(tmp_path, settings)
-        with pytest.raises(ValueError, match="graph_client_id"):
-            app.runtime(tmp_path)
+        write_close_settings(settings)
+        with pytest.raises(ValueError, match="microsoft.client_id"):
+            app.runtime()
 
 
 def test_runtime_requires_a_mailbox_of_the_first_member(tmp_path):
-    write_runtime(tmp_path, graph_settings(mailboxes=[GMAIL_BOX]))
+    write_close_settings(graph_settings(mailboxes=[GMAIL_BOX]))
     with pytest.raises(ValueError, match="Falta un buzón del primer titular en mailboxes."):
-        app.runtime(tmp_path)
+        app.runtime()
 
 
 def test_mailbox_aliases_replace_the_step_zero_accounts_for_that_owner(preferences):

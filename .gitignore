@@ -6,8 +6,8 @@ __pycache__/
 .coverage
 htmlcov/
 .local/
-config/settings.yaml
-config/mail-invoices.yaml
+config/configuracion.yaml
+config/secretos.yaml
 tmp/
 
 # Personal financial data, invoices and local audit databases

@@ -772,6 +772,7 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- remaining refusals of the mailbox
 
+
 def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbox, graph, tmp_path, monkeypatch):
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "name": "FE.pdf", "size": "10"}]
     with pytest.raises(gm.MailboxError, match="identificador o tamano"):

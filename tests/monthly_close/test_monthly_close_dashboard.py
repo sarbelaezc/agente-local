@@ -526,7 +526,6 @@ def test_owner_switch_and_tabs_stay_at_the_top_while_scrolling(dashboard):
         assert box is not None and 0 <= box["y"] < 140
 
 
-
 def test_amounts_are_always_in_the_close_currency_without_a_currency_selector(dashboard):
     page, store, month, _ = dashboard
     # Dollars with a rate count in pesos; an old link asking for USD still shows pesos.

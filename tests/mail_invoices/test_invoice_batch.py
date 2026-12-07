@@ -707,6 +707,7 @@ def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
 
 # ---------------------------------------------------------------- persistence and orchestration limits
 
+
 def test_only_dates_and_decimals_are_persisted_as_text(stores):
     from mail_invoices import batch_state
 

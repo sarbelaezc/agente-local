@@ -365,6 +365,7 @@ def test_excluded_account_cannot_count_as_personal(tmp_path, preferences, mail):
 
 # ---------------------------------------------------------------- step-zero and amount validation
 
+
 @pytest.mark.parametrize("change,error", [
     ({"location": 5}, "Se esperaba texto"),
     ({"accounts": "Tarjeta A"}, "lista de hasta 100"),
@@ -476,7 +477,6 @@ def test_a_backup_copy_is_never_overwritten_and_a_locked_old_copy_is_kept(decide
     monkeypatch.setattr(Path, "unlink", unlink)
     decided_store._prune_backups()
     assert decided_store.path.with_name(f"{decided_store.path.name}.backup-20260101T000000000000Z").exists()
-
 
 
 def test_a_statement_duplicate_in_dollars_takes_its_twins_rate_and_a_decided_line_keeps_its_own(make_store):

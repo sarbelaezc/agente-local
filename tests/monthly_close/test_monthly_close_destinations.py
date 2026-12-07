@@ -71,10 +71,6 @@ def titular1_row(event_id: str, amount: int, kind: str = "transfer") -> dict:
     }
 
 
-
-
-
-
 class NoModel:
     def complete_json(self, system, user):
         raise AssertionError("Esta frase fija no se envia a Ollama.")
@@ -82,8 +78,6 @@ class NoModel:
 
 def notice(body: str) -> Mail:
     return Mail("m-fixed", "avisos@example.test", "Alertas", RECEIVED, body)
-
-
 
 
 def test_card_abono_by_someone_else_is_a_card_payment_never_income(preferences):

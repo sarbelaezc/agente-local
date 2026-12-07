@@ -1,16 +1,16 @@
 """What the monthly close still lacks before it can read mail, from local files only."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Callable
 
+from shared.config import config_path
 from shared.diagnosis import Missing, ollama_has_model
 from monthly_close.domain import configure_owners, parse_owners
 from monthly_close.mailboxes import has_graph, load_mailboxes, unverified_mailboxes
-from monthly_close.runtime_config import has_azure_client_id, open_store, runtime
+from monthly_close.runtime_config import close_settings, has_azure_client_id, open_store, runtime
 
-CLOSE_ANCHOR = "6-cierre-mensual-runtimejson-y-paso-0"
+CLOSE_ANCHOR = "6-cierre-mensual-monthly_close-y-paso-0"
 
 
 def first_missing(
@@ -22,23 +22,20 @@ def first_missing(
     It never contacts a mailbox: only files, the local database and the local Ollama
     (not even that with check_ollama False, for a caller that starts Ollama itself).
     """
-    path = data_dir / "runtime.json"
+    path = config_path()
     if not path.is_file():
         return Missing(
-            f"runtime.json en {data_dir}",
-            "copia config\\monthly-close.example.json a esa ruta y complétalo",
+            f"{path}", "copia config\\configuracion.example.yaml a esa ruta y complétalo",
             "1-requisitos-e-instalación",
         )
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("Configuración de ejecución inválida.")
+    raw = close_settings()
     # Mailbox owners are checked against the household, so it is configured first; an
     # invalid owners list stops here with its own message.
     configure_owners(parse_owners(raw.get("owners")).owners)
     boxes = load_mailboxes(raw)
     if has_graph(boxes) and not has_azure_client_id(raw.get("graph_client_id")):
         return Missing(
-            "graph_client_id en runtime.json",
+            "microsoft.client_id en configuracion.yaml",
             "crea la app de Azure y copia su Application (client) ID",
             "4-app-de-microsoft-outlook",
         )
@@ -56,7 +53,7 @@ def first_missing(
                 f"ejecuta login -Mailbox {box.name}",
                 CLOSE_ANCHOR,
             )
-    settings = runtime(data_dir)
+    settings = runtime()
     store = open_store(data_dir)
     # Saved answers that cannot be read stop with their own error instead of "redo step 0".
     if not store.has_preferences() or not store.preferences().approved_senders:
@@ -69,7 +66,7 @@ def first_missing(
     if unverified:
         return Missing(
             "verificar el recorrido de los buzones " + ", ".join(unverified),
-            "ejecuta scan -ReadOnly, revisa el resultado y marca la clave indicada en runtime.json",
+            "ejecuta scan -ReadOnly, revisa el resultado y marca la clave indicada en configuracion.yaml",
             CLOSE_ANCHOR,
         )
     if not check_ollama:

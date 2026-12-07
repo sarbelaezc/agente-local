@@ -48,7 +48,7 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
 4. **Totales.** El panel suma solo lo decidido, con enteros en centésimas, nunca
    con aritmética del modelo.
 
-**Titulares.** El hogar tiene uno o más titulares, declarados en `runtime.json`
+**Titulares.** El hogar tiene uno o más titulares, declarados en `monthly_close.owners`
 (ver [titulares del hogar](configuracion.md#titulares-del-hogar)). Cada uno tiene
 una clave fija por su orden en la lista (`titular1`, `titular2`…) y el nombre que
 le pongas, que es el que muestra el panel. Cada movimiento pertenece a un titular:
@@ -83,8 +83,8 @@ Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 
 ## Primer uso
 
-Con la [configuración](configuracion.md#6-cierre-mensual-runtimejson-y-paso-0)
-completa (paso 0, `runtime.json`, sesión y recorrido validado):
+Con la [configuración](configuracion.md#6-cierre-mensual-monthly_close-y-paso-0)
+completa (paso 0, `configuracion.yaml`, sesión y recorrido validado):
 
 1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
    dirección con comodín (`*`) se rechaza.
@@ -145,8 +145,8 @@ error.
   guardar la posición del buzón. Un 403 por cualquier otro motivo, como falta de
   permisos, detiene la ejecución sin reintentar.
 - Al terminar de leer los avisos, cada `scan`, `import` o `scheduled` (sin
-  `-ReadOnly`) concilia los extractos si existe `statements.json` e importa los
-  registros de créditos si existe `credit_ledgers.json`. Un fallo en cualquier
+  `-ReadOnly`) concilia los extractos si están configurados (`statement_senders` o
+  `secretos.yaml`) e importa los registros de créditos si hay `credit_ledgers`. Un fallo en cualquier
   paso detiene todo.
 - **Resumen en la terminal.** Al terminar, la terminal muestra una línea por fuente
   (correo, extractos, créditos e Invesbot) y una línea final con los movimientos
@@ -257,7 +257,7 @@ El botón **Sugerir reglas** (en «Reglas por comercio») propone una categoría
 los comercios de compras pendientes que ninguna regla cubre (hasta 25,
 los más frecuentes primero). Usa el mismo historial y los mismos ejemplos que las
 [sugerencias de categoría](#sugerencias-de-categoría-para-pendientes). Requiere un
-`runtime.json` válido y Ollama activo.
+`configuracion.yaml` válido y Ollama activo.
 
 - Cada sugerencia aparece con el comercio (editable), la categoría y el tipo
   (Gasto personal o Familiar). **Aprobar regla** la guarda como una regla normal,
@@ -278,7 +278,7 @@ y decisiones anteriores, y lo demás queda en «Otros gastos»; la lectura lo av
 En **Decisión**, el botón **Volver a sugerir categorías** recalcula la sugerencia
 para todas las compras pendientes, por ejemplo después de crear reglas o decidir
 más movimientos, o para las que se importaron antes con «Otros gastos». Solo
-preselecciona, sin guardar. Requiere un `runtime.json` válido y Ollama activo.
+preselecciona, sin guardar. Requiere un `configuracion.yaml` válido y Ollama activo.
 
 - Primero, sin Ollama: si una de tus reglas por comercio coincide, se sugiere su
   categoría; si no, y ya decidiste ese mismo comercio como Gasto personal o
@@ -479,7 +479,7 @@ local):
   «Parece un traslado con <titular>…» cuando otro titular tiene un movimiento del
   mismo valor y moneda, con hasta 3 días de diferencia y en sentido contrario (uno
   sale y el otro llega). Lo que llega debe ser un abono a una tarjeta o nombrar al
-  titular que envía por el nombre de `runtime.json`: un ingreso del mismo valor
+  titular que envía por su nombre en `monthly_close.owners`: un ingreso del mismo valor
   pagado por un tercero (un fondo, una aseguradora) no cuenta. Solo informa: no
   marca, no decide ni guarda nada; si es un traslado, pulsa «Entre titulares».
 - **La ficha «Entre titulares» de Hogar** suma cada traslado una sola vez.
@@ -510,7 +510,7 @@ descuentos de nómina no tienen hora.
 
 ## Conciliar extractos
 
-Requiere `statements.json` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
+Requiere `monthly_close.statement_senders` y `secretos.yaml` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
 Se ejecuta con cada `scan` o `import` (sin `-ReadOnly`) y con la tarea programada,
 desde el 1 de enero del año en que empieza la lectura. No hay un comando aparte:
 para conciliar ahora, corre un `import`.
@@ -520,7 +520,7 @@ Fiducuenta, crédito de consumo e hipotecario):
 
 - Se buscan en **todos los buzones** configurados (Outlook por Graph y Gmail por
   la API de Gmail), solo en los correos de los
-  remitentes de `statements.json` y solo los adjuntos con nombre de extracto. En
+  remitentes de `statement_senders` y solo los adjuntos con nombre de extracto. En
   Gmail se piden solo los nombres y tamaños de las partes del correo, nunca su
   texto. Un correo de otro remitente detiene la ejecución. Cada PDF se descifra
   con la contraseña de su titular y se lee en memoria; no se guarda.
@@ -616,7 +616,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   importados de extractos que siguen pendientes (`statement-reclassify`).
 
 **Extractos de Protección** (agrega `afp_proteccion@proteccion.com` a
-`statements.json`; se abren con la misma contraseña del titular). No traen número
+`statement_senders`; se abren con la misma contraseña del titular). No traen número
 de producto, así que el buzón dice de quién es cada uno:
 
 | Producto | Correo | Adjunto | Frecuencia |
@@ -815,7 +815,7 @@ y a las futuras.
 
 **Pagos desde tu registro en Excel.** El extracto de un crédito solo muestra el
 último pago de cada periodo. Si llevas tus pagos en Excel (configurado en
-`credit_ledgers.json`), cada `scan` o `import` (sin `-ReadOnly`) y la tarea
+`monthly_close.credit_ledgers`), cada `scan` o `import` (sin `-ReadOnly`) y la tarea
 programada los importan después de conciliar los extractos. No hay un comando
 aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 
@@ -870,7 +870,7 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 importa pendiente la cuota que muestra su extracto y su saldo aparece en
 «Créditos». Si después configuras su registro, el registro manda, como arriba.
 
-**Crédito saldado.** Puedes dejarlo en `credit_ledgers.json` o quitarlo, junto con
+**Crédito saldado.** Puedes dejarlo en `credit_ledgers` o quitarlo, junto con
 su Excel. Las cuotas que su registro ya importó se conservan con sus decisiones, y
 los extractos de los periodos que el registro cubrió (hasta su último pago
 importado) nunca vuelven a importar esas cuotas. Si llega un extracto de un periodo
@@ -1022,8 +1022,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   (tocar una categoría abre su detalle), acumulado, días de la semana, ingresos,
   pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
   agrupa variantes del mismo comercio (por ejemplo `UBER RIDES` y `UBER *TRIP`
-  como «Uber») con los nombres de `merchant_aliases` en `runtime.json` (ver
-  [configuración](configuracion.md#6-cierre-mensual-runtimejson-y-paso-0)), y
+  como «Uber») con los nombres de `monthly_close.merchant_aliases` (ver
+  [configuración](configuracion.md#6-cierre-mensual-monthly_close-y-paso-0)), y
   los pagos por Bold, Wompi o Mercado Pago bajo la pasarela con el comercio entre
   paréntesis; lo guardado conserva el texto del aviso. «Pagos por tarjeta»
   nombra cada tarjeta por sus dígitos («Tarjeta *1234»), y los nombres que el
@@ -1144,7 +1144,7 @@ buzón de ese titular en `mailboxes`. Lo leen por defecto `pilot` y las comproba
 un `mailboxes` sin ningún buzón del primer titular se rechaza («Falta un buzón del
 primer titular en mailboxes.»).
 
-`graph_client_id` y `graph_authority` solo se exigen cuando algún buzón es de
+`microsoft.client_id` y `microsoft.authority` solo se exigen cuando algún buzón es de
 Outlook: un cierre solo con Gmail no necesita la app de Azure. Cada buzón se
 verifica con su propia clave: `verified` en Gmail y `folder_scan_verified` en
 Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
@@ -1152,7 +1152,7 @@ Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
 `check-config` dice exactamente qué falta y qué hacer: imprime una sola línea
 `Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<sección>)` en el
 canal de errores y termina con código 1 (el lanzador lo trata como bloqueo antes de
-importar). Revisa, en este orden: `runtime.json`; `graph_client_id` (ausente o con el
+importar). Revisa, en este orden: `configuracion.yaml`; `microsoft.client_id` (ausente o con el
 valor de la plantilla, si algún buzón es de Outlook); el archivo de cliente de Google
 de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <nombre>`);
 el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
@@ -1355,6 +1355,8 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
   remitentes autorizados, totales coincidentes; importaciones de 2026 con Ollama.
 - Lectura incremental (2026-11-16): primera sincronización de Outlook y Gmail en
@@ -1495,7 +1497,7 @@ archivos de la carpeta nunca se tocan.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
-- Titulares declarados en `runtime.json` y migración de sus claves anteriores
+- Titulares declarados en `monthly_close.owners` y migración de sus claves anteriores
   (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros

@@ -14,6 +14,7 @@ from mail_invoices.ocr import TesseractOcr
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
 
+
 def classify_invoices(
     settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
     candidate_text: str | None = None,

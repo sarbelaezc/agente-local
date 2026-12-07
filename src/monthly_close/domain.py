@@ -16,7 +16,7 @@ INCOME_KINDS = {"income", "transfer", "unknown"}  # kinds a person may confirm a
 # A loan instalment counts as spending once a person decides it (personal or family).
 NON_EXPENSES = {"card_payment", "rejected", "promotion", "verification"}
 LOAN_DECISIONS = {"personal", "family", "exclude"}
-# Household members: key -> display name, from runtime.json (see configure_owners). Keys
+# Household members: key -> display name, from monthly_close.owners (see configure_owners). Keys
 # are titular1..N in the order of the list; records from before owners existed belong to
 # the first one, the only member when the list is missing.
 PRIMARY_OWNER = "titular1"
@@ -50,14 +50,14 @@ def owner_id(value: object, allow_household: bool = False) -> str:
 
 @dataclass(frozen=True)
 class Household:
-    """Members declared in runtime.json and the key each one had before, if any."""
+    """Members declared in monthly_close.owners and the key each one had before, if any."""
 
     owners: dict[str, str]
     previous_keys: dict[str, str]  # new key -> previous key, for the one-time migration
 
 
 def parse_owners(raw: object) -> Household:
-    """Validate runtime.json's owners list; without it the household has one member."""
+    """Validate the monthly_close.owners list; without it the household has one member."""
     if raw is None:
         return Household({PRIMARY_OWNER: "Titular 1"}, {})
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_OWNERS:

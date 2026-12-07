@@ -127,7 +127,6 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
     ]
 
 
-
 @pytest.mark.parametrize("arguments,error", [
     (["--scan-inbox", "--days", "0"], "--days debe estar entre 1 y 365"),
     (["--scan-inbox", "--history-folder", "Salud"], "--history-folder requiere --classify-invoices"),

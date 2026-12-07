@@ -854,6 +854,7 @@ def test_review_texts_and_controls_are_readable_in_both_themes(tmp_path, book, n
 
 # ---------------------------------------------------------------- batch view and approval refusals
 
+
 def test_extraction_notices_are_shown_in_spanish():
     assert br.readable("El número del asunto no coincide con el del documento: FE-9").startswith(
         "El número del asunto no coincide con el del documento (FE-9)",
@@ -956,6 +957,7 @@ def test_a_malformed_classification_review_saves_nothing(tmp_path):
 
 
 # ---------------------------------------------------------------- panel time limits and refusals
+
 
 class Ticking(Clock):
     """A clock that moves forward on every reading, so a waiting loop reaches its limit."""

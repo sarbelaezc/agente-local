@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS owner_identity (
     owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
 );
 """
-# owner_identity: the key an owner had before runtime.json renamed it. Identifiers already
+# owner_identity: the key an owner had before monthly_close.owners renamed it. Identifiers already
 # stored (statement identities, register payments, file imports) were built with it, so new
 # ones keep using it and nothing is imported twice. Owner keys of every table change.
 OWNER_TABLES = (
@@ -250,7 +250,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             ):
                 if (row["owner"], row["identity_key"]) != (new, old):
                     raise ValueError(
-                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa owners en runtime.json."
+                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa monthly_close.owners en configuracion.yaml."
                     )
             if any(
                 db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (old,)).fetchone()
@@ -275,7 +275,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         })
         if unknown:
             raise ValueError(
-                "La base tiene titulares que runtime.json no declara (" + ", ".join(unknown)
+                "La base tiene titulares que monthly_close.owners no declara (" + ", ".join(unknown)
                 + "): declara owners con su previous_key."
             )
 

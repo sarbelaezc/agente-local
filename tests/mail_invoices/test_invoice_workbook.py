@@ -213,6 +213,7 @@ def test_a_text_amount_in_a_matching_row_stops_with_a_workbook_error(store):
 
 # ---------------------------------------------------------------- every refusal of the workbook
 
+
 @pytest.mark.parametrize("changes,error", [
     ({"company": " "}, "texto válido"),
     ({"number": "A\tB"}, "texto válido"),

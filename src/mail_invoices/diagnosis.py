@@ -4,20 +4,17 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-import yaml
-
 from mail_invoices.gmail_mailbox import gmail_token_path
 from mail_invoices.graph_mailbox import token_cache_path
 from mail_invoices.settings import GraphClientIdError, MailSettings, load_settings
+from shared.config import CONFIG_FILE, load_config_file
 from shared.diagnosis import Missing, ollama_has_model
 
-SETTINGS_ANCHOR = "8-facturas-settingsyaml"
+SETTINGS_ANCHOR = "8-facturas-invoices"
 
 
 def _has_ocr_section(config: Path) -> bool:
-    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
-    section = raw.get("invoices") if "invoices" in raw else raw
-    return bool(section.get("ocr"))
+    return bool(load_config_file(config)["invoices"].get("ocr"))
 
 
 def _session_missing(settings: MailSettings) -> bool:
@@ -35,25 +32,26 @@ def first_missing(
     if not config.is_file():
         return Missing(
             f"{config}",
-            "copia config\\settings.example.yaml a esa ruta y complétalo",
+            "copia config\\configuracion.example.yaml a esa ruta y completa la sección invoices",
             SETTINGS_ANCHOR,
         )
     try:
         settings = load_settings(config)
     except GraphClientIdError:
         return Missing(
-            "invoices.graph_client_id en config\\settings.yaml",
+            f"microsoft.client_id en {CONFIG_FILE}",
             "crea la app de Azure y copia su Application (client) ID",
             "4-app-de-microsoft-outlook",
         )
     except ValueError as exc:
         return Missing(
-            f"una configuración válida en {config} ({exc})", "corrige config\\settings.yaml", SETTINGS_ANCHOR,
+            f"una configuración válida en {config} ({exc})", f"corrige la sección invoices de {CONFIG_FILE}",
+            SETTINGS_ANCHOR,
         )
-    except (KeyError, TypeError, OSError, yaml.YAMLError) as exc:
+    except (KeyError, TypeError, OSError) as exc:
         return Missing(
             f"una configuración válida en {config} ({type(exc).__name__}: {exc})",
-            "corrige config\\settings.yaml",
+            f"corrige la sección invoices de {CONFIG_FILE}",
             SETTINGS_ANCHOR,
         )
     secrets = settings.gmail_client_secrets
@@ -68,7 +66,7 @@ def first_missing(
     if not settings.workbook.is_file():
         return Missing(
             f"el libro de Excel {settings.workbook}",
-            "crea el libro o corrige invoices.workbook en config\\settings.yaml",
+            f"crea el libro o corrige invoices.workbook en {CONFIG_FILE}",
             SETTINGS_ANCHOR,
         )
     found = ollama(settings.ollama_url, settings.ollama_model)

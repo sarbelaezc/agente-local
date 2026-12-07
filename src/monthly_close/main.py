@@ -19,6 +19,7 @@ import httpx
 from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
+from shared.config import config_path, load_config, load_secrets, statements_view
 from shared.storage import data_root, synced_folder_warning
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
@@ -262,7 +263,7 @@ def scan(
     if not read_only and unverified:
         raise ValueError(
             "Buzones sin recorrido verificado: " + ", ".join(unverified)
-            + ". Ejecuta scan --read-only, revisa el resultado y marca la clave indicada en runtime.json."
+            + ". Ejecuta scan --read-only, revisa el resultado y marca la clave indicada en configuracion.yaml."
         )
     if not preferences.approved_senders:
         raise ValueError("Aprueba primero los remitentes exactos en el panel.")
@@ -432,7 +433,7 @@ def _walk(
                     mail, preferences, model, store.own_account_suffixes(box.owner),
                     [
                         {"suffix": c.suffix, "name": c.name}
-                        for c in credit_ledger.load_configs(data_dir) if c.owner == box.owner
+                        for c in credit_ledger.load_configs() if c.owner == box.owner
                     ],
                     card_accounts=card_accounts(store, box.owner, preferences),
                     other_cards=store.other_member_cards(box.owner), own_cards=store.own_cards(box.owner),
@@ -590,35 +591,31 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
     )
 
 
-STATEMENTS_FILE = "statements.json"
+STATEMENT_KEYS = "monthly_close.statement_senders y statement_passwords de secretos.yaml"
 
 
-def statement_settings(data_dir: Path) -> dict:
-    """Local statement settings: each owner's PDF password and the exact approved senders.
+def statements_configured() -> bool:
+    """Whether the configuration asks for the statements to be read at all."""
+    return config_path().is_file() and statements_view(load_config(), load_secrets()) is not None
 
-    passwords maps each owner to the password of their statements; the older
-    password key is the first member's. The file lives in the local data folder, outside
-    Git; its values are never printed.
+
+def statement_settings() -> dict:
+    """Statement settings: each owner's PDF password and the exact approved senders.
+
+    The senders are in configuracion.yaml; the passwords, in secretos.yaml, both outside
+    Git. Their values are never printed.
     """
-    path = data_dir / STATEMENTS_FILE
-    if not path.is_file():
-        raise ValueError(f"Falta {STATEMENTS_FILE} en la carpeta de datos local.")
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError(f"{STATEMENTS_FILE} debe ser un objeto.")
+    raw = statements_view(load_config(), load_secrets()) or {}
     senders = raw.get("approved_senders")
     passwords = raw.get("passwords", {})
-    if not isinstance(passwords, dict) or set(passwords) - set(OWNERS) or (
-        "password" in raw and PRIMARY_OWNER in passwords
-    ):
-        raise ValueError(f"{STATEMENTS_FILE}: passwords debe tener una contrasena por titular ({', '.join(OWNERS)}).")
-    passwords = {**({PRIMARY_OWNER: raw["password"]} if "password" in raw else {}), **passwords}
+    if not isinstance(passwords, dict) or set(passwords) - set(OWNERS):
+        raise ValueError(f"statement_passwords debe tener una contrasena por titular ({', '.join(OWNERS)}).")
     if (
         not passwords or any(not isinstance(item, str) or not item for item in passwords.values())
         or not isinstance(senders, list) or not senders
         or any(not isinstance(item, str) or not EMAIL.fullmatch(item) for item in senders)
     ):
-        raise ValueError(f"{STATEMENTS_FILE} necesita passwords por titular y remitentes exactos aprobados.")
+        raise ValueError(f"Los extractos necesitan {STATEMENT_KEYS}: remitentes exactos y una contrasena por titular.")
     return {"passwords": passwords, "approved_senders": [item.lower() for item in senders]}
 
 
@@ -631,7 +628,7 @@ def reconcile_statements(
     Each statement belongs to the owner of the mailbox it arrived in. Any statement that
     cannot be read exactly stops the run: nothing is imported from a partial reading.
     """
-    config = statement_settings(data_dir)
+    config = statement_settings()
     since = datetime.combine(start - timedelta(days=31), datetime.min.time(), ZoneInfo(preferences.timezone))
     found: dict[str, statements_module.Statement] = {}
     owners: dict[tuple, str] = {}  # whose mailbox each numbered product's statement came from
@@ -656,7 +653,7 @@ def reconcile_statements(
                             f"{statement.owner}; no se sabe de quien es. Detenido sin importar."
                         )
                     found.setdefault(statement.identity, statement)
-    drop_register_movements(found.values(), credit_ledger.load_configs(data_dir), store.register_ends())
+    drop_register_movements(found.values(), credit_ledger.load_configs(), store.register_ends())
     report = statements_module.reconcile(list(found.values()), store.state()["transactions"], start)
     events = [
         statements_module.missing_event(
@@ -722,7 +719,7 @@ def _read_statement(
     if product not in statements_module.PRODUCTS or period < start.strftime("%Y%m"):
         return None
     if box.owner not in passwords:
-        raise ValueError(f"Falta la contrasena de los extractos de {box.owner} en {STATEMENTS_FILE} (buzon {box.name}).")
+        raise ValueError(f"Falta la contrasena de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzon {box.name}).")
     try:
         statement = statements_module.parse(
             product, period,
@@ -769,9 +766,9 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
     importing anything from it.
     """
     lines = []
-    configs = credit_ledger.load_configs(data_dir)
+    configs = credit_ledger.load_configs()
     if not configs:
-        raise ValueError(f"No hay registros de credito en {credit_ledger.LEDGERS_FILE}.")
+        raise ValueError("No hay registros de credito en monthly_close.credit_ledgers.")
     for config in configs:
         column = "balance_minor" if config.contrast == "capital" else "paid_minor"
         with store.connect() as db:
@@ -886,7 +883,7 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
     because the registers are checked against their balances and payments. Any
     failure stops the run, like the scan itself.
     """
-    if (data_dir / STATEMENTS_FILE).is_file():
+    if statements_configured():
         since = date(start.year, 1, 1)
         result = reconcile_statements(store, data_dir, settings, preferences, since)
         detail(
@@ -899,7 +896,7 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
             attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
         if result["duplicates"]:
             attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
-    if credit_ledger.load_configs(data_dir):
+    if credit_ledger.load_configs():
         _report_credits(import_credit_ledgers(store, data_dir, preferences))
     reports = import_invesbot_reports(store, data_dir)
     if reports:
@@ -927,7 +924,7 @@ def _report_credits(credits: list[CreditImport]) -> None:
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
-        # Before opening the store: without runtime.json the diagnosis says what to do first.
+        # Before opening the store: without the configuration the diagnosis says what to do first.
         warning = synced_folder_warning(data_dir)
         if warning:
             print(warning, file=sys.stderr)
@@ -943,11 +940,11 @@ def run(args: argparse.Namespace) -> None:
         raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
     if args.command == "serve":
         try:
-            settings = runtime(data_dir)
+            settings = runtime()
             model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
         except (ValueError, OSError):
-            model = None  # Without a valid runtime.json the panel works, minus rule suggestions.
-        server = create_server(store, args.port, model, load_merchant_aliases(data_dir))
+            model = None  # Without a valid configuration the panel works, minus rule suggestions.
+        server = create_server(store, args.port, model, load_merchant_aliases())
         print(f"Panel local: http://127.0.0.1:{server.server_port}", flush=True)
         # The same handler, with its checks, on the private address for paired devices.
         network = LanAccess("cierre", announce=console).serve(
@@ -997,7 +994,7 @@ def run(args: argparse.Namespace) -> None:
     if args.command == "scheduled" and closing_month is None:
         print("Sin cierre pendiente: el ultimo mes vencido ya esta cerrado.")
         return
-    settings = runtime(data_dir)
+    settings = runtime()
     if args.command == "pilot":
         run_pilot(store, data_dir, settings, args.read_only)
         return
@@ -1061,7 +1058,7 @@ def main() -> None:
         help=f"Con summary, titular (titular1, titular2…) u hogar (por defecto {PRIMARY_OWNER}); con owner-account, titular.",
     )
     parser.add_argument("--suffix", help="Con owner-account, ultimos cuatro digitos de la cuenta.")
-    parser.add_argument("--mailbox", help="Con login, nombre del buzon de runtime.json (por defecto Outlook del primer titular).")
+    parser.add_argument("--mailbox", help="Con login, nombre del buzon de monthly_close.mailboxes (por defecto Outlook del primer titular).")
     parser.add_argument(
         "--log-file", type=Path,
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",

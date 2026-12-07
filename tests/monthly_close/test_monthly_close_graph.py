@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from argparse import Namespace
 from datetime import date, datetime, timedelta, timezone
@@ -18,6 +17,8 @@ from monthly_close.graph_reader import Folder, GraphSourceReader
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
+from shared.config import config_path
+from tests.local_config import write_close_settings
 
 SENDER = "avisos@example.test"
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
@@ -337,6 +338,7 @@ def test_zero_snapshot_attempts_stop_without_reading_the_folder(monkeypatch):
 
 # --- Graph HTTP client -----------------------------------------------------------------
 
+
 class Response:
     def __init__(self, status: int = 200, payload=None, content: bytes = b"", headers=None) -> None:
         self.status_code, self._payload, self.content = status, payload, content
@@ -463,6 +465,7 @@ def test_next_link_to_another_host_is_refused_by_the_reader():
 
 # --- Microsoft sign-in (msal replaced by a fake) -----------------------------------------
 
+
 class FakeCache:
     has_state_changed = True
 
@@ -546,44 +549,40 @@ def test_interactive_login_saves_the_cache_and_returns_the_account(tmp_path, mon
 
 # --- Configuration and wiring in main --------------------------------------------------
 
+
 def graph_settings(**updates) -> dict:
     settings = {
         "ollama_url": "http://127.0.0.1:11434", "ollama_model": "local-test",
-        "source": "graph", "graph_client_id": CLIENT_ID, "max_messages": 50,
+        "graph_client_id": CLIENT_ID, "max_messages": 50,
     }
     settings.update(updates)
     return settings
 
 
-def write_runtime(tmp_path, settings: dict) -> None:
-    (tmp_path / "runtime.json").write_text(json.dumps(settings), encoding="utf-8")
-
-
-def test_runtime_defaults_to_personal_accounts_and_needs_no_source_key(tmp_path):
-    write_runtime(tmp_path, graph_settings())
-    runtime = app.runtime(tmp_path)
-    assert runtime["graph_authority"] == "consumers"
-    settings = graph_settings()
-    settings.pop("source", None)
-    write_runtime(tmp_path, settings)
-    assert app.runtime(tmp_path)["graph_client_id"] == settings["graph_client_id"]
+def test_runtime_defaults_to_personal_accounts_and_the_shared_ollama(tmp_path):
+    write_close_settings(graph_settings())
+    runtime = app.runtime()
+    assert runtime["graph_authority"] == "consumers" and runtime["graph_client_id"] == CLIENT_ID
+    assert (runtime["ollama_url"], runtime["ollama_model"]) == ("http://127.0.0.1:11434", "local-test")
+    # Without an ollama section, the local default every feature shares.
+    config_path().unlink()
+    write_close_settings({key: value for key, value in graph_settings().items() if not key.startswith("ollama")})
+    assert (app.runtime()["ollama_url"], app.runtime()["ollama_model"]) == ("http://127.0.0.1:11434", "qwen2.5:7b")
 
 
 @pytest.mark.parametrize("updates,message", [
-    ({"graph_client_id": "x"}, "graph_client_id"),
+    ({"graph_client_id": "x"}, "microsoft.client_id"),
     ({"graph_client_id": "00000000-0000-0000-0000-000000000000"},
-     r"Configura graph_client_id con el Application \(client\) ID de tu app de Azure\."),
-    ({"graph_client_id": None}, "graph_client_id"),
-    ({"graph_authority": "organizations"}, "graph_authority"),
-    ({"source": "otra"}, "source"),
-    ({"source": "browser"}, "navegador se retiro"),
-    ({"ollama_url": "http://127.0.0.1:11435"}, "11434"),
+     r"Configura microsoft.client_id con el Application \(client\) ID de tu app de Azure\."),
+    ({"graph_client_id": None}, "microsoft.client_id"),
+    ({"graph_authority": "organizations"}, "microsoft.authority"),
+    ({"ollama_url": "http://192.0.2.1:11434"}, "local"),
     ({"max_messages": 0}, "max_messages"),
 ])
 def test_graph_runtime_rejects_invalid_settings(tmp_path, updates, message):
-    write_runtime(tmp_path, graph_settings(**updates))
+    write_close_settings(graph_settings(**updates))
     with pytest.raises(ValueError, match=message):
-        app.runtime(tmp_path)
+        app.runtime()
 
 
 def test_open_source_uses_graph_keeps_the_identifier_origin_and_closes_the_client(
@@ -599,7 +598,7 @@ def test_open_source_uses_graph_keeps_the_identifier_origin_and_closes_the_clien
 
 
 def test_login_signs_in_with_graph_and_saves_the_session(tmp_path, preferences, monkeypatch, capsys):
-    write_runtime(tmp_path, graph_settings())
+    write_close_settings(graph_settings())
     Store(tmp_path / "close.sqlite3").configure(preferences.to_dict())
     calls = []
     monkeypatch.setattr(app, "interactive_login", lambda *args: calls.append(args) or "yo@example.test")
@@ -713,6 +712,7 @@ def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch, tmp_p
 
 
 # ---------------------------------------------------------------- every unexpected Graph answer stops
+
 
 FOLDER = {"displayName": "Carpeta", "childFolderCount": 0}
 

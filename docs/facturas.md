@@ -5,7 +5,7 @@ datos, te los muestra en un panel local para que los revises y, solo con tu
 aprobación, registra cada factura en tu Excel y mueve el correo a su carpeta.
 
 Para instalar y configurar, ver
-[configuracion.md](configuracion.md#8-facturas-settingsyaml).
+[configuracion.md](configuracion.md#8-facturas-invoices).
 
 - [Cómo funciona](#cómo-funciona)
 - Tareas:
@@ -57,8 +57,8 @@ aprobación automática: cada lote necesita a una persona en el panel.
 ```
 
 1. El lanzador inicia Ollama si hace falta, prepara el lote y abre el panel en el
-   navegador. Si falta `config\settings.yaml`, lo crea desde la plantilla y se
-   detiene para que lo completes. Si la sesión venció, se detiene y pide
+   navegador. Si falta `configuracion.yaml` en la carpeta de datos, se detiene y
+   dice cómo crearlo. Si la sesión venció, se detiene y pide
    `login -Mailbox facturas`.
 2. En el panel, revisa cada correo: corrige los campos con el PDF («Ver PDF») y
    confirma la carpeta. La casilla de cada correo empieza vacía y aprueba **todas**
@@ -92,7 +92,7 @@ moviéndose o bloqueado, ni toca el Excel o el buzón.
 
 Ollama tarda unos 3 a 10 segundos por correo; el límite de 20 es lo que conviene
 revisar de una vez. Sin PowerShell:
-`.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --process-invoice-batch --batch-size 10 --days 90`.
+`.\.venv\Scripts\python.exe -m mail_invoices.main --process-invoice-batch --batch-size 10 --days 90`.
 
 ## Retomar un lote
 
@@ -142,7 +142,7 @@ cambió después de aprobarlo.
 Imprime una sola línea con lo primero que falta y el siguiente paso, con la
 sección de [configuracion.md](configuracion.md) que lo explica, y termina con
 código 1; si no falta nada, lo dice y termina con código 0. El orden es:
-`config\settings.yaml` (ausente o inválido), el `graph_client_id` de la app de
+`configuracion.yaml` (ausente o inválido), el `microsoft.client_id` de la app de
 Azure o el archivo de cliente de Google, la sesión del buzón de facturas
 (`login -Mailbox facturas`), el libro de Excel, Ollama y su modelo y, solo si
 `invoices.ocr` está en la configuración, el ejecutable de Tesseract.
@@ -186,13 +186,13 @@ Estos modos no escriben el Excel ni mueven correos. Se ejecutan con Python:
 
 ```powershell
 # Lista los candidatos de la bandeja, sin abrirlos
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --scan-inbox --days 30
+.\.venv\Scripts\python.exe -m mail_invoices.main --scan-inbox --days 30
 
 # Extrae los datos de un archivo guardado en el equipo (XML, PDF o ZIP)
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --analyze-file C:\ruta\factura.pdf
+.\.venv\Scripts\python.exe -m mail_invoices.main --analyze-file C:\ruta\factura.pdf
 
 # Simula la clasificación de carpetas y compara con el Excel, sin escribirlo
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --classify-invoices --days 30 --candidate-text NUMERO_FACTURA
+.\.venv\Scripts\python.exe -m mail_invoices.main --classify-invoices --days 30 --candidate-text NUMERO_FACTURA
 ```
 
 - `--analyze-file` muestra el método usado (`xml`, `pdf_text`, `ocr`), los campos
@@ -361,7 +361,7 @@ limita en código a las mismas operaciones:
 | `graph` | `Mail.ReadWrite` | `graph_token_cache.bin` | `graph.microsoft.com` |
 | `gmail` | `gmail.modify` | `gmail_token.json` | `gmail.googleapis.com` |
 
-Con `gmail` no se usa `graph_client_id`; el cliente OAuth de escritorio se lee de
+Con `gmail` no se usa `microsoft.client_id`; el cliente OAuth de escritorio se lee de
 `invoices.gmail_client_secrets` (por defecto
 `.local\MailInvoiceAgent\gmail_client_secret.json`). El cliente de Gmail
 (`gmail_mailbox.py`) solo envía `GET` bajo `/gmail/v1/users/me/` y una única
@@ -417,6 +417,8 @@ personales: no las subas a Git.
 
 **Verificado con datos reales**
 
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lotes completos supervisados en el buzón real: inicio de sesión, lectura,
   revisión en el panel, registro en el Excel y movimiento verificado.
 - Simulación de carpetas con el buzón real por Graph.

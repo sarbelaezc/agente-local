@@ -8,7 +8,6 @@ exactly, otherwise nothing is imported.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -19,9 +18,9 @@ from zipfile import BadZipFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from shared.config import config_path, ledgers_view, load_config
 from monthly_close.domain import OWNERS
 
-LEDGERS_FILE = "credit_ledgers.json"
 HEADERS = {
     "day": "fecha",
     "capital": "pago capital",
@@ -84,14 +83,15 @@ class LedgerConfig:
         )
 
 
-def load_configs(data_dir: Path) -> list[LedgerConfig]:
-    """Registers configured in the local data folder; none when the file does not exist."""
-    path = data_dir / LEDGERS_FILE
-    if not path.is_file():
+def load_configs() -> list[LedgerConfig]:
+    """Registers in monthly_close.credit_ledgers; none when it lists none or there is no configuration."""
+    if not config_path().is_file():
         return []
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = ledgers_view(load_config())
+    if raw is None:
+        return []
     if not isinstance(raw, list):
-        raise LedgerError(f"{LEDGERS_FILE} debe ser una lista.")
+        raise LedgerError("monthly_close.credit_ledgers debe ser una lista.")
     return [LedgerConfig.parse(item) for item in raw]
 
 

@@ -19,7 +19,7 @@ KEYS = {
     "excluded_accounts", "address",
 }
 DEFAULT_CLIENT_SECRETS = "gmail_client_secret.json"
-# Name of the only mailbox when runtime.json lists none.
+# Name of the only mailbox when monthly_close.mailboxes lists none.
 DEFAULT_MAILBOX = "principal"
 
 
@@ -102,7 +102,7 @@ def _mailbox(raw: object, settings: dict) -> Mailbox:
 
 
 def load_mailboxes(settings: dict) -> list[Mailbox]:
-    """Mailboxes configured in runtime.json; without a list, the first member's Outlook alone."""
+    """Mailboxes configured in monthly_close.mailboxes; without a list, the first member's Outlook alone."""
     raw = settings.get("mailboxes")
     if raw is None:
         return [Mailbox(
