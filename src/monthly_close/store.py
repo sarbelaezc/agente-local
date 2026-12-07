@@ -120,6 +120,7 @@ SPECIAL_CATEGORIES = {
     "investment_withdrawal": "Retiros de inversión",
     "cash_withdrawal": "Retiro en efectivo",
 }
+INVESTMENT_CATEGORIES = {SPECIAL_CATEGORIES["investment"], SPECIAL_CATEGORIES["investment_withdrawal"]}
 
 # Movements brought once from a member's exported files, before their mailbox was read.
 # A notice matching exactly one of them completes it; matching several, it stays pending
@@ -694,7 +695,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         proposals are added or updated. Only sources and categories that a proposal can
         carry are stored, and only for movements that exist.
         """
-        allowed = set(self.preferences().categories) | {"Retiro en efectivo"}
+        allowed = set(self.preferences().categories) | {SPECIAL_CATEGORIES["cash_withdrawal"]}
         with self.connect() as db:
             if replace:
                 db.execute("DELETE FROM category_suggestions")
@@ -831,11 +832,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             "investment", "investment_withdrawal", "cash_withdrawal", "exclude",
         }:
             raise ValueError("Un aporte de inversion no cuenta como gasto personal ni familiar.")
-        special_categories = SPECIAL_CATEGORIES
-        if decision in special_categories:
+        if decision in SPECIAL_CATEGORIES:
             if preferences and row["account"] in preferences.excluded_accounts:
                 raise ValueError("Una cuenta excluida no se suma a inversiones propias.")
-            category = special_categories[decision]
+            category = SPECIAL_CATEGORIES[decision]
         if decision in {"personal", "cash_withdrawal"} and (
             row["kind"] == "own_transfer"
             or (preferences and row["account"] in preferences.excluded_accounts)
@@ -846,19 +846,19 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 category not in preferences.categories
                 and not (
                     decision in {"personal", "family", "exclude"}
-                    and category == "Retiro en efectivo"
+                    and category == SPECIAL_CATEGORIES["cash_withdrawal"]
                 )
                 and not (decision in {"income", "exclude"} and category in INCOME_CATEGORIES)
                 and not (
-                    decision in {*special_categories, "exclude"}
-                    and category in special_categories.values()
+                    decision in {*SPECIAL_CATEGORIES, "exclude"}
+                    and category in SPECIAL_CATEGORIES.values()
                 )
             )
         ):
             raise ValueError("Categoría no autorizada.")
         if (
             decision in {"personal", "family"}
-            and (category or row["category"]) in {"Inversiones", "Retiros de inversión"}
+            and (category or row["category"]) in INVESTMENT_CATEGORIES
         ):
             raise ValueError("Selecciona una categoría de gasto o la decisión Inversión.")
         currency = row["currency"] if currency is None else currency
@@ -1244,7 +1244,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             cash = sum(
                 row["amount_minor"] for row in selected
                 if row["decision"] in {"personal", "family", "cash_withdrawal"}
-                and row["category"] == "Retiro en efectivo"
+                and row["category"] == SPECIAL_CATEGORIES["cash_withdrawal"]
             )
             third = sum(
                 row["amount_minor"] for row in selected if row["decision"] == "third_party_payment"
