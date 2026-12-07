@@ -27,7 +27,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - PowerShell 5.1: sin `&&`, `$PSScriptRoot` solo en el cuerpo del script.
 - Marcador de la plantilla de Azure: `00000000-0000-0000-0000-000000000000`.
 - Formato de cada diagnóstico: `Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<ancla>)`.
-- Anclas de la guía nueva (tarea 8): `#1-requisitos-e-instalación`, `#2-ollama`, `#3-elegir-buzones`, `#4-app-de-microsoft-outlook`, `#5-cliente-de-google-gmail`, `#6-cierre-mensual-runtimejson-y-paso-0`, `#8-facturas-settingsyaml`, `#9-ocr-para-pdf-escaneados-opcional`.
+- Anclas de la guía nueva (Task 8): `#1-requisitos-e-instalación`, `#2-ollama`, `#3-elegir-buzones`, `#4-app-de-microsoft-outlook`, `#5-cliente-de-google-gmail`, `#6-cierre-mensual-runtimejson-y-paso-0`, `#8-facturas-settingsyaml`, `#9-ocr-para-pdf-escaneados-opcional`.
 - Un cambio de comportamiento actualiza su guía en `docs/` en el mismo commit; un módulo nuevo actualiza `docs/desarrollo.md` (árbol y listas de módulos) en el mismo commit.
 
 ## Foco de revisión
@@ -40,7 +40,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 
 ---
 
-### Tarea 1: Inicio de sesión de Google compartido
+### Task 1: Inicio de sesión de Google compartido
 
 **Archivos:**
 - Crear: `src/shared/gmail_auth.py`
@@ -66,7 +66,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\shared tests\monthly_close`; todo pasa (incluido `test_gmail_session_is_required_and_only_read_only_scopes_are_kept`).
 - [ ] **Paso 5:** actualizar docs; commit `refactor(compartido): Mueve el inicio de sesión de Google a shared con el permiso como parámetro`.
 
-### Tarea 2: Cierre mensual solo con Gmail
+### Task 2: Cierre mensual solo con Gmail
 
 **Archivos:**
 - Modificar: `src/monthly_close/mailboxes.py:122-133` (`primary_graph` → `primary_mailbox`; `find`)
@@ -91,7 +91,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\monthly_close`; todo pasa.
 - [ ] **Paso 5:** docs; commit `feat(cierre): Permite usar el cierre mensual solo con buzones de Gmail`.
 
-### Tarea 3: Configuración y cliente de Gmail de facturas
+### Task 3: Configuración y cliente de Gmail de facturas
 
 **Archivos:**
 - Modificar: `src/mail_invoices/settings.py` (`MailSettings`, `load_settings`)
@@ -116,7 +116,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\mail_invoices`; todo pasa.
 - [ ] **Paso 5:** docs y `docs/desarrollo.md` (módulo nuevo); commit `feat(facturas): Agrega la configuración y el cliente restringido de Gmail para facturas`.
 
-### Tarea 4: Buzón de Gmail de facturas
+### Task 4: Buzón de Gmail de facturas
 
 **Archivos:**
 - Modificar: `src/mail_invoices/gmail_mailbox.py` (clase `GmailMailbox`)
@@ -146,7 +146,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\mail_invoices`; todo pasa.
 - [ ] **Paso 5:** docs; commit `feat(facturas): Permite usar un buzón de Gmail para las facturas`.
 
-### Tarea 5: `bootstrap.ps1` con comprobaciones y plantillas
+### Task 5: `bootstrap.ps1` con comprobaciones y plantillas
 
 **Archivos:**
 - Modificar: `scripts/bootstrap.ps1`
@@ -162,7 +162,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** las pruebas pasan.
 - [ ] **Paso 5:** actualizar el paso de instalación de `docs/configuracion.md` y `docs/desarrollo.md` (prueba nueva); commit `feat(instalacion): Comprueba requisitos y crea la configuración inicial en bootstrap`.
 
-### Tarea 6: Diagnóstico del cierre (`check-config`)
+### Task 6: Diagnóstico del cierre (`check-config`)
 
 **Archivos:**
 - Crear: `src/shared/diagnosis.py`
@@ -181,7 +181,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\shared tests\monthly_close`; todo pasa (el lanzador sigue tratando `check-config` ≠ 0 como bloqueo).
 - [ ] **Paso 5:** docs (`docs/cierre-mensual.md`, `docs/desarrollo.md`); commit `feat(cierre): Indica en check-config qué falta y el siguiente paso`.
 
-### Tarea 7: Diagnóstico de facturas (`invoices-check-config`)
+### Task 7: Diagnóstico de facturas (`invoices-check-config`)
 
 **Archivos:**
 - Crear: `src/mail_invoices/diagnosis.py`
@@ -199,7 +199,7 @@ Facturas gana un buzón de Gmail con la misma interfaz que `GraphMailbox`, detr�
 - [ ] **Paso 4:** ejecutar `... -m pytest tests\mail_invoices`; todo pasa.
 - [ ] **Paso 5:** README (tabla del lanzador) y `docs/facturas.md`; commit `feat(facturas): Agrega invoices-check-config para diagnosticar la configuración`.
 
-### Tarea 8: Guía desde cero, README y reglas
+### Task 8: Guía desde cero, README y reglas
 
 **Archivos:**
 - Modificar: `docs/configuracion.md` (reescritura con las anclas de las restricciones globales), `README.md` (inicio rápido, bancos que se leen sin Ollama, enlaces a anclas nuevas), `docs/cierre-mensual.md` y `docs/facturas.md` (enlaces a anclas nuevas; en `docs/facturas.md:188` el ejemplo «Santi (desde Celular)» pasa a «Ana (desde Celular)»)
