@@ -84,6 +84,7 @@ class BatchMessage:
     state: str = "pending"
     invoices: list[ReviewedInvoice] = field(default_factory=list)
     approver: str = ""
+    approved_device: str = ""  # the paired device of the home network, never typed text
     approved_at: str = ""
     last_error: str = ""
     body_digest: str = ""

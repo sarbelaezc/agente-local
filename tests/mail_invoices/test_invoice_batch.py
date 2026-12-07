@@ -421,13 +421,15 @@ def blocked_message():
 
 
 def test_a_changed_blocked_message_is_reviewed_again_from_its_current_content():
-    blocked = blocked_message()
+    blocked = replace(blocked_message(), approved_device="Celular")
     current = replace(pending(), body_digest="new", folder="Hogar")
     renewed = batch_workflow.renewed_message(blocked, current)
     # What is shown for review comes from the current message, never from the old approval.
     assert renewed.state == "blocked" and renewed.body_digest == "new" and renewed.invoices == []
     assert renewed.items == current.items and renewed.folder == "Hogar"
-    assert (renewed.approver, renewed.approved_at) == (blocked.approver, blocked.approved_at)
+    assert (renewed.approver, renewed.approved_device, renewed.approved_at) == (
+        blocked.approver, "Celular", blocked.approved_at,
+    )
     assert "cambió" in renewed.last_error
     retitled = replace(pending(), subject="Otro asunto", body_digest="old")
     assert batch_workflow.renewed_message(blocked, retitled).subject == "Otro asunto"

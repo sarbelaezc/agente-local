@@ -110,7 +110,20 @@ def test_an_approval_from_a_paired_device_records_the_device(book, journal):
         ))
     finally:
         remote_device.reset(token)
-    assert journal.load()[0].approver == "Santi (desde Celular)"
+    saved = journal.load()[0]
+    assert (saved.approver, saved.approved_device) == ("Santi", "Celular")
+    view = br.refresh_view({"messages": [{"id": "m1", "folder": ""}]}, [saved])
+    assert view["messages"][0]["approved_device"] == "Celular"
+
+
+def test_an_approver_name_cannot_pass_for_a_paired_device(book, journal):
+    # The device comes only from the paired session, never from what the person types.
+    br.approve_batch([message()], FOLDERS, journal, book, {
+        **submission({"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2")]}),
+        "approver": "Santi (desde Celular)",
+    })
+    saved = journal.load()[0]
+    assert (saved.approver, saved.approved_device) == ("Santi (desde Celular)", "")
 
 
 @pytest.mark.parametrize("chosen,approver,error", [

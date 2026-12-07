@@ -189,7 +189,8 @@ def batch_view(
             "errors": [readable(text) for text in message.errors],
             "editable": message.state in {"pending", "blocked"},
             "selectable": bool(message.items) and not message.errors,
-            "folder": message.folder or "", "approver": message.approver, "invoices": invoices,
+            "folder": message.folder or "", "approver": message.approver,
+            "approved_device": message.approved_device, "invoices": invoices,
         })
     return {
         "mode": "batch", "workbook": str(settings.workbook), "approver": settings.approver,
@@ -207,7 +208,8 @@ def refresh_view(view: dict, messages: list[BatchMessage]) -> dict:
             item = {
                 **item, "state": message.state, "state_text": STATE_TEXT[message.state],
                 "last_error": message.last_error, "folder": message.folder or item["folder"],
-                "approver": message.approver, "editable": message.state in {"pending", "blocked"},
+                "approver": message.approver, "approved_device": message.approved_device,
+                "editable": message.state in {"pending", "blocked"},
             }
         refreshed.append(item)
     return {**view, "messages": refreshed}
@@ -301,9 +303,9 @@ def approve_batch(
     if not isinstance(submission, dict):
         raise ValueError("Aprobación inválida")
     approver = " ".join(_text(submission.get("approver", ""), "Aprobador", 100).split())
-    # An approval from a paired device of the home network records which one.
-    if approver and remote_device.get():
-        approver = f"{approver} (desde {remote_device.get()})"
+    # An approval from a paired device of the home network records which one, apart from
+    # the typed name so that no name can pass for a device.
+    device = remote_device.get() or ""
     chosen = submission.get("messages", [])
     choices = submission.get("legacy", {})
     if not isinstance(chosen, list) or not isinstance(choices, dict):
@@ -343,7 +345,8 @@ def approve_batch(
                 raise ValueError(f"«{message.subject[:80]}» · Factura {index + 1}: {error}") from error
             invoices.append(_resolve_legacy(workbook, f"{message.conversation}#{index}", invoice, choices, questions))
         staged.append(replace(
-            message, folder=folder, invoices=invoices, approver=approver, approved_at=approved_at,
+            message, folder=folder, invoices=invoices, approver=approver, approved_device=device,
+            approved_at=approved_at,
             state="approved", last_error="",
             context=replace(
                 message.context, supplier=invoices[0].legal_name,

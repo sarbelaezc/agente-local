@@ -212,8 +212,10 @@ terminar, con el mismo estilo del panel del cierre mensual y tema claro u oscuro
 Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
 [Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)).
-Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Ana (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+Una aprobación desde otro dispositivo guarda, aparte del nombre escrito en
+**Aprobado por**, el nombre del dispositivo emparejado, tomado de su sesión y
+nunca de lo que se escribe; la tarjeta del correo lo muestra, por ejemplo:
+aprobado por Ana desde el dispositivo «Celular». Antes de aprobar, la revisión termina sin ejecutar
 si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas
