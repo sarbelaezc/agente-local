@@ -214,12 +214,24 @@ def refresh_view(view: dict, messages: list[BatchMessage]) -> dict:
 
 
 def batch_result(messages: list[BatchMessage], failed: bool) -> dict:
-    """What the panel says when the batch ends."""
-    moved = sum(message.state == "moved" for message in messages)
-    others = len(messages) - moved
-    summary = f"{moved} archivado{'s' if moved != 1 else ''} y verificado{'s' if moved != 1 else ''}"
-    if others:
-        summary += f"; {others} pendiente{'s' if others != 1 else ''} o con error"
+    """What the panel says when the batch ends: each outcome on its own, and how to go on."""
+    def count(states: set[str]) -> int:
+        return sum(message.state in states for message in messages)
+
+    moved, started, blocked, unchosen = (
+        count({"moved"}), count(EXECUTABLE), count({"blocked"}), count({"pending"}),
+    )
+    parts = [f"{moved} archivado{'s' if moved != 1 else ''} y verificado{'s' if moved != 1 else ''}"]
+    if started:
+        parts.append(
+            f"{started} aprobado{'s' if started != 1 else ''} sin terminar, que se retoma{'n' if started != 1 else ''} "
+            "con invoices -Resume"
+        )
+    if blocked:
+        parts.append(f"{blocked} bloqueado{'s' if blocked != 1 else ''}, que requiere{'n' if blocked != 1 else ''} una nueva aprobación")
+    if unchosen:
+        parts.append(f"{unchosen} sin seleccionar")
+    summary = "; ".join(parts)
     return {
         "summary": summary, "failed": failed,
         "messages": [

@@ -15,6 +15,7 @@ from decimal import Decimal
 import httpx
 import pytest
 from openpyxl import Workbook
+from playwright.sync_api import expect
 
 from mail_invoices import batch_review as br
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
@@ -209,7 +210,18 @@ def test_progress_and_result_follow_the_messages(tmp_path, book):
     messages[1].state, messages[1].last_error = "blocked", "Excel abierto"
     refreshed = br.refresh_view(view, messages)
     assert [m["state_text"] for m in refreshed["messages"]] == ["Archivado y verificado", "Bloqueado: requiere una nueva aprobación"]
-    assert br.batch_result(messages, True)["summary"] == "1 archivado y verificado; 1 pendiente o con error"
+    assert br.batch_result(messages, True)["summary"] == (
+        "1 archivado y verificado; 1 bloqueado, que requiere una nueva aprobación"
+    )
+
+
+def test_the_result_tells_each_outcome_apart():
+    states = ["moved", "approved", "registered", "blocked", "pending", "pending"]
+    messages = [message(f"m{index}", state=state) for index, state in enumerate(states)]
+    assert br.batch_result(messages, True)["summary"] == (
+        "1 archivado y verificado; 2 aprobados sin terminar, que se retoman con invoices -Resume; "
+        "1 bloqueado, que requiere una nueva aprobación; 2 sin seleccionar"
+    )
 
 
 def test_classification_saves_only_confirmed_examples(tmp_path):
@@ -475,6 +487,14 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
 
         amount.fill("119.000")
         cards.nth(0).get_by_label("Carpeta destino").select_option("Hogar/Servicios")
+        # The confirmation says where each email goes and for how much; cancelling approves nothing.
+        asked = []
+        page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+        page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
+        page.wait_for_function("() => true")
+        assert "• Factura m1 → Hogar/Servicios · 2 facturas · $ 238.000 COP" in asked[0]
+        assert approvals == [] and journal.load() == []
+        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
         page.get_by_text("Ejecutando el lote").wait_for()
         assert approvals[0]["messages"][0]["folder"] == "Hogar/Servicios"
@@ -536,6 +556,80 @@ def test_the_page_refuses_what_the_server_would_refuse_and_names_the_invoice(tmp
         assert approvals == []
     finally:
         panel._closed.set()
+
+
+def test_the_error_that_stops_the_batch_shows_on_its_card_and_in_the_result(tmp_path, book, new_page):
+    messages = [message("m1"), message("m2")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        panel._decide(True)
+        messages[0].state = "moved"
+        messages[1].state, messages[1].last_error = "blocked", "Cierra el libro en Excel antes de aprobar un lote"
+        with panel._lock:
+            panel.phase = "done"
+            panel.result = br.batch_result(messages, True)
+        page.evaluate("poll()")
+        card = page.locator("article.card").nth(1)
+        expect(card.locator('[data-role="notes"]')).to_contain_text("Último error: Cierra el libro en Excel")
+        status = page.locator("#status")
+        expect(status).to_contain_text("1 bloqueado, que requiere una nueva aprobación")
+        link = status.get_by_role("link", name="Factura m2: Cierra el libro en Excel antes de aprobar un lote")
+        assert link.get_attribute("href") == "#t-m2"
+    finally:
+        panel.stop()
+
+
+def test_unsupported_model_fields_are_named_as_in_the_form(tmp_path, book, new_page):
+    item = ReviewItem(candidate("FE-1"), "Factura m1", rejected_model_fields=("amount", "issued"))
+    messages = [message("m1", numbers=("FE-1",), items=[item])]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.get_by_text("sin respaldo en el documento para: valor, fecha.", exact=False).wait_for()
+        assert "amount" not in page.locator("article.card").inner_text()
+    finally:
+        panel.stop()
+
+
+def test_closing_with_changes_asks_first(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.locator("article.card .choose").check()
+        asked = []
+        page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+        page.get_by_role("button", name="Cerrar sin ejecutar").click()
+        page.wait_for_function("() => true")
+        assert "Se descartan los cambios" in asked[0]
+        assert not panel._closed.is_set() and page.locator("#bar").is_visible()
+    finally:
+        panel.stop()
+
+
+def test_with_little_height_the_approval_bar_scrolls_with_the_page(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page(viewport={"width": 640, "height": 360})
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        assert page.locator("#bar").evaluate("bar => getComputedStyle(bar).position") == "static"
+        page.set_viewport_size({"width": 640, "height": 800})
+        assert page.locator("#bar").evaluate("bar => getComputedStyle(bar).position") == "fixed"
+    finally:
+        panel.stop()
 
 
 def test_a_panel_that_stopped_during_review_is_announced_in_spanish(new_page):
