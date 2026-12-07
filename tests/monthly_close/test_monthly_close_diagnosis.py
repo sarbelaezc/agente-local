@@ -72,7 +72,7 @@ def test_a_gmail_mailbox_needs_its_google_client_file(tmp_path, preferences):
 
 def test_every_mailbox_needs_its_saved_session(tmp_path, preferences):
     outlook = {"name": "casa", "provider": "graph", "owner": "titular1"}
-    settings = {**SETTINGS, "mailboxes": [outlook, {**GMAIL_BOX, "owner": "titular2"}]}
+    settings = {**SETTINGS, "owners": [{"name": "Ana"}, {"name": "Luis"}], "mailboxes": [outlook, {**GMAIL_BOX, "owner": "titular2"}]}
     configure(tmp_path, preferences, settings, files=[graph_client.CACHE_NAME, "gmail_client_secret.json"])
     missing = first_missing(tmp_path, answering(True))
     assert "personal" in missing.what and "login -Mailbox personal" in missing.next_step
@@ -118,3 +118,31 @@ def test_diagnosis_never_contacts_a_mailbox(tmp_path, preferences, monkeypatch):
     monkeypatch.setattr(gmail_client, "silent_token", forbidden)
     configure(tmp_path, preferences, files=[graph_client.CACHE_NAME])
     assert first_missing(tmp_path, answering(True)) is None
+
+
+def test_custom_household_owners_own_the_mailboxes(tmp_path, preferences):
+    from monthly_close.domain import OWNERS
+    box = {"name": "casa", "provider": "graph", "owner": "titular1"}
+    settings = {**SETTINGS, "owners": [{"name": "Ana"}, {"name": "Luis"}], "mailboxes": [
+        box, {"name": "luis", "provider": "graph", "owner": "titular2", "origin": "outlook.com/luis",
+              "token_cache": "otro.bin"},
+    ]}
+    configure(tmp_path, preferences, settings, files=[graph_client.CACHE_NAME, "otro.bin"])
+    OWNERS.clear()
+    OWNERS["titular1"] = "Titular 1"  # as a fresh process starts: only the default member
+    assert first_missing(tmp_path, answering(True)) is None
+
+
+def test_an_invalid_owners_list_stops_with_its_own_error(tmp_path, preferences):
+    configure(tmp_path, preferences, {**SETTINGS, "owners": "mal"})
+    with pytest.raises(ValueError, match="owners"):
+        first_missing(tmp_path, answering(True))
+
+
+def test_unreadable_saved_answers_are_not_reported_as_missing_step_zero(tmp_path, preferences):
+    import sqlite3
+    configure(tmp_path, preferences, files=[graph_client.CACHE_NAME])
+    with sqlite3.connect(tmp_path / "close.sqlite3") as db:
+        db.execute("UPDATE settings SET value='no es json' WHERE id=1")
+    with pytest.raises(ValueError):
+        first_missing(tmp_path, answering(True))

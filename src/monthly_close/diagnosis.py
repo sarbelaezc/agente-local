@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from shared.diagnosis import PLACEHOLDER_CLIENT_ID, Missing, ollama_has_model
+from monthly_close.domain import configure_owners, parse_owners
 from monthly_close.graph_client import CLIENT_ID
 from monthly_close.mailboxes import has_graph, load_mailboxes, unverified_mailboxes
 
@@ -32,6 +33,9 @@ def first_missing(
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("Configuracion de ejecucion invalida.")
+    # Mailbox owners are checked against the household, so it is configured first; an
+    # invalid owners list stops here with its own message.
+    configure_owners(parse_owners(raw.get("owners")).owners)
     boxes = load_mailboxes(raw)
     client_id = raw.get("graph_client_id")
     if has_graph(boxes) and (
@@ -57,12 +61,11 @@ def first_missing(
                 CLOSE_ANCHOR,
             )
     settings = runtime(data_dir)
-    preferences = None
-    try:
-        preferences = open_store(data_dir).preferences()
-    except ValueError:
-        pass
-    if preferences is None or not preferences.approved_senders:
+    store = open_store(data_dir)
+    with store.connect() as db:
+        answered = db.execute("SELECT 1 FROM settings WHERE id=1").fetchone() is not None
+    # Saved answers that cannot be read stop with their own error instead of "redo step 0".
+    if not answered or not store.preferences().approved_senders:
         return Missing(
             "completar el paso 0 y aprobar los remitentes",
             "abre el panel (serve) y responde el paso 0 con los remitentes exactos",
