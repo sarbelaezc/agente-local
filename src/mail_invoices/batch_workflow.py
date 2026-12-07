@@ -17,9 +17,10 @@ from mail_invoices.classification import simulate_classification
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
 from mail_invoices.graph_mailbox import (
-    MailboxError, MessageChanged, discover_folders, move_registered_message, open_mailbox,
+    MailboxError, MessageChanged, discover_folders, move_registered_message,
     verify_destination, verify_unchanged,
 )
+from mail_invoices.mailbox import open_mailbox
 from mail_invoices.review_server import ReviewPanel
 from shared.lan_access import LanAccess
 from mail_invoices.settings import MailSettings, is_excluded_sender
@@ -106,7 +107,7 @@ def _active_messages(
 def _forget_pending_out_of_inbox(
     stored: dict[str, BatchMessage], seen: set[str], mailbox, journal: BatchStateStore,
 ) -> None:
-    """Drop saved pending messages that someone moved or deleted in Outlook.
+    """Drop saved pending messages that someone moved or deleted in the mailbox.
 
     The search returns only part of the inbox (a date range and a batch size), so a
     pending message it missed is looked up: it stays while it is still in the inbox.
@@ -248,7 +249,7 @@ def _process_invoice_batch(
             progress("Sin correos pendientes para retomar; no se abre el buzón.")
             print(to_json({"messages": [], "message": "No hay correos pendientes"}))
             return 0
-        # One Graph session per run, always closed, including cancellation.
+        # One mailbox session per run, always closed, including cancellation.
         with open_mailbox(settings) as mailbox:
             if resume:
                 progress(f"Retomando {_plural(len(active), 'correo guardado', 'correos guardados')}.")

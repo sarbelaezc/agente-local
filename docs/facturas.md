@@ -331,6 +331,16 @@ escritura, `POST .../messages/{id}/modify` que agrega una etiqueta existente
 mover a la papelera, marcar como leído o crear etiquetas se rechaza antes de
 salir del equipo.
 
+Con Gmail, las carpetas son etiquetas propias que ya existen: un nombre como
+`Facturas/Luz` es una sola etiqueta con ese nombre completo. Créalas tú en Gmail
+antes de usarlas; el agente nunca crea etiquetas y, si la etiqueta del destino no
+existe, se detiene antes de mover nada. Archivar un correo le agrega la etiqueta de
+destino y le quita `INBOX`, conservando sus demás etiquetas, y se verifica después.
+Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`. El
+inicio de sesión es el mismo comando, `login -Mailbox facturas`; con Gmail abre el
+navegador, comprueba que Google concedió solo `gmail.modify` y guarda
+`gmail_token.json` únicamente si pudo leer la cuenta.
+
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
 `POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
@@ -381,6 +391,10 @@ personales: no las subas a Git.
   carpetas distintas, sobre todo entre subcarpetas de Compras. Restringir la
   respuesta de Ollama a la lista de carpetas no cambió el resultado (el modelo
   nunca propuso una carpeta inexistente) y no se aplicó.
+
+**Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
+(`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento
+y verificación. Solo está cubierto por pruebas con respuestas simuladas.
 
 **Cubierto por pruebas** (`pytest tests\mail_invoices`): Graph simulado (lista de
 operaciones permitidas, reintentos, errores de carpetas, límite de mensajes

@@ -156,3 +156,247 @@ def test_a_negative_retry_budget_names_gmail():
     with pytest.raises(MailboxError, match="reintentos de Gmail"):
         gmail_client.get_json(f"{GMAIL_ROOT}/messages")
     assert http.requests == []
+
+
+# ------------------------------------------------------------------ the mailbox over Gmail
+
+import base64
+from datetime import date, datetime, timezone
+from urllib.parse import unquote, urlparse
+
+from mail_invoices.gmail_mailbox import GmailMailbox
+from mail_invoices.settings import MailSettings
+
+
+def b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode()
+
+
+def raw_message(identifier, subject="Factura FE-1", sender="Tienda <facturas@tienda.example>", labels=("INBOX", "UNREAD")):
+    return {
+        "id": identifier, "labelIds": list(labels), "snippet": "Adjuntamos su factura",
+        "internalDate": str(int(datetime(2026, 12, 1, 15, tzinfo=timezone.utc).timestamp() * 1000)),
+        "payload": {"headers": [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}]},
+    }
+
+
+class FakeGmail:
+    """Scripted Gmail routes; records every request and applies the allowed move."""
+
+    def __init__(self):
+        self.labels = [
+            {"id": "INBOX", "name": "INBOX", "type": "system"},
+            {"id": "TRASH", "name": "TRASH", "type": "system"},
+            {"id": "Label_1", "name": "Facturas/Luz", "type": "user"},
+            {"id": "Label_2", "name": "Salud", "type": "user"},
+        ]
+        self.messages = {"m1": raw_message("m1")}
+        self.messages["m1"]["payload"].update({
+            "mimeType": "multipart/mixed",
+            "parts": [
+                {"mimeType": "text/plain", "filename": "", "body": {"data": b64("Cuerpo de la factura FE-1".encode())}},
+                {"mimeType": "application/pdf", "filename": "..\\FE-1.pdf", "body": {"attachmentId": "a1", "size": 8}},
+                {"mimeType": "image/png", "filename": "logo.png", "body": {"attachmentId": "a2", "size": 8}},
+                {"mimeType": "application/zip", "filename": "enorme.zip", "body": {"attachmentId": "a3", "size": 99_999_999}},
+            ],
+        })
+        self.listed = ["m1"]
+        self.files = {"a1": b"%PDF-1.4"}
+        self.requests, self.moves, self.verified_stays = [], [], False
+
+    def get_json(self, url, params=None):
+        validate_gmail_request("GET", url, None)
+        self.requests.append(("GET", url, params))
+        path = unquote(urlparse(url).path).removeprefix("/gmail/v1/users/me/")
+        if path == "labels":
+            return {"labels": self.labels}
+        if path == "messages":
+            return {"messages": [{"id": identifier} for identifier in self.listed]}
+        _, identifier, *rest = path.split("/")
+        if identifier not in self.messages:
+            raise MailboxError("Gmail respondio 404", status=404)
+        if rest:
+            return {"data": b64(self.files[rest[1]])}
+        return self.messages[identifier]
+
+    def get_bytes(self, url):
+        raise AssertionError("not used")
+
+    def post_json(self, url, payload):
+        validate_gmail_request("POST", url, payload)
+        self.requests.append(("POST", url, payload))
+        identifier = unquote(urlparse(url).path).split("/")[-2]
+        self.moves.append((identifier, payload["addLabelIds"][0]))
+        if not self.verified_stays:
+            labels = self.messages[identifier]["labelIds"]
+            labels[:] = [label for label in labels if label not in payload["removeLabelIds"]] + payload["addLabelIds"]
+        return {"id": identifier}
+
+
+@pytest.fixture
+def gmail():
+    return FakeGmail()
+
+
+@pytest.fixture
+def box(gmail):
+    return GmailMailbox(gmail)
+
+
+def approved(**changes):
+    return {"conversation": "m1", "sender": "facturas@tienda.example", "subject": "Factura FE-1",
+            "eligible": True, **changes}
+
+
+def posts(gmail):
+    return [request for request in gmail.requests if request[0] == "POST"]
+
+
+def test_gmail_folders_are_existing_user_labels(box):
+    assert [(folder.path, folder.id) for folder in box.folders()] == [("Facturas/Luz", "Label_1"), ("Salud", "Label_2")]
+    assert box.folder("Facturas/Luz").name == "Luz"
+    assert box.inbox_id() == "INBOX"
+
+
+def test_gmail_candidates_come_from_inbox_within_days(box, gmail):
+    gmail.messages["m2"] = raw_message("m2", subject="Promocion", sender="ofertas@tienda.example")
+    gmail.messages["m2"]["snippet"] = "Descuentos"
+    gmail.listed = ["m1", "m2"]
+    found = box.candidates(30, date.today())
+    assert [(c.id, c.sender, c.subject, c.unread) for c in found] == [("m1", "facturas@tienda.example", "Factura FE-1", True)]
+    assert found[0].received == datetime(2026, 12, 1, 15, tzinfo=timezone.utc)
+    params = gmail.requests[0][2]
+    assert params["labelIds"] == "INBOX" and params["q"] == "newer_than:30d has:attachment"
+
+
+def test_gmail_message_reads_body_and_labels(box):
+    detail = box.message("m1")
+    assert (detail.sender, detail.subject, detail.body) == ("facturas@tienda.example", "Factura FE-1", "Cuerpo de la factura FE-1")
+    assert detail.label_ids == frozenset({"INBOX", "UNREAD"})
+
+
+def test_gmail_folder_of(box, gmail):
+    assert box.folder_of("m1") == "INBOX"
+    assert box.folder_of("zz") is None
+    gmail.messages["m1"]["labelIds"] = ["Label_2"]
+    assert box.folder_of("m1") == "OTRA"
+
+
+def test_gmail_attachments_keep_supported_types_and_limits(box, tmp_path):
+    saved, errors = box.download_attachments("m1", tmp_path / "a")
+    assert [path.name for path in saved] == ["FE-1.pdf"] and saved[0].read_bytes() == b"%PDF-1.4"
+    assert errors == ["enorme.zip: supera los 10 MB"]
+
+
+def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
+    history = box.history(["Salud"], 3)
+    assert [(item.sender, item.subject, item.folder) for item in history] == [("facturas@tienda.example", "Factura FE-1", "Salud")]
+    assert gmail.requests[1][2]["labelIds"] == "Label_2" and gmail.requests[1][2]["maxResults"] == 3
+    with pytest.raises(ValueError, match="entre 1 y 5"):
+        box.history(["Salud"], 6)
+
+
+def test_gmail_move_adds_target_label_removes_inbox_and_verifies(box, gmail):
+    data = approved()
+    gm_move(box, data)
+    assert gmail.moves == [("m1", "Label_2")] and data["movement_status"] == "verified"
+    assert gmail.messages["m1"]["labelIds"] == ["UNREAD", "Label_2"]
+
+
+def test_gmail_move_keeps_other_user_labels(box, gmail):
+    gmail.messages["m1"]["labelIds"] = ["INBOX", "Label_1"]
+    gm_move(box, approved())
+    assert gmail.messages["m1"]["labelIds"] == ["Label_1", "Label_2"]
+
+
+def gm_move(box, data):
+    from mail_invoices.graph_mailbox import move_registered_message
+    move_registered_message(box, data, "Salud", approved=True)
+
+
+def test_gmail_nothing_moves_without_approval(box, gmail):
+    from mail_invoices.graph_mailbox import move_registered_message
+    with pytest.raises(ValueError, match="registro verificado"):
+        move_registered_message(box, approved(), "Salud", approved=False)
+    assert posts(gmail) == []
+
+
+def test_gmail_unverified_destination_stops(box, gmail):
+    gmail.verified_stays = True
+    with pytest.raises(LookupError, match="No se pudo verificar el destino; revisa el buzón a mano"):
+        gm_move(box, approved())
+
+
+def test_gmail_missing_label_stops_before_any_request(box, gmail):
+    from mail_invoices.graph_mailbox import move_registered_message
+    with pytest.raises(LookupError, match="no existe o es ambigua"):
+        box.folder("No existe")
+    with pytest.raises(LookupError, match="no existe o es ambigua"):
+        move_registered_message(box, approved(), "No existe", approved=True)
+    assert posts(gmail) == []
+
+
+def test_gmail_a_move_without_a_confirmed_id_stops(box, gmail, monkeypatch):
+    monkeypatch.setattr(gmail, "post_json", lambda url, payload: {})
+    with pytest.raises(MailboxError, match="no confirmo"):
+        box.move("m1", box.folder("Salud"))
+
+
+def test_open_mailbox_uses_the_configured_provider(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    from mail_invoices import gmail_mailbox, graph_mailbox, mailbox
+
+    seen = []
+
+    @contextmanager
+    def graph(settings):
+        seen.append("graph")
+        yield "graph-box"
+
+    @contextmanager
+    def gmail_session(settings):
+        seen.append("gmail")
+        yield "gmail-box"
+
+    monkeypatch.setattr(graph_mailbox, "open_mailbox", graph)
+    monkeypatch.setattr(gmail_mailbox, "open_gmail_mailbox", gmail_session)
+    base = MailSettings("00000000-0000-0000-0000-000000000001", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1)
+    from dataclasses import replace
+    with mailbox.open_mailbox(base) as opened:
+        assert opened == "graph-box"
+    with mailbox.open_mailbox(replace(base, provider="gmail")) as opened:
+        assert opened == "gmail-box"
+    assert seen == ["graph", "gmail"]
+
+
+def test_gmail_login_saves_the_session_only_after_reading_the_account(tmp_path, monkeypatch):
+    from mail_invoices import mailbox
+
+    class Creds:
+        token = "t"
+
+        def to_json(self):
+            return "{}"
+
+    saved = []
+    monkeypatch.setattr(gmail_auth, "sign_in", lambda secrets, scope, timeout=None: Creds())
+    monkeypatch.setattr(gmb, "gmail_token_path", lambda: tmp_path / "gmail_token.json")
+    monkeypatch.setattr(gmail_auth, "save", lambda credentials, path: saved.append(path))
+    monkeypatch.setattr(InvoiceGmailClient, "get_json", lambda self, url, params=None: {"emailAddress": "yo@gmail.example"})
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    assert mailbox.login(settings) == "yo@gmail.example"
+    assert saved == [tmp_path / "gmail_token.json"]
+
+
+def test_gmail_login_translates_google_errors_and_saves_nothing(tmp_path, monkeypatch):
+    from mail_invoices import mailbox
+
+    def refuse(*args, **kwargs):
+        raise GoogleAuthError("Google concedio permisos distintos de gmail.modify; no se guarda la sesion.")
+
+    monkeypatch.setattr(gmail_auth, "sign_in", refuse)
+    monkeypatch.setattr(gmail_auth, "save", lambda *a: pytest.fail("saved"))
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    with pytest.raises(MailboxError, match="permisos distintos de gmail.modify"):
+        mailbox.login(settings)

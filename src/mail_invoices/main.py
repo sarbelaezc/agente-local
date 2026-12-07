@@ -51,7 +51,7 @@ def main() -> int:
     mode.add_argument(
         "--resume-invoice-batch", action="store_true", help="Retoma los lotes pendientes sin volver a leer el buzon.",
     )
-    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph).")
+    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph o Gmail, segun invoices.provider).")
     mode.add_argument(
         "--classify-invoices", action="store_true",
         help="Simula la carpeta de cada candidato y la compara con el Excel; nunca mueve correos.",

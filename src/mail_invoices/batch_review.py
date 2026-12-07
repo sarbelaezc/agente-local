@@ -339,7 +339,7 @@ def approve_batch(
         ))
     if questions:
         raise LegacyDecisionRequired(questions)
-    # All approvals persist atomically BEFORE any Excel or Outlook side effect.
+    # All approvals persist atomically BEFORE any Excel or mailbox side effect.
     if staged:
         journal.save(staged)
     updated = {message.conversation: message for message in staged}

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as day_time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote, urlparse
 
 import httpx
@@ -26,6 +27,9 @@ import httpx
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
 from shared.storage import data_root
+
+if TYPE_CHECKING:
+    from mail_invoices.mailbox import InvoiceMailbox
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Mail.ReadWrite"]
@@ -264,6 +268,7 @@ class MessageDetail:
     subject: str
     body: str
     folder_id: str
+    label_ids: frozenset[str] = frozenset()
 
     @property
     def body_digest(self) -> str:
@@ -370,7 +375,7 @@ class GraphMailbox:
                 identifier, name = raw.get("id"), raw.get("displayName")
                 children = raw.get("childFolderCount")
                 if not isinstance(identifier, str) or not isinstance(name, str) or not name.strip():
-                    raise LookupError("Carpeta de Outlook sin nombre reconocible")
+                    raise LookupError("Carpeta del buzón sin nombre reconocible")
                 if type(children) is not int or children < 0:
                     raise MailboxError("Cantidad de subcarpetas no verificable.")
                 if identifier in system or name.casefold() in SYSTEM_FOLDERS and not parent:
@@ -390,6 +395,9 @@ class GraphMailbox:
         if len(matches) != 1:
             raise LookupError(f"La carpeta de destino no existe o es ambigua: {path}")
         return matches[0]
+
+    def holds(self, detail: MessageDetail, folder: MailFolder) -> bool:
+        return detail.folder_id == folder.id
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
@@ -516,15 +524,15 @@ def open_mailbox(settings) -> Generator[GraphMailbox]:
 # ------------------------------------------------------------------ batch operations
 
 
-def discover_folders(mailbox: GraphMailbox) -> list[MailFolder]:
+def discover_folders(mailbox: InvoiceMailbox) -> list[MailFolder]:
     return mailbox.folders()
 
 
-def scan_candidates(mailbox: GraphMailbox, days: int, today: date) -> list[InboxCandidate]:
+def scan_candidates(mailbox: InvoiceMailbox, days: int, today: date) -> list[InboxCandidate]:
     return mailbox.candidates(days, today)
 
 
-def read_history(mailbox: GraphMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
+def read_history(mailbox: InvoiceMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
     if not 1 <= limit <= 5:
         raise ValueError("El límite del historial debe estar entre 1 y 5")
     if not authorized:
@@ -537,17 +545,17 @@ def _same_identity(detail: MessageDetail, message: dict) -> bool:
     return (detail.sender, detail.subject) == (message["sender"], message["subject"])
 
 
-def verify_destination(mailbox: GraphMailbox, message: dict, folder: str) -> None:
+def verify_destination(mailbox: InvoiceMailbox, message: dict, folder: str) -> None:
     """The approved message is in the approved folder, with the reviewed sender and subject."""
     destination = mailbox.folder(folder)
     detail = mailbox.message(message["conversation"])
-    if detail.folder_id != destination.id:
-        raise LookupError("No se pudo verificar el destino; revisa Outlook a mano")
+    if not mailbox.holds(detail, destination):
+        raise LookupError("No se pudo verificar el destino; revisa el buzón a mano")
     if not _same_identity(detail, message):
-        raise LookupError("Los datos del correo en el destino no coinciden; revisa Outlook a mano")
+        raise LookupError("Los datos del correo en el destino no coinciden; revisa el buzón a mano")
 
 
-def verify_unchanged(mailbox: GraphMailbox, message: dict) -> MessageDetail:
+def verify_unchanged(mailbox: InvoiceMailbox, message: dict) -> MessageDetail:
     """The message as it is now, only if it is still the reviewed one."""
     detail = mailbox.message(message["conversation"])
     if not _same_identity(detail, message):
@@ -558,7 +566,7 @@ def verify_unchanged(mailbox: GraphMailbox, message: dict) -> MessageDetail:
 
 
 def move_registered_message(
-    mailbox: GraphMailbox, message: dict, folder: str, *, approved: bool,
+    mailbox: InvoiceMailbox, message: dict, folder: str, *, approved: bool,
     before_move: Callable[[], None] | None = None,
 ) -> None:
     """Move one approved, registered message after checking it is still the reviewed one."""
@@ -573,6 +581,6 @@ def move_registered_message(
     message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
-        raise LookupError("Graph cambió la identidad del correo al moverlo; revisa Outlook a mano")
+        raise LookupError("Graph cambió la identidad del correo al moverlo; revisa el buzón a mano")
     verify_destination(mailbox, message, folder)
     message["movement_status"] = "verified"
