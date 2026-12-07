@@ -11,6 +11,7 @@ import pytest
 
 from mail_invoices import graph_mailbox as gm
 from mail_invoices.documents import MAX_FILE_BYTES
+from shared import mail_api
 
 ROOT = "https://graph.microsoft.com/v1.0"
 SENDER = "facturas@proveedor.example"
@@ -678,7 +679,7 @@ def test_a_bad_page_link_or_a_bad_retry_after_are_handled(graph):
     graph.get_json = lambda url, params=None: {"value": [], "@odata.nextLink": 7} if url.endswith("/me/mailFolders") else original(url, params)
     with pytest.raises(gm.MailboxError, match="Enlace"):
         gm.GraphMailbox(graph).folders()
-    assert gm._retry_after(SimpleNamespace(headers={"Retry-After": "pronto"})) == 5.0
+    assert mail_api.retry_after(SimpleNamespace(headers={"Retry-After": "pronto"})) == 5.0
     graph_client, http = client()
     graph_client.close()
 

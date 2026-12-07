@@ -37,6 +37,8 @@ src/
     pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
     gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
                      de Gmail como parámetro
+    mail_api.py      lo que los clientes de Graph y Gmail comparten: comprobación de
+                     URL, esperas y cuota de Gmail, partes y base64url de un mensaje
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
                      CSRF, cuerpo JSON con límite, encabezados y respuestas 403
                      (con código csrf o pairing) y 503 (lista de dispositivos

@@ -20,13 +20,14 @@ from datetime import date, datetime, time as day_time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
 from shared.config import AZURE_AUTHORITIES, AZURE_CLIENT_ID
+from shared.mail_api import error_fields, has_dot_segments, retry_after
 from shared.storage import data_root
 
 if TYPE_CHECKING:
@@ -86,25 +87,12 @@ def validate_request(method: str, url: str) -> str:
     raise MailboxError("Operación de Graph no permitida: el agente solo lee y mueve correos.")
 
 
-def has_dot_segments(path: str) -> bool:
-    """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
-    return any(part in {".", ".."} for part in unquote(path).split("/"))
-
-
 def _is_user_folder_move(payload: dict | None) -> bool:
     """A move body names one folder id and never a well-known name such as deleteditems."""
     if not isinstance(payload, dict) or set(payload) != {"destinationId"}:
         return False
     destination = payload["destinationId"]
     return isinstance(destination, str) and FOLDER_ID.fullmatch(destination) is not None
-
-
-def _error_fields(response) -> tuple[str, str]:
-    try:
-        error = response.json().get("error", {})
-        return str(error.get("code", "")), str(error.get("message", ""))
-    except (ValueError, AttributeError):
-        return "", ""
 
 
 class InvoiceGraphClient:
@@ -133,9 +121,13 @@ class InvoiceGraphClient:
         if method == "POST" and not _is_user_folder_move(payload):
             raise MailboxError("Operación de Graph no permitida: solo se mueve a una carpeta del usuario.")
 
-    def _is_quota(self, response) -> bool:
-        """A throttling answer that is not a 429, rejected before acting."""
-        return False
+    def _wait(self, method: str, response, attempt: int) -> float | None:
+        """Seconds to wait before repeating, or None when the answer is final.
+
+        Throttling (429) rejects the request before acting, so even a move may wait.
+        """
+        retryable = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
+        return retry_after(response) if retryable else None
 
     def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
         self.validate(method, url, payload)
@@ -152,14 +144,12 @@ class InvoiceGraphClient:
                     self._sleep(5.0 * (attempt + 1))
                     continue
                 raise MailboxError(f"No se pudo contactar con {self.service}.") from exc
-            # Throttling (429) rejects the request before acting, so even a move may wait.
-            retry = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
-            retry = retry or self._is_quota(response)
-            if retry and attempt < self._retries:
-                self._sleep(_retry_after(response))
+            wait = self._wait(method, response, attempt)
+            if wait is not None and attempt < self._retries:
+                self._sleep(wait)
                 continue
             if response.status_code not in (200, 201):
-                code, text = _error_fields(response)
+                code, text = error_fields(response)
                 raise MailboxError(
                     f"{self.short_name} respondió {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
                     status=response.status_code,
@@ -184,13 +174,6 @@ class InvoiceGraphClient:
         if not isinstance(data, dict):
             raise MailboxError(f"{self.short_name} devolvió una respuesta JSON inesperada.")
         return data
-
-
-def _retry_after(response) -> float:
-    try:
-        return max(0.0, min(float(response.headers.get("Retry-After", "5")), 60.0))
-    except (TypeError, ValueError):
-        return 5.0
 
 
 # ------------------------------------------------------------------ session

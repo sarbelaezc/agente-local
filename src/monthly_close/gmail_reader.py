@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import base64
-import binascii
 from datetime import datetime, timedelta, timezone
 from email.utils import getaddresses
 from itertools import islice
@@ -13,6 +11,7 @@ from monthly_close.extraction import Mail
 from monthly_close.gmail_client import GMAIL_ROOT, GmailClient, GmailError
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import checkpoint_key, parse_source
+from shared.mail_api import gmail_decode, gmail_parts
 
 DEFAULT_ORIGIN = "mail.google.com"
 FOLDER = ("Gmail",)
@@ -28,13 +27,6 @@ QUERY_MARGIN = timedelta(days=1)
 # shortcut: an attachment nested deeper is not seen; add a level if a bank nests more.
 _PART = "filename,body(attachmentId,size)"
 PARTS_FIELDS = f"id,payload(headers,{_PART},parts({_PART},parts({_PART},parts({_PART}))))"
-
-
-def _parts(part: dict) -> Iterator[dict]:
-    yield part
-    for child in part.get("parts") or []:
-        if isinstance(child, dict):
-            yield from _parts(child)
 
 
 def _received(message: dict) -> datetime:
@@ -312,7 +304,7 @@ class GmailSourceReader:
             addresses = getaddresses([header]) if header else []
             if len(addresses) != 1 or addresses[0][1].strip().lower() != sender:
                 raise OutlookError("Gmail devolvio un correo de otro remitente al listar extractos.")
-            for part in _parts(message.get("payload") or {}):
+            for part in gmail_parts(message.get("payload") or {}):
                 name, body = part.get("filename"), part.get("body") or {}
                 if not isinstance(name, str) or not name_pattern.fullmatch(name):
                     continue
@@ -323,8 +315,8 @@ class GmailSourceReader:
                 if not isinstance(data, str):
                     raise OutlookError("Adjunto de extracto no reconocido.")
                 try:
-                    content = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
-                except (binascii.Error, ValueError) as exc:
+                    content = gmail_decode(data)
+                except ValueError as exc:
                     raise OutlookError("Contenido de extracto no valido.") from exc
                 if len(content) > max_bytes:
                     raise OutlookError("Adjunto de extracto con tamano no verificable.")
@@ -338,8 +330,8 @@ class GmailSourceReader:
         if data.get("id") != candidate.item_id or not isinstance(encoded, str):
             raise OutlookError("Gmail no devolvio el origen del aviso solicitado.")
         try:
-            raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+            raw = gmail_decode(encoded)
             text = raw.decode("utf-8")
-        except (binascii.Error, ValueError) as exc:
+        except ValueError as exc:
             raise OutlookError("Origen no UTF-8 estricto; requiere revision manual.") from exc
         return parse_source(text, candidate, self.origin)

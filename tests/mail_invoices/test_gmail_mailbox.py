@@ -106,9 +106,22 @@ def test_gmail_client_refuses_anything_else(method, url, payload):
 
 def test_gmail_reads_wait_on_quota_errors_and_server_errors():
     quota = Response(403, {"error": {"code": 403, "message": "slow", "errors": [{"reason": "userRateLimitExceeded"}]}})
-    gmail_client, http = client(quota, Response(503), Response(payload={"messages": []}))
+    http = Http(quota, Response(503), Response(payload={"messages": []}))
+    waits = []
+    gmail_client = InvoiceGmailClient(lambda: "token", http=http, sleep=waits.append)
     assert gmail_client.get_json(f"{GMAIL_ROOT}/messages") == {"messages": []}
-    assert len(http.requests) == 3
+    # The quota is per minute, as in the monthly close; a server error waits the usual 5 s.
+    assert waits == [15.0, 5.0]
+
+
+def test_gmail_gives_up_after_the_quota_schedule():
+    quota = Response(429)
+    http = Http(*[quota] * 5)
+    waits = []
+    gmail_client = InvoiceGmailClient(lambda: "token", http=http, sleep=waits.append)
+    with pytest.raises(MailboxError, match="429"):
+        gmail_client.get_json(f"{GMAIL_ROOT}/messages")
+    assert waits == [15.0, 30.0, 60.0, 60.0] and len(http.requests) == 5
 
 
 def test_a_quota_403_on_the_move_waits_but_other_403_stops():

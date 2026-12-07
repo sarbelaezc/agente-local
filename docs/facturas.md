@@ -404,7 +404,9 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 - **Mover:** con identificadores que no cambian al moverse; después se verifica
   que el correo está en la carpeta aprobada con el mismo remitente y asunto. Una
   respuesta perdida no se repite. Un rechazo por exceso de peticiones (429) sí se
-  reintenta, porque Graph no actuó.
+  reintenta, porque Graph no actuó. Con Gmail, la cuota por minuto agotada (429 o
+  403 de cuota) se reintenta tras 15, 30, 60 y 60 segundos, igual que en el cierre
+  mensual; si sigue agotada, el lote se detiene.
 
 ## Datos que se guardan
 
