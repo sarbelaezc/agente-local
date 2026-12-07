@@ -3,15 +3,14 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
-import traceback
 from pathlib import Path
 
 from mail_invoices import workflow
 from mail_invoices.graph_mailbox import MailboxError
 from mail_invoices.settings import load_settings
 from shared.local_model import LocalModelError
-from shared.run_log import run_log
-from shared.storage import data_root
+from shared.run_log import report_stop, run_log
+from shared.storage import data_root, synced_folder_warning
 
 # Read-only diagnostics print invoice fields, senders or subjects: their log keeps
 # only progress, stops and the result, never that report.
@@ -145,13 +144,7 @@ def _run_reporting(args: argparse.Namespace) -> int:
         print("Detenido por el usuario.", file=sys.stderr)
         return 130
     except (ValueError, OSError, LookupError, sqlite3.Error, MailboxError, LocalModelError) as exc:
-        print(f"Detenido: {exc}", file=sys.stderr)
-        frames = [
-            frame for frame in traceback.extract_tb(exc.__traceback__)
-            if Path(frame.filename).parent.name in {"mail_invoices", "shared"}
-        ]
-        for frame in frames[-2:]:
-            print(f"Punto de parada: {Path(frame.filename).name}:{frame.lineno}.", file=sys.stderr)
+        report_stop(exc, {"mail_invoices", "shared"})
         return 1
     print(f"Resultado: {'sin errores' if code == 0 else f'con pendientes o errores (codigo {code})'}.", file=sys.stderr)
     return code
@@ -162,6 +155,9 @@ def _run(args: argparse.Namespace) -> int:
         # Before load_settings: an incomplete configuration is the answer, not an error.
         from mail_invoices.diagnosis import first_missing
 
+        warning = synced_folder_warning(data_root())
+        if warning:
+            print(warning, file=sys.stderr)
         missing = first_missing(args.config)
         if missing is not None:
             print(missing.message, file=sys.stderr)

@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import sys
-import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -20,7 +19,7 @@ import httpx
 from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
-from shared.storage import data_root
+from shared.storage import data_root, synced_folder_warning
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close import credit_ledger
@@ -40,7 +39,7 @@ from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.mailboxes import (
     Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
-from shared.run_log import detail, run_log
+from shared.run_log import console, detail, report_stop, run_log
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.server import create_server
 from monthly_close.store import Store
@@ -929,6 +928,9 @@ def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
         # Before opening the store: without runtime.json the diagnosis says what to do first.
+        warning = synced_folder_warning(data_dir)
+        if warning:
+            print(warning, file=sys.stderr)
         missing = first_missing(data_dir, ollama=ollama_has_model, check_ollama=not getattr(args, "skip_ollama", False))
         if missing is not None:
             # stderr: the launcher hides this command's output but shows its errors.
@@ -948,7 +950,7 @@ def run(args: argparse.Namespace) -> None:
         server = create_server(store, args.port, model)
         print(f"Panel local: http://127.0.0.1:{server.server_port}", flush=True)
         # The same handler, with its checks, on the private address for paired devices.
-        network = LanAccess("cierre", announce=lambda text: print(text, flush=True)).serve(
+        network = LanAccess("cierre", announce=console).serve(
             server.RequestHandlerClass,
         ) if args.lan else None
         if network is not None:
@@ -1119,13 +1121,7 @@ def _run_reporting(args: argparse.Namespace) -> None:
         OutlookError, LocalModelError,
     ) as exc:
         # No message bodies or model payloads in terminal/task diagnostics.
-        print(f"Detenido: {exc}", file=sys.stderr)
-        frames = [
-            frame for frame in traceback.extract_tb(exc.__traceback__)
-            if Path(frame.filename).parent.name == "monthly_close"
-        ]
-        for frame in frames[-2:]:
-            print(f"Punto de parada: {Path(frame.filename).name}:{frame.lineno}.", file=sys.stderr)
+        report_stop(exc, {"monthly_close", "shared"})
         raise SystemExit(1) from exc
 
 

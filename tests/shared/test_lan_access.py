@@ -320,6 +320,12 @@ def test_a_damaged_device_list_stops_instead_of_admitting_anyone(tmp_path):
         DeviceRegistry(path).device_for("token")
 
 
+def test_a_device_is_revoked_whatever_the_case_of_its_name(tmp_path):
+    registry = DeviceRegistry(tmp_path / "dispositivos.json")
+    token = registry.pair("Teléfono")
+    assert registry.revoke("teléfono") == 1 and registry.device_for(token) is None
+
+
 def test_revoking_an_unknown_device_leaves_the_list_untouched(tmp_path):
     registry = DeviceRegistry(tmp_path / "dispositivos.json")
     registry.pair("Celular")
