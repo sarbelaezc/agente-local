@@ -43,12 +43,20 @@ def secrets_path() -> Path:
     return data_root() / SECRETS_FILE
 
 
-def read_yaml(path: Path) -> dict:
-    """A YAML file whose top level is a mapping; an empty file is an empty mapping."""
+def read_yaml(path: Path, *, quote_errors: bool = True) -> dict:
+    """A YAML file whose top level is a mapping; an empty file is an empty mapping.
+
+    A PyYAML error quotes the line that failed; ``quote_errors=False`` gives only its
+    number, for a file whose lines hold secrets.
+    """
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
-        raise ValueError(f"{path.name} no es YAML válido: {exc}") from exc
+        if quote_errors:
+            raise ValueError(f"{path.name} no es YAML válido: {exc}") from exc
+        mark = getattr(exc, "problem_mark", None)
+        where = f" (línea {mark.line + 1})" if mark is not None else ""
+        raise ValueError(f"{path.name} no es YAML válido{where}.") from None
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -93,7 +101,7 @@ def load_secrets() -> dict:
     path = secrets_path()
     if not path.is_file():
         return {}
-    raw = _sections(read_yaml(path), SECRET_KEYS, SECRETS_FILE)
+    raw = _sections(read_yaml(path, quote_errors=False), SECRET_KEYS, SECRETS_FILE)
     return raw
 
 
