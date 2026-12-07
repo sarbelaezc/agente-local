@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from mail_invoices import main, workflow
-from mail_invoices.graph_mailbox import MailboxError
+from mail_invoices.mailbox import MailboxError
 from mail_invoices.settings import MailSettings
 from shared.storage import data_root
 

@@ -24,10 +24,10 @@ import httpx
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
-from mail_invoices.graph_mailbox import (
-    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate,
-    InvoiceGraphClient, MailboxError, MailFolder, MessageDetail,
-    is_invoice_candidate, received_since, safe_file_name,
+from mail_invoices.graph_mailbox import InvoiceGraphClient
+from mail_invoices.mailbox import (
+    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxError,
+    MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
 )
 from shared import gmail_auth
 from shared.mail_api import (

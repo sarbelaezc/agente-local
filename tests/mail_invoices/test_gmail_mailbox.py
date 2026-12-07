@@ -10,7 +10,7 @@ import pytest
 
 from mail_invoices import gmail_mailbox as gmb
 from mail_invoices.gmail_mailbox import GMAIL_ROOT, GmailMailbox, InvoiceGmailClient, validate_gmail_request
-from mail_invoices.graph_mailbox import MailboxError
+from mail_invoices.mailbox import MailboxError
 from mail_invoices.settings import MailSettings
 from shared import gmail_auth
 from shared.gmail_auth import MODIFY, READONLY, GoogleAuthError
@@ -370,12 +370,12 @@ def test_gmail_move_keeps_other_user_labels(box, gmail):
 
 
 def gm_move(box, data):
-    from mail_invoices.graph_mailbox import move_registered_message
+    from mail_invoices.mailbox import move_registered_message
     move_registered_message(box, data, "Salud", approved=True)
 
 
 def test_gmail_nothing_moves_without_approval(box, gmail):
-    from mail_invoices.graph_mailbox import move_registered_message
+    from mail_invoices.mailbox import move_registered_message
     with pytest.raises(ValueError, match="registro verificado"):
         move_registered_message(box, approved(), "Salud", approved=False)
     assert posts(gmail) == []
@@ -388,7 +388,7 @@ def test_gmail_unverified_destination_stops(box, gmail):
 
 
 def test_gmail_missing_label_stops_before_any_request(box, gmail):
-    from mail_invoices.graph_mailbox import move_registered_message
+    from mail_invoices.mailbox import move_registered_message
     with pytest.raises(LookupError, match="no existe o es ambigua"):
         box.folder("No existe")
     with pytest.raises(LookupError, match="no existe o es ambigua"):
@@ -493,7 +493,7 @@ def test_gmail_login_without_a_readable_account_saves_nothing(tmp_path, monkeypa
      "cambió después de revisarlo"),
 ])
 def test_gmail_a_message_that_changed_after_review_is_never_moved(box, gmail, change, error):
-    from mail_invoices.graph_mailbox import MessageChanged
+    from mail_invoices.mailbox import MessageChanged
     reviewed = approved(body_digest=box.message("m1").body_digest)
     change(gmail.messages["m1"])
     with pytest.raises(MessageChanged, match=error):

@@ -15,7 +15,7 @@ from mail_invoices.batch_review import prepare_pdf_preview
 from mail_invoices.classification_decisions import ClassificationDecisionStore
 from mail_invoices.documents import InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
-from mail_invoices.graph_mailbox import MailboxError, MessageChanged
+from mail_invoices.mailbox import MailboxError, MessageChanged
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
 from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
@@ -942,15 +942,15 @@ class BatchGmail:
 
 
 def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeypatch, tmp_path):
-    from mail_invoices import gmail_mailbox, graph_mailbox, mailbox
+    from mail_invoices import gmail_mailbox, mailbox
     from shared import gmail_auth
 
     journal, workbook, decisions = stores
     fake = BatchGmail()
     monkeypatch.setattr(gmail_auth, "silent_token", lambda path, scope: lambda: "token")
     monkeypatch.setattr(gmail_mailbox, "InvoiceGmailClient", lambda token: fake)
-    monkeypatch.setattr(batch_workflow, "discover_folders", graph_mailbox.discover_folders)
-    monkeypatch.setattr(batch_workflow, "verify_unchanged", graph_mailbox.verify_unchanged)
+    monkeypatch.setattr(batch_workflow, "discover_folders", mailbox.discover_folders)
+    monkeypatch.setattr(batch_workflow, "verify_unchanged", mailbox.verify_unchanged)
     settings = MailSettings(
         "x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json",
     )
@@ -958,7 +958,7 @@ def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeyp
     journal.save([message])
     with mailbox.open_mailbox(settings) as opened:
         with pytest.raises(ValueError, match="registro verificado"):
-            graph_mailbox.move_registered_message(
+            mailbox.move_registered_message(
                 opened, {"conversation": "m1", "sender": "sender@example.invalid", "subject": "Factura TEST-1", "eligible": True},
                 "Salud", approved=False,
             )

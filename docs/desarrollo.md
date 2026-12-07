@@ -96,8 +96,8 @@ Módulos de facturas (`src/mail_invoices/`):
 | `batch_review.py` | Qué muestra el panel y las reglas de aprobación, sin interfaz |
 | `review_server.py`, `review.html` | Panel web local de revisión |
 | `batch_cleanup.py` | Limpieza de estados de lotes |
-| `mailbox.py` | Protocolo del buzón de facturas, y apertura e inicio de sesión según `invoices.provider` |
-| `graph_mailbox.py` | Buzón por Graph: carpetas, candidatos, adjuntos, mover y verificar, sesión |
+| `mailbox.py` | Lo común a los dos proveedores: modelo del buzón (carpetas, candidatos, detalle y errores), protocolo, apertura e inicio de sesión según `invoices.provider`, y las operaciones del lote (verificar que el correo no cambió, mover y comprobar el destino) |
+| `graph_mailbox.py` | Buzón por Graph: su cliente con lista cerrada (lecturas y mover un correo aprobado), carpetas, candidatos, adjuntos y sesión |
 | `gmail_mailbox.py` | Buzón por Gmail (etiquetas como carpetas), su cliente con lista cerrada (lecturas y mover un correo aprobado) y su sesión |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from mail_invoices import workflow
-from mail_invoices.graph_mailbox import MailboxError
+from mail_invoices.mailbox import MailboxError
 from mail_invoices.settings import load_settings
 from shared.config import config_path
 from shared.local_model import LocalModelError
