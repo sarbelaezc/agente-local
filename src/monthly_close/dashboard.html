@@ -1078,20 +1078,15 @@
         node.setAttribute("aria-label", text);
         return node;
       }
-      // Same merchant written several ways in the notices (UBER RIDES, UBER *TRIP…), as in the reference dashboard.
+      // Same merchant written several ways in the notices (UBER RIDES, UBER *TRIP…). The names are
+      // personal, so they come from merchant_aliases in runtime.json, never from this page.
       // Only the "where you spent most" ranking uses it; stored data keeps the notice's text.
       function merchantName(text) {
         const upper = text.toUpperCase();
         const rest = pattern => text.replace(pattern, "").trim();
-        if (/^(R08 )?CREPES/.test(upper)) return "Crepes & Waffles";
-        if (upper.startsWith("KS*")) return "Restaurante (KS*Just)";
-        const brands = [
-          [/UBER/, "Uber"], [/NETFLIX/, "Netflix"], [/EXITO/, "Éxito"], [/PRICESMART/, "PriceSmart"], [/RAPPI/, "Rappi"],
-          [/FRISBY/, "Frisby"], [/LATIENDADELCAFE|LA TIENDA DEL CAFE/, "La Tienda del Café"], [/PERGAMINO/, "Café Pergamino"],
-          [/SANTA BARBAR/, "Café de Santa Bárbara"], [/DOMINOS/, "Domino’s"], [/AMAZON/, "Amazon"]
-        ];
-        const brand = brands.find(([found]) => found.test(upper));
-        if (brand) return brand[1];
+        const aliases = Object.entries((state.data && state.data.merchant_aliases) || {});
+        const alias = aliases.find(([, texts]) => texts.some(found => upper.includes(found)));
+        if (alias) return alias[0];
         if (upper.startsWith("BOLD")) return `Bold (${rest(/^BOLD\s?S?A?\*/i)})`;
         if (upper.includes("WOMPI")) return `Wompi (${rest(/WOMPI\*?\s?/i)})`;
         if (/^(MERCPAGO|MERCADO PAGO)/.test(upper)) return `Mercado Pago (${rest(/^(MERCPAGO|MERCADO PAGO)\*?\s?/i)})`;

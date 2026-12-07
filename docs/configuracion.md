@@ -216,6 +216,7 @@ pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas
    | `folder_scan_verified` | Verificación del Outlook: `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada de ese buzón |
    | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
    | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-runtimejson). Sin ella se lee solo el Outlook del primer titular |
+   | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas: `{"Uber": ["UBER"], "La Tienda del Café": ["LATIENDADELCAFE", "LA TIENDA DEL CAFE"]}`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
 
 3. Abre el panel y completa el **paso 0**: ubicación y zona horaria, alias de tus
    cuentas, cuentas excluidas, etiqueta para transferencias, tratamiento de ahorros
@@ -540,6 +541,13 @@ variable no mueve los datos:
 4. Comprueba con `.\scripts\agente-local.ps1 check-config` y borra la copia anterior
    cuando todo funcione.
 
+Si el proyecto está dentro de OneDrive (por ejemplo en `Documentos`), `.local` se
+copia a la nube de Microsoft con las sesiones de los buzones, la clave de la
+autoridad local de la red y las bases de datos. `check-config` de las dos
+funcionalidades avisa cuando la carpeta de datos queda dentro de OneDrive; el aviso
+no detiene nada. Para evitarlo, mueve los datos a una carpeta fuera de OneDrive con
+los pasos anteriores.
+
 Las pruebas usan siempre una carpeta temporal y nunca leen ni
 escriben `.local`.
 
@@ -588,8 +596,8 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    puede ser el de otro dispositivo con la sesión vigente en ese panel (sin
    distinguir mayúsculas): usa otro, o revoca el anterior con `devices -Revoke`.
    El código aparece **solo en la terminal del computador**, junto con el nombre y
-   la dirección del dispositivo que lo pidió. Escríbelo en el dispositivo y pulsa
-   **Entrar**.
+   la dirección del dispositivo que lo pidió; no se guarda en el registro de la
+   ejecución. Escríbelo en el dispositivo y pulsa **Entrar**.
 
 El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
 que lo pidió. Tras 5 códigos fallidos el emparejamiento se bloquea hasta reiniciar
@@ -626,7 +634,7 @@ No compartas `ca.key`: es la clave que firma ese certificado.
 
 ```powershell
 .\scripts\agente-local.ps1 devices                     # lista los de cada panel
-.\scripts\agente-local.ps1 devices -Revoke "Celular"   # revoca uno en los dos paneles
+.\scripts\agente-local.ps1 devices -Revoke "Celular"   # revoca uno en los dos paneles, sin distinguir mayúsculas
 .\scripts\agente-local.ps1 devices -RevokeAll          # revoca todos
 ```
 

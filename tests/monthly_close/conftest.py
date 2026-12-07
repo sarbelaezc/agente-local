@@ -32,8 +32,8 @@ def start_panel() -> Iterator[Callable[..., str]]:
     """
     started: list[tuple] = []
 
-    def start(store: Store, model=None) -> str:
-        server = create_server(store, 0, model)
+    def start(store: Store, model=None, merchant_aliases=None) -> str:
+        server = create_server(store, 0, model, merchant_aliases)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
         thread.start()
         started.append((server, thread))

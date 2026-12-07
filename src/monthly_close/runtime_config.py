@@ -33,6 +33,48 @@ def load_household(data_dir: Path) -> Household:
     return parse_owners(raw.get("owners"))
 
 
+MAX_ALIAS_NAMES = 200
+MAX_ALIAS_TEXTS = 20
+MAX_ALIAS_LENGTH = 80
+
+
+def parse_merchant_aliases(raw: object) -> dict[str, list[str]]:
+    """Names that group the ways a merchant is written in the notices, for the panel's ranking.
+
+    ``{"Uber": ["UBER"], ...}``: a merchant whose text contains one of the texts (in any
+    case) is shown under that name. They are personal, so they live only in runtime.json.
+    """
+    if raw is None:
+        return {}
+    error = (
+        "merchant_aliases debe ser un objeto {\"Nombre\": [\"TEXTO DEL AVISO\", ...]} con "
+        f"hasta {MAX_ALIAS_NAMES} nombres, {MAX_ALIAS_TEXTS} textos por nombre y {MAX_ALIAS_LENGTH} caracteres."
+    )
+    if not isinstance(raw, dict) or len(raw) > MAX_ALIAS_NAMES:
+        raise ValueError(error)
+    aliases = {}
+    for name, texts in raw.items():
+        if (
+            not name.strip() or len(name) > MAX_ALIAS_LENGTH or not isinstance(texts, list)
+            or not 1 <= len(texts) <= MAX_ALIAS_TEXTS
+            or not all(isinstance(text, str) and text.strip() and len(text) <= MAX_ALIAS_LENGTH for text in texts)
+        ):
+            raise ValueError(error)
+        aliases[name.strip()] = [text.strip().upper() for text in texts]
+    return aliases
+
+
+def load_merchant_aliases(data_dir: Path) -> dict[str, list[str]]:
+    """The merchant names of runtime.json; none when it does not exist yet."""
+    path = data_dir / "runtime.json"
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("Configuración de ejecución inválida.")
+    return parse_merchant_aliases(raw.get("merchant_aliases"))
+
+
 def open_store(data_dir: Path) -> Store:
     """The close's database with the household of runtime.json, migrated to its keys if needed."""
     household = load_household(data_dir)

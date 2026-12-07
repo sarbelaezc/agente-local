@@ -89,6 +89,14 @@ def has_dot_segments(path: str) -> bool:
     return any(part in {".", ".."} for part in unquote(path).split("/"))
 
 
+def _is_user_folder_move(payload: dict | None) -> bool:
+    """A move body names one folder and never a system one such as deleteditems."""
+    if not isinstance(payload, dict) or set(payload) != {"destinationId"}:
+        return False
+    destination = payload["destinationId"]
+    return isinstance(destination, str) and bool(destination.strip()) and destination.casefold() not in WELL_KNOWN
+
+
 def _error_fields(response) -> tuple[str, str]:
     try:
         error = response.json().get("error", {})
@@ -120,6 +128,8 @@ class InvoiceGraphClient:
 
     def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_request(method, url)
+        if method == "POST" and not _is_user_folder_move(payload):
+            raise MailboxError("Operacion de Graph no permitida: solo se mueve a una carpeta del usuario.")
 
     def _is_quota(self, response) -> bool:
         """A throttling answer that is not a 429, rejected before acting."""

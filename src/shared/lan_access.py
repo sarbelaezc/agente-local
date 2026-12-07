@@ -265,7 +265,11 @@ class DeviceRegistry:
         """Remove one device by name, or every device when name is None; returns how many."""
         with self._lock:
             devices = self.devices()
-            kept = [device for device in devices if name is not None and device.name != name]
+            # Names are unique regardless of case (check_name_free), so revoke them the same way.
+            kept = [
+                device for device in devices
+                if name is not None and device.name.casefold() != name.casefold()
+            ]
             if len(kept) != len(devices):
                 self._save(kept)
             return len(devices) - len(kept)

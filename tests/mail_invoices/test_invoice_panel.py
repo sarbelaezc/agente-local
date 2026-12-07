@@ -643,6 +643,21 @@ def test_a_panel_that_stopped_during_review_is_announced_in_spanish(new_page):
     assert page.get_by_text("Failed to fetch", exact=False).count() == 0
 
 
+def test_a_batch_that_cannot_load_hides_the_actions_and_says_nothing_was_done(new_page):
+    panel = started()
+    try:
+        page = new_page()
+        page.route("**/api/view", lambda route: route.fulfill(
+            status=500, content_type="application/json", body=json.dumps({"error": "Lote ilegible"}),
+        ))
+        page.goto(panel.url)
+        page.get_by_text("No se aprobó ni se movió nada", exact=False).wait_for()
+        assert page.locator("#bar").is_hidden() and page.locator("#select-ready").is_hidden()
+        assert not panel.approved
+    finally:
+        panel.stop()
+
+
 def test_a_refused_close_is_visible_and_does_not_claim_cancellation(new_page):
     panel = started()
     try:

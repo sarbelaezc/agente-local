@@ -45,7 +45,7 @@ def household(make_store, start_panel, new_page):
         member("m333", 3000, "transfer", None, category="Otros gastos", group_key="tr:55550009999"),
         member("m4444", 7000, "transfer", None, category="Otros gastos", group_key="tr:55550009999"),
     ])
-    url = start_panel(store)
+    url = start_panel(store, merchant_aliases={"Uber": ["UBER"]})
     page = new_page(viewport={"width": 1280, "height": 1000})
     page.set_default_timeout(3000)
     errors = []
@@ -298,7 +298,8 @@ def test_month_view_is_interactive_like_the_reference_dashboard(household):
     expect(detail).to_be_hidden()
     assert page.locator("#calendar div.day-cell:not(.empty)").count() > 0  # days without spending stay plain
 
-    # Rankings have proportional bars and group the same merchant written two ways.
+    # Rankings have proportional bars and group the same merchant written two ways
+    # under the name runtime.json gives it.
     merchants = page.locator("#merchant-ranking").inner_text()
     assert "Uber · 2" in merchants and "UBER RIDES" not in merchants
     assert page.locator("#weekday-chart .bar-row").count() == 7

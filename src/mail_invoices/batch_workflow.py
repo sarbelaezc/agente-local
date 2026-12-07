@@ -23,6 +23,7 @@ from mail_invoices.graph_mailbox import (
 from mail_invoices.mailbox import open_mailbox
 from mail_invoices.review_server import ReviewPanel
 from shared.lan_access import LanAccess
+from shared.run_log import console
 from mail_invoices.settings import MailSettings, is_excluded_sender
 from mail_invoices.workbook import InvoiceWorkbook, WorkbookError
 
@@ -226,7 +227,7 @@ def process_invoice_batch(
     if not 1 <= batch_size <= MAX_BATCH:
         raise ValueError(f"Los lotes controlados admiten entre 1 y {MAX_BATCH} correos")
     # Checked before the mailbox opens: a network that is not private stops the run here.
-    network = LanAccess("facturas", announce=progress) if lan else None
+    network = LanAccess("facturas", announce=console) if lan else None
     settings.attachments_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="invoice-batch-", dir=settings.attachments_dir) as run_dir:
         return _process_invoice_batch(

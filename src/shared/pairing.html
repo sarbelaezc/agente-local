@@ -33,7 +33,7 @@
 <body>
   <main>
     <h1>Emparejar este dispositivo</h1>
-    <p class="muted" id="panel-name">Para entrar al panel desde la red de casa, autoriza este dispositivo con un código que aparece solo en la terminal del computador.</p>
+    <p class="muted">Para entrar al panel desde la red de casa, autoriza este dispositivo con un código que aparece solo en la terminal del computador.</p>
 
     <form id="request">
       <label for="name">Nombre de este dispositivo</label>
@@ -60,9 +60,14 @@
       message.className = isError ? "error" : "";
     }
     async function post(path, body) {
-      const response = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store",
-      });
+      let response;
+      try {
+        response = await fetch(path, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store",
+        });
+      } catch {
+        throw new Error("No se pudo contactar el panel. Revisa que siga abierto en el computador.");
+      }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "No se pudo completar la solicitud.");
       return data;
@@ -89,11 +94,17 @@
         location.replace("/");
       });
     });
-    fetch("/api/pairing/info", { cache: "no-store" }).then((r) => r.json()).then((info) => {
+    fetch("/api/pairing/info", { cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error();
+      return r.json();
+    }).then((info) => {
       document.getElementById("fingerprint").textContent = info.fingerprint;
       const panel = info.panel === "cierre" ? "cierre mensual" : "facturas";
       document.title = `Emparejar · ${panel}`;
-    }).catch(() => {});
+    }).catch(() => {
+      // The fingerprint is what the person compares with the terminal: never leave it silently blank.
+      say("No se pudo leer la huella del certificado; no continúes hasta verla y compararla con la terminal.", true);
+    });
   </script>
 </body>
 </html>

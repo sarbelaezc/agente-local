@@ -1022,7 +1022,10 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   (tocar una categoría abre su detalle), acumulado, días de la semana, ingresos,
   pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
   agrupa variantes del mismo comercio (por ejemplo `UBER RIDES` y `UBER *TRIP`
-  como «Uber»); lo guardado conserva el texto del aviso. «Pagos por tarjeta»
+  como «Uber») con los nombres de `merchant_aliases` en `runtime.json` (ver
+  [configuración](configuracion.md#6-cierre-mensual-runtimejson-y-paso-0)), y
+  los pagos por Bold, Wompi o Mercado Pago bajo la pasarela con el comercio entre
+  paréntesis; lo guardado conserva el texto del aviso. «Pagos por tarjeta»
   nombra cada tarjeta por sus dígitos («Tarjeta *1234»), y los nombres que el
   aviso escribe en minúscula se muestran con mayúscula inicial.
 - **Medio de pago.** El encabezado de «Gasto por categoría» tiene el interruptor

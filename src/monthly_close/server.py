@@ -38,12 +38,17 @@ def optional_text(raw: dict, name: str, error: str) -> str | None:
     return value
 
 
-def create_server(store: Store, port: int = 8766, model: CategoryModel | None = None) -> HTTPServer:
+def create_server(
+    store: Store, port: int = 8766, model: CategoryModel | None = None,
+    merchant_aliases: dict[str, list[str]] | None = None,
+) -> HTTPServer:
     """Serve the dashboard on loopback only, with the checks every local panel shares.
 
     `model` is the optional local Ollama client used only to suggest rules; it never writes.
+    `merchant_aliases` come from runtime.json and only group the merchant ranking.
     """
     token = secrets.token_urlsafe(32)
+    aliases = merchant_aliases or {}
 
     def configured_model() -> CategoryModel:
         if model is None:
@@ -68,7 +73,7 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                 except sqlite3.Error:
                     self.json_response(503, {"error": DATABASE_BUSY})
                     return
-                self.json_response(200, {**state, "csrf": token})
+                self.json_response(200, {**state, "merchant_aliases": aliases, "csrf": token})
             else:
                 self.json_response(404, {"error": "Ruta inexistente."})
 
