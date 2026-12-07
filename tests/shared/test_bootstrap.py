@@ -29,7 +29,7 @@ def _run_bootstrap(tmp_path: Path, existing: dict[str, bytes] | None = None):
         target = (data / relative) if not relative.startswith("config") else root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
-    env = {**__import__("os").environ, "AGENTE_LOCAL_DATA": str(data)}
+    env = {**os.environ, "AGENTE_LOCAL_DATA": str(data)}
     result = subprocess.run(
         [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
          str(root / "scripts" / "bootstrap.ps1"), "-SkipInstall"],
@@ -62,7 +62,7 @@ def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
 
 
-def _run_with_stubs(tmp_path: Path, stubs: dict[str, str]):
+def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1"):
     powershell = shutil.which("powershell.exe")
     if not powershell:
         pytest.skip("Requires Windows PowerShell.")
@@ -75,7 +75,7 @@ def _run_with_stubs(tmp_path: Path, stubs: dict[str, str]):
     # Unreachable endpoint: the test never touches a real Ollama.
     template = root / "config" / "monthly-close.example.json"
     template.write_text(
-        template.read_text(encoding="utf-8").replace("11434", "1"), encoding="utf-8")
+        template.read_text(encoding="utf-8").replace("http://127.0.0.1:11434", ollama_url), encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in stubs.items():
@@ -130,3 +130,18 @@ def test_bootstrap_with_ollama_not_answering_only_warns(tmp_path):
     result = _run_with_stubs(tmp_path, {"py": "echo 3.12", "ollama": "exit /b 0"})
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Aviso: Ollama no responde en http://127.0.0.1:1." in result.stdout
+
+
+@pytest.mark.parametrize("url", ["http://ollama.example.invalid:11434", "http://192.0.2.1:11434", "no es una url"])
+def test_bootstrap_does_not_probe_an_ollama_url_that_is_not_local(tmp_path, url):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.12", "ollama": "exit /b 0"}, ollama_url=url)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Aviso: la URL de Ollama ({url}) no es local; no se comprueba." in result.stdout
+    assert "Ollama no responde" not in result.stdout and "Ollama responde" not in result.stdout
+
+
+@pytest.mark.parametrize("url", ["http://localhost:1", "http://[::1]:1"])
+def test_bootstrap_still_probes_loopback_ollama_urls(tmp_path, url):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.12", "ollama": "exit /b 0"}, ollama_url=url)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Aviso: Ollama no responde en {url}." in result.stdout

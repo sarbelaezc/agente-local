@@ -73,8 +73,12 @@ try {
 } catch {
     Write-Host "Aviso: no se pudo leer $runtime; se usan los valores de la plantilla."
 }
+$ollamaIsLocal = $false
+try { $uri = [System.Uri]$ollamaUrl; $ollamaIsLocal = $uri.IsAbsoluteUri -and $uri.IsLoopback -and @("http", "https") -contains $uri.Scheme } catch { }
 if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
     Write-Host "Aviso: falta Ollama. Siguiente paso: instalarlo (docs/configuracion.md#2-ollama)"
+} elseif (-not $ollamaIsLocal) {
+    Write-Host "Aviso: la URL de Ollama ($ollamaUrl) no es local; no se comprueba. Siguiente paso: revisar ollama_url en runtime.json"
 } else {
     try {
         $tags = Invoke-RestMethod -Uri ($ollamaUrl.TrimEnd("/") + "/api/tags") -TimeoutSec 5

@@ -50,6 +50,9 @@ como usuario de prueba.
    La configuración de pytest usa captura `sys`; no la cambies a `fd`, porque
    las pruebas gráficas de Windows fallan.
 
+El script solo comprueba Ollama cuando `ollama_url` de `runtime.json` apunta a esta misma
+computadora (`127.0.0.1`, `localhost` o `::1`); con otra dirección avisa y no la consulta.
+
 Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
 Para actualizar las dependencias más adelante:
