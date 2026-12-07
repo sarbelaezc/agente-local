@@ -1134,7 +1134,7 @@ el Ollama local: no contacta ningún buzón. Sin faltantes, muestra el mensaje d
 lanzador la usa antes de `import` (también con `-ReadOnly`) y
 `register-monthly-close.ps1` la usa al registrar la tarea, porque el lanzador
 inicia Ollama y comprueba el modelo después; así `import` funciona con Ollama
-apagado. `.\scriptsgente-local.ps1 check-config` sí lo comprueba.
+apagado. `.\scripts\agente-local.ps1 check-config` sí lo comprueba.
 
 ### Outlook (Microsoft Graph)
 
