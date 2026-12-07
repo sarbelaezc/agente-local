@@ -304,13 +304,15 @@ class GmailMailbox:
             name, body = part.get("filename"), part.get("body") or {}
             if not isinstance(name, str) or not name or Path(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
-            attachment, size = body.get("attachmentId"), body.get("size")
-            if not isinstance(attachment, str) or type(size) is not int:
+            attachment, inline, size = body.get("attachmentId"), body.get("data"), body.get("size")
+            if type(size) is not int or not isinstance(attachment, str) and not isinstance(inline, str):
                 raise MailboxError("Adjunto sin identificador o tamano reconocibles.")
             if size > 2 * MAX_FILE_BYTES:
                 errors.append(f"{Path(name).name}: {TOO_LARGE}")
                 continue
-            data = _decode(self.client.get_json(f"{base}/attachments/{quote(attachment, safe='')}").get("data"))
+            if isinstance(attachment, str):
+                inline = self.client.get_json(f"{base}/attachments/{quote(attachment, safe='')}").get("data")
+            data = _decode(inline)
             if len(data) > MAX_FILE_BYTES:
                 errors.append(f"{Path(name).name}: {TOO_LARGE}")
                 continue

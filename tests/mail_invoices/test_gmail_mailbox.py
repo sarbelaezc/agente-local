@@ -296,6 +296,23 @@ def test_gmail_attachments_keep_supported_types_and_limits(box, tmp_path):
     assert errors == ["enorme.zip: supera los 10 MB"]
 
 
+def test_gmail_attachment_with_inline_data_is_saved_under_the_same_limits(box, gmail, tmp_path):
+    import base64
+    inline = base64.urlsafe_b64encode(b"%PDF-inline").decode()
+    gmail.messages["m1"]["payload"]["parts"] = [
+        {"mimeType": "application/pdf", "filename": "../FE-2.pdf", "body": {"data": inline, "size": 11}},
+        {"mimeType": "application/zip", "filename": "enorme.zip", "body": {"data": inline, "size": 30_000_000}},
+        {"mimeType": "application/pdf", "filename": "sin-datos.pdf", "body": {"size": 5}},
+    ]
+    with pytest.raises(MailboxError, match="sin identificador"):
+        box.download_attachments("m1", tmp_path / "a")
+    del gmail.messages["m1"]["payload"]["parts"][2]
+    saved, errors = box.download_attachments("m1", tmp_path / "b")
+    assert [path.name for path in saved] == ["FE-2.pdf"] and saved[0].parent == tmp_path / "b"
+    assert saved[0].read_bytes() == b"%PDF-inline"
+    assert errors == ["enorme.zip: supera los 10 MB"]
+
+
 def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
     history = box.history(["Salud"], 3)
     assert [(item.sender, item.subject, item.folder) for item in history] == [("facturas@tienda.example", "Factura FE-1", "Salud")]
