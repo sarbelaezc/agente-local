@@ -414,7 +414,7 @@ RUNTIME = {
 
 @pytest.mark.parametrize("content,error", [
     (None, "Copia config"),
-    ("[]", "Configuracion de ejecucion invalida"),
+    ("[]", "Configuración de ejecución inválida"),
     (json.dumps({**RUNTIME, "ollama_model": " "}), "Configura ollama_model"),
 ])
 def test_an_invalid_runtime_configuration_stops(tmp_path, content, error):

@@ -6,7 +6,7 @@ import yaml
 from mail_invoices import gmail_mailbox, graph_mailbox, main
 from mail_invoices import diagnosis as invoice_diagnosis
 from mail_invoices.diagnosis import first_missing
-from mail_invoices.settings import GraphClientIdError, load_settings
+from mail_invoices.settings import GRAPH_CLIENT_ID_MESSAGE, GraphClientIdError, load_settings
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
@@ -182,11 +182,18 @@ def test_the_client_id_step_is_told_by_error_type_not_by_message(tmp_path, monke
         load_settings(_config(tmp_path, graph_client_id=PLACEHOLDER))
     path = _config(tmp_path)
 
-    def same_text_other_error(_path):
-        raise ValueError(str(GraphClientIdError("Configura invoices.graph_client_id")))
+    def raises(error):
+        def load(_path):
+            raise error
+        return load
 
-    monkeypatch.setattr(invoice_diagnosis, "load_settings", same_text_other_error)
-    assert first_missing(path, ollama=ANSWERS_OK).anchor == "8-facturas-settingsyaml"
+    monkeypatch.setattr(invoice_diagnosis, "load_settings", raises(GraphClientIdError(GRAPH_CLIENT_ID_MESSAGE)))
+    missing = first_missing(path, ollama=ANSWERS_OK)
+    assert missing.anchor == "4-app-de-microsoft-outlook" and "graph_client_id" in missing.what
+    # The same text in a plain ValueError is just an invalid configuration.
+    monkeypatch.setattr(invoice_diagnosis, "load_settings", raises(ValueError(GRAPH_CLIENT_ID_MESSAGE)))
+    missing = first_missing(path, ollama=ANSWERS_OK)
+    assert missing.anchor == "8-facturas-settingsyaml" and "una configuración válida" in missing.what
 
 
 def _check_config(monkeypatch, config: Path) -> int:

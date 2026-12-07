@@ -29,7 +29,7 @@ def load_household(data_dir: Path) -> Household:
         return parse_owners(None)
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
+        raise ValueError("Configuración de ejecución inválida.")
     return parse_owners(raw.get("owners"))
 
 
@@ -49,7 +49,7 @@ def runtime(data_dir: Path) -> dict:
         )
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
+        raise ValueError("Configuración de ejecución inválida.")
     url = validate_local_url(raw.get("ollama_url", ""))
     endpoint = urlparse(url)
     if (

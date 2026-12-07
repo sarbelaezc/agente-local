@@ -31,7 +31,7 @@ def first_missing(
         )
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
+        raise ValueError("Configuración de ejecución inválida.")
     # Mailbox owners are checked against the household, so it is configured first; an
     # invalid owners list stops here with its own message.
     configure_owners(parse_owners(raw.get("owners")).owners)
