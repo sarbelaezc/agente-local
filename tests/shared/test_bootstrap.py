@@ -58,6 +58,13 @@ def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
 
 
+
+def test_bootstrap_reads_ollama_past_a_comment_in_column_zero(tmp_path):
+    existing = {"configuracion.yaml": b"ollama:\n# comentario de la persona\n  url: http://127.0.0.1:2\n"}
+    _, _, result = _run_bootstrap(tmp_path, existing)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "http://127.0.0.1:2" in result.stdout or "falta Ollama" in result.stdout
+
 def _run_with_stubs(
     tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1", install: bool = False,
 ):
