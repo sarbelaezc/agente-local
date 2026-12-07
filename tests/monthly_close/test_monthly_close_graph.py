@@ -571,6 +571,8 @@ def test_runtime_defaults_to_personal_accounts_and_needs_no_source_key(tmp_path)
 
 @pytest.mark.parametrize("updates,message", [
     ({"graph_client_id": "x"}, "graph_client_id"),
+    ({"graph_client_id": "00000000-0000-0000-0000-000000000000"},
+     r"Configura graph_client_id con el Application \(client\) ID de tu app de Azure\."),
     ({"graph_client_id": None}, "graph_client_id"),
     ({"graph_authority": "organizations"}, "graph_authority"),
     ({"source": "otra"}, "source"),

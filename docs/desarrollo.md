@@ -41,6 +41,8 @@ src/
                      guía) y comprobación de Ollama local
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
     diagnosis.py     qué falta para el cierre, en orden y sin contactar un buzón
+    runtime_config.py  lectura de runtime.json, el hogar y la base; los usan el comando
+                     principal y el diagnóstico, sin que este importe a aquel
     invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
                      aportes por corregir, sin tocar la base
     store.py         base local (close.sqlite3): esquema y migraciones, avisos,

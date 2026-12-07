@@ -13,14 +13,13 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
-from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
 from shared.lan_access import LanAccess, start_in_background
-from shared.diagnosis import PLACEHOLDER_CLIENT_ID, ollama_has_model
-from shared.local_model import LocalModelError, validate_local_url
+from shared.diagnosis import ollama_has_model
+from shared.local_model import LocalModelError
 from shared.storage import data_root
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
@@ -28,20 +27,18 @@ from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
 from monthly_close.domain import (
-    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Household, Preferences, configure_owners, parse_owners,
-    received_local,
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, received_local,
 )
 from monthly_close.extraction import EvidenceError, extract, income_category
-from monthly_close.graph_client import (
-    AUTHORITIES, CLIENT_ID, GraphClient, interactive_login, silent_token,
-)
+from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
+from monthly_close.runtime_config import open_store, runtime
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
 from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.mailboxes import (
-    Mailbox, find, has_graph, load_mailboxes, primary_mailbox, unverified_mailboxes,
+    Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
 from shared.run_log import detail, run_log
 from monthly_close.outlook import Candidate, OutlookError
@@ -51,63 +48,6 @@ from monthly_close.store import Store
 
 def default_data_dir() -> Path:
     return data_root() / "MonthlyCloseAgent"
-
-
-def load_household(data_dir: Path) -> Household:
-    """Household members from runtime.json; one generic member when it does not exist yet.
-
-    Read before anything else, even by the panel, because the database is migrated to
-    these keys when it opens. An invalid list stops everything.
-    """
-    path = data_dir / "runtime.json"
-    if not path.is_file():
-        return parse_owners(None)
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
-    return parse_owners(raw.get("owners"))
-
-
-def open_store(data_dir: Path) -> Store:
-    """The close's database with the household of runtime.json, migrated to its keys if needed."""
-    household = load_household(data_dir)
-    configure_owners(household.owners)
-    return Store(data_dir / "close.sqlite3", household.previous_keys)
-
-
-def runtime(data_dir: Path) -> dict:
-    path = data_dir / "runtime.json"
-    if not path.is_file():
-        raise ValueError(
-            "Copia config\\monthly-close.example.json a " + str(path)
-            + " y configura graph_client_id."
-        )
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
-    url = validate_local_url(raw.get("ollama_url", ""))
-    endpoint = urlparse(url)
-    if (
-        endpoint.port != 11434 or endpoint.username or endpoint.password
-        or endpoint.path or endpoint.query or endpoint.fragment
-    ):
-        raise ValueError("Cierre mensual debe compartir Ollama de facturas en el puerto 11434.")
-    if raw.get("source", "graph") != "graph":
-        raise ValueError("source debe ser graph: el lector por navegador se retiro.")
-    boxes = load_mailboxes(raw)
-    primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail
-    if has_graph(boxes):
-        client_id = raw.get("graph_client_id")
-        if not isinstance(client_id, str) or client_id == PLACEHOLDER_CLIENT_ID or not CLIENT_ID.fullmatch(client_id):
-            raise ValueError("Configura graph_client_id con el Application (client) ID de tu app de Azure.")
-        if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
-            raise ValueError("graph_authority debe ser consumers o common.")
-    if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
-        raise ValueError("max_messages debe estar entre 1 y 10000.")
-    if not isinstance(raw.get("ollama_model"), str) or not raw["ollama_model"].strip():
-        raise ValueError("Configura ollama_model.")
-    parse_owners(raw.get("owners"))  # open_store already applied the same list
-    return raw
 
 
 @contextmanager

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 
 import pytest
 
-from monthly_close import gmail_client, graph_client
+from monthly_close import diagnosis, gmail_client, graph_client, runtime_config
+from monthly_close import main as app
 from monthly_close.diagnosis import first_missing
 from monthly_close.store import Store
 
@@ -122,10 +125,17 @@ def test_diagnosis_never_contacts_a_mailbox(tmp_path, preferences, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("el diagnostico no debe abrir un cliente de correo")
 
-    monkeypatch.setattr(graph_client, "GraphClient", forbidden)
-    monkeypatch.setattr(gmail_client, "GmailClient", forbidden)
-    monkeypatch.setattr(graph_client, "silent_token", forbidden)
+    # Where they are defined and every module that imports them by name.
+    for module in (graph_client, app):
+        monkeypatch.setattr(module, "GraphClient", forbidden)
+        monkeypatch.setattr(module, "silent_token", forbidden)
+    for module in (gmail_client, app):
+        monkeypatch.setattr(module, "GmailClient", forbidden)
     monkeypatch.setattr(gmail_client, "silent_token", forbidden)
+    monkeypatch.setattr(app.gmail_client, "interactive_login", forbidden)
+    for module in (diagnosis, runtime_config):
+        for name in ("GraphClient", "GmailClient", "silent_token"):
+            assert not hasattr(module, name)
     configure(tmp_path, preferences, files=[graph_client.CACHE_NAME])
     assert first_missing(tmp_path, answering(True)) is None
 
@@ -156,3 +166,32 @@ def test_unreadable_saved_answers_are_not_reported_as_missing_step_zero(tmp_path
         db.execute("UPDATE settings SET value='no es json' WHERE id=1")
     with pytest.raises(ValueError):
         first_missing(tmp_path, answering(True))
+
+
+def test_has_preferences_tells_saved_step_zero_without_reading_it(tmp_path, preferences):
+    store = Store(tmp_path / "close.sqlite3")
+    assert store.has_preferences() is False
+    store.configure(preferences.to_dict())
+    assert store.has_preferences() is True
+
+
+def test_the_diagnosis_does_not_import_the_command_line_module():
+    code = "import sys, monthly_close.diagnosis; print('monthly_close.main' in sys.modules)"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert result.stdout.strip() == "False", result.stderr
+
+
+def test_check_config_without_runtime_json_names_the_first_step_and_creates_no_data(tmp_path, monkeypatch, capsys):
+    data = tmp_path / "datos"
+    data.mkdir()
+    monkeypatch.setattr(sys, "argv", ["monthly-close", "check-config", "--data-dir", str(data)])
+    with pytest.raises(SystemExit) as stopped:
+        app.main()
+    assert stopped.value.code == 1
+    captured = capsys.readouterr()
+    assert "runtime.json" in captured.err and "monthly-close.example.json" in captured.err
+    assert not (data / "close.sqlite3").exists() and not (data / "runtime.json").exists()
+    # Only the run log the command line always writes.
+    created = sorted(path.relative_to(data) for path in data.rglob("*"))
+    assert [path.parts[0] for path in created] == ["logs", "logs"]
+    assert created[1].name.endswith("-check-config.log")

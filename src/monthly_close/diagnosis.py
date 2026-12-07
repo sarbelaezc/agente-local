@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from shared.diagnosis import PLACEHOLDER_CLIENT_ID, Missing, ollama_has_model
+from shared.diagnosis import Missing, ollama_has_model
 from monthly_close.domain import configure_owners, parse_owners
-from monthly_close.graph_client import CLIENT_ID
 from monthly_close.mailboxes import has_graph, load_mailboxes, unverified_mailboxes
+from monthly_close.runtime_config import has_azure_client_id, open_store, runtime
 
 CLOSE_ANCHOR = "6-cierre-mensual-runtimejson-y-paso-0"
 
@@ -22,9 +22,6 @@ def first_missing(
     It never contacts a mailbox: only files, the local database and the local Ollama
     (not even that with check_ollama False, for a caller that starts Ollama itself).
     """
-    # Imported here: main imports this module for check-config.
-    from monthly_close.main import open_store, runtime
-
     path = data_dir / "runtime.json"
     if not path.is_file():
         return Missing(
@@ -39,10 +36,7 @@ def first_missing(
     # invalid owners list stops here with its own message.
     configure_owners(parse_owners(raw.get("owners")).owners)
     boxes = load_mailboxes(raw)
-    client_id = raw.get("graph_client_id")
-    if has_graph(boxes) and (
-        not isinstance(client_id, str) or client_id == PLACEHOLDER_CLIENT_ID or not CLIENT_ID.fullmatch(client_id)
-    ):
+    if has_graph(boxes) and not has_azure_client_id(raw.get("graph_client_id")):
         return Missing(
             "graph_client_id en runtime.json",
             "crea la app de Azure y copia su Application (client) ID",
@@ -64,10 +58,8 @@ def first_missing(
             )
     settings = runtime(data_dir)
     store = open_store(data_dir)
-    with store.connect() as db:
-        answered = db.execute("SELECT 1 FROM settings WHERE id=1").fetchone() is not None
     # Saved answers that cannot be read stop with their own error instead of "redo step 0".
-    if not answered or not store.preferences().approved_senders:
+    if not store.has_preferences() or not store.preferences().approved_senders:
         return Missing(
             "completar el paso 0 y aprobar los remitentes",
             "abre el panel (serve) y responde el paso 0 con los remitentes exactos",
