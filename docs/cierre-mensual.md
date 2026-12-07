@@ -1355,6 +1355,9 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Configuración unificada (2026-12-07): `migrate-config -Apply` pasó los cuatro
+  archivos reales a `configuracion.yaml` y `secretos.yaml`, borró los anteriores, y
+  las dos funcionalidades funcionaron con ellos según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
   remitentes autorizados, totales coincidentes; importaciones de 2026 con Ollama.
 - Lectura incremental (2026-11-16): primera sincronización de Outlook y Gmail en
@@ -1490,9 +1493,6 @@ archivos de la carpeta nunca se tocan.
 
 **Pendiente**
 
-- La configuración en `configuracion.yaml` y `secretos.yaml` y su migración con
-  `migrate-config`: verificadas solo con pruebas sintéticas; falta migrar los
-  archivos reales y comprobar `check-config` y una lectura.
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos

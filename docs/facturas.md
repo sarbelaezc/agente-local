@@ -418,6 +418,9 @@ personales: no las subas a Git.
 
 **Verificado con datos reales**
 
+- Configuración unificada (2026-12-07): `migrate-config -Apply` pasó los cuatro
+  archivos reales a `configuracion.yaml` y `secretos.yaml`, borró los anteriores, y
+  las dos funcionalidades funcionaron con ellos según la prueba del usuario.
 - Lotes completos supervisados en el buzón real: inicio de sesión, lectura,
   revisión en el panel, registro en el Excel y movimiento verificado.
 - Simulación de carpetas con el buzón real por Graph.
@@ -459,9 +462,6 @@ Excel con libros sintéticos.
 
 **Pendiente**
 
-- La configuración en `configuracion.yaml` y `secretos.yaml` y su migración con
-  `migrate-config`: verificadas solo con pruebas sintéticas; falta migrar los
-  archivos reales y comprobar `check-config` y una lectura.
 - Los nombres de archivo que usan los proveedores reales para emparejar XML y PDF
   sueltos (probado con archivos sintéticos). No se han visto en datos reales: las
   facturas llegan en ZIP.

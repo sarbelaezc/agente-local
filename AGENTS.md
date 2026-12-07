@@ -77,7 +77,9 @@ src/
                       pdf_errors.py (what pypdf raises on a damaged PDF),
                       gmail_auth.py (Google sign-in and token refresh, scope as a parameter),
                       diagnosis.py (the "what is missing" message format every check-config uses),
-                      lan_access.py (opt-in HTTPS access for paired devices of the home network)
+                      lan_access.py (opt-in HTTPS access for paired devices of the home network),
+                      config.py (configuracion.yaml and secretos.yaml, and the view each feature reads),
+                      config_migration.py (migrate-config from the former configuration files)
   mail_invoices/      Hotmail invoices
   monthly_close/      monthly close through Microsoft Graph (Outlook) and the Gmail API
 tests/
@@ -146,7 +148,7 @@ No feature drives a browser today: invoices moved to Microsoft Graph. These rule
 
 ## Local data
 
-- All local data and configuration lives in `.local/` inside the project (`.local/MonthlyCloseAgent`, `.local/MailInvoiceAgent`) and in `config/settings.yaml`. Git ignores them; never stage, commit, or copy them into tracked files.
+- All local data and configuration lives in `.local/` inside the project: the configuration of both features in `.local/configuracion.yaml` (shared `ollama` and `microsoft` sections, plus `monthly_close` and `invoices`), the statement passwords alone in `.local/secretos.yaml`, and each feature's data in `.local/MonthlyCloseAgent` and `.local/MailInvoiceAgent`. `shared/config.py` reads both files. Git ignores them; never stage, commit, or copy them into tracked files, and never print the secrets file.
 - `shared.storage.data_root()` resolves that folder; `AGENTE_LOCAL_DATA` overrides it. Do not hardcode other locations.
 - `.local/` holds real financial records and Microsoft and Google session tokens. Read it only when the task requires it, never print message bodies, tokens or cookies, and back up a database before changing it outside the normal commands.
 - Tests must never read or write `.local/`: `tests/conftest.py` redirects them to a temporary folder.
