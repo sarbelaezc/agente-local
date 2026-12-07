@@ -46,6 +46,9 @@ INVOICE_TERMS = ("factura", "invoice", "recibo", "cfdi", "comprobante", "documen
 SUPPORTED_EXTENSIONS = {".pdf", ".xml", ".zip"}
 # Mailbox folders that never receive an invoice; well-known ids are checked too.
 WELL_KNOWN = ("inbox", "junkemail", "drafts", "sentitems", "deleteditems", "outbox", "conversationhistory")
+# Graph folder ids are long base64 strings; a well-known name such as recoverableitemsdeletions
+# or archive is a short word, so a move only ever names an id-shaped destination.
+FOLDER_ID = re.compile(r"[A-Za-z0-9_=+/-]{40,}")
 SYSTEM_FOLDERS = {
     "bandeja de entrada", "correo no deseado", "borradores", "elementos enviados",
     "elementos eliminados", "notas", "conversation history", "bandeja de salida",
@@ -90,11 +93,11 @@ def has_dot_segments(path: str) -> bool:
 
 
 def _is_user_folder_move(payload: dict | None) -> bool:
-    """A move body names one folder and never a system one such as deleteditems."""
+    """A move body names one folder id and never a well-known name such as deleteditems."""
     if not isinstance(payload, dict) or set(payload) != {"destinationId"}:
         return False
     destination = payload["destinationId"]
-    return isinstance(destination, str) and bool(destination.strip()) and destination.casefold() not in WELL_KNOWN
+    return isinstance(destination, str) and FOLDER_ID.fullmatch(destination) is not None
 
 
 def _error_fields(response) -> tuple[str, str]:

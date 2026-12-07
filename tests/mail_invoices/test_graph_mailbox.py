@@ -190,12 +190,16 @@ def test_a_negative_retry_budget_stops_without_sending():
     assert http.requests == []
 
 
+
+FOLDER_ID = "AAMkAGVmMDEzMTM4LTZmYWUtNDdkNC1hMDZiLTU1OGY5OTZhYmY4OAAuAAAAAAAiQ8W967B7TKBjgx9rVEURAQAiIsqMbYjsT5e-T7KzowPTAAAAAAEMAAA="
+
 @pytest.mark.parametrize("payload", [
     None, {}, {"destinationId": ""}, {"destinationId": "  "}, {"destinationId": 7},
     {"destinationId": "deleteditems"}, {"destinationId": "DeletedItems"}, {"destinationId": "junkemail"},
-    {"destinationId": "x", "extra": 1},
+    {"destinationId": "recoverableitemsdeletions"}, {"destinationId": "archive"}, {"destinationId": "msgfolderroot"},
+    {"destinationId": FOLDER_ID[:-1] + "!"}, {"destinationId": FOLDER_ID, "extra": 1},
 ])
-def test_a_move_to_a_system_folder_or_with_another_body_is_refused_before_sending(payload):
+def test_a_move_to_a_well_known_folder_or_with_another_body_is_refused_before_sending(payload):
     graph_client, http = client()
     with pytest.raises(gm.MailboxError, match="carpeta del usuario"):
         graph_client.post_json(f"{ROOT}/me/messages/m1/move", payload)
@@ -207,20 +211,20 @@ def test_reads_are_retried_but_an_ambiguous_move_is_not():
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"ok": True}
     graph_client, http = client(Response(503), Response(payload={"id": "m1"}))
     with pytest.raises(gm.MailboxError, match="503"):
-        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"})
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID})
     assert len(http.requests) == 1
 
 
 def test_a_throttled_move_waits_because_graph_did_not_act():
     graph_client, http = client(Response(429, headers={"Retry-After": "1"}), Response(201, payload={"id": "m1"}))
-    assert graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"}) == {"id": "m1"}
+    assert graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID}) == {"id": "m1"}
     assert len(http.requests) == 2
 
 
 def test_a_lost_move_answer_is_not_repeated_but_a_lost_read_is():
     graph_client, http = client(httpx.ConnectError("caido"))
     with pytest.raises(gm.MailboxError, match="contactar"):
-        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"})
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID})
     assert len(http.requests) == 1
     graph_client, http = client(httpx.ConnectError("caido"), Response(payload={"value": []}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"value": []}

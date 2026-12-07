@@ -384,7 +384,9 @@ navegador, comprueba que Google concedió solo `gmail.modify` y guarda
 
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
-`POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
+`POST /v1.0/me/messages/{id}/move`, cuyo destino debe ser el id de una carpeta y
+nunca un nombre conocido de Graph como `deleteditems`, `archive` o
+`recoverableitemsdeletions`. Borrar, enviar, copiar, marcar como leído o
 crear carpetas se rechaza antes de salir del equipo. El token solo se envía a
 `graph.microsoft.com/v1.0`. Una ruta con segmentos `.` o `..` (también
 codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
