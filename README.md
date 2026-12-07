@@ -82,7 +82,7 @@ estas opciones a los comandos de Python.
 |---|---|---|
 | `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
 | `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el buzón principal (el Outlook del primer titular o, si no tiene, su primer buzón); con el nombre de un buzón de `runtime.json`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
-| `check-config` | Comprueba el paso 0 y la configuración del cierre | No |
+| `check-config` | Dice qué falta para el cierre (configuración, archivos de cliente, sesiones, paso 0, verificación de los buzones y Ollama), sin contactar el buzón | No |
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
 | `pilot [-ReadOnly]` | Prueba la lectura con un solo aviso | Sí, salvo con `-ReadOnly` |

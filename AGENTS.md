@@ -76,6 +76,7 @@ src/
                       local_panel.py (security checks every local web panel inherits),
                       pdf_errors.py (what pypdf raises on a damaged PDF),
                       gmail_auth.py (Google sign-in and token refresh, scope as a parameter),
+                      diagnosis.py (the "what is missing" message format every check-config uses),
                       lan_access.py (opt-in HTTPS access for paired devices of the home network)
   mail_invoices/      Hotmail invoices
   monthly_close/      monthly close through Microsoft Graph (Outlook) and the Gmail API
