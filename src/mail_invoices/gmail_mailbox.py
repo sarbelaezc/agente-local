@@ -173,7 +173,7 @@ def _text_body(payload: dict) -> str:
         return _decode(found["text/plain"]).decode("utf-8", "replace")
     if "text/html" in found:
         return re.sub(r"<[^>]+>", " ", _decode(found["text/html"]).decode("utf-8", "replace"))
-    raise MailboxError("Mensaje sin cuerpo reconocible.")
+    return ""  # an e-mail that only carries attachments has no body, as with Graph
 
 
 class GmailMailbox:

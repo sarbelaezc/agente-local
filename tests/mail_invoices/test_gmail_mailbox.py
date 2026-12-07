@@ -275,6 +275,14 @@ def test_gmail_message_reads_body_and_labels(box):
     assert detail.label_ids == frozenset({"INBOX", "UNREAD"})
 
 
+def test_gmail_message_without_a_text_part_has_an_empty_body_and_is_read(box, gmail):
+    gmail.messages["m1"]["payload"]["parts"] = [
+        {"mimeType": "application/pdf", "filename": "FE-1.pdf", "body": {"attachmentId": "a1", "size": 8}},
+    ]
+    detail = box.message("m1")
+    assert detail.body == "" and detail.subject == "Factura FE-1"
+
+
 def test_gmail_folder_of(box, gmail):
     assert box.folder_of("m1") == "INBOX"
     assert box.folder_of("zz") is None

@@ -581,6 +581,6 @@ def move_registered_message(
     message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
-        raise LookupError("Graph cambió la identidad del correo al moverlo; revisa el buzón a mano")
+        raise LookupError("El buzón cambió la identidad del correo al moverlo; revisa el buzón a mano")
     verify_destination(mailbox, message, folder)
     message["movement_status"] = "verified"
