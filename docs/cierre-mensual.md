@@ -80,7 +80,7 @@ Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 
 ## Primer uso
 
-Con la [configuración](configuracion.md#4-cierre-mensual-runtimejson-y-paso-0)
+Con la [configuración](configuracion.md#6-cierre-mensual-runtimejson-y-paso-0)
 completa (paso 0, `runtime.json`, sesión y recorrido validado):
 
 1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
@@ -107,7 +107,7 @@ de sesión de Google y esperan 15 minutos antes de leer (ver
 [Buzones de Gmail](#buzones-de-gmail)).
 
 Con `import -Red` el panel que se abre al terminar queda también disponible para tus
-[dispositivos emparejados](configuracion.md#11-paneles-desde-otros-dispositivos-opcional);
+[dispositivos emparejados](configuracion.md#12-paneles-desde-otros-dispositivos-opcional);
 la dirección y los códigos aparecen en la ventana de terminal del panel. Si ya hay un
 panel abierto sin `-Red`, se detiene antes de importar. Si el equipo no está en una
 red privada, lo importado se conserva, el panel no se abre y el comando termina con
@@ -505,7 +505,7 @@ descuentos de nómina no tienen hora.
 
 ## Conciliar extractos
 
-Requiere `statements.json` ([configuración](configuracion.md#6-extractos-créditos-e-informes-de-invesbot-opcional)).
+Requiere `statements.json` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
 Se ejecuta con cada `scan` o `import` (sin `-ReadOnly`) y con la tarea programada,
 desde el 1 de enero del año en que empieza la lectura. No hay un comando aparte:
 para conciliar ahora, corre un `import`.
@@ -885,7 +885,7 @@ lista. Decisiones e importes no cambian; las sugerencias conservan su origen.
 
 ## Cierre y tarea programada
 
-La [tarea programada](configuracion.md#9-tarea-programada-del-cierre-opcional)
+La [tarea programada](configuracion.md#10-tarea-programada-del-cierre-opcional)
 corre el **día 2 de cada mes a las 22:00** y cierra el mes anterior, así ya llegaron
 los avisos de las compras de su último día. Si el equipo estaba apagado o sin tu
 sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
@@ -944,7 +944,7 @@ $env:PYTHONPATH = "src"
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
 equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
 desplazarte. Todo se muestra en la moneda del cierre (COP): las compras en
 dólares cuentan con la tasa que les pusiste al decidirlas, y las que aún no la

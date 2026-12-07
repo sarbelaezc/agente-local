@@ -1,11 +1,11 @@
-# Facturas electrónicas de Hotmail
+# Facturas electrónicas de Hotmail o Gmail
 
-Encuentra en la Bandeja de entrada de Hotmail los correos con facturas, extrae sus
+Encuentra en la Bandeja de entrada de Hotmail o Gmail los correos con facturas, extrae sus
 datos, te los muestra en un panel local para que los revises y, solo con tu
 aprobación, registra cada factura en tu Excel y mueve el correo a su carpeta.
 
 Para instalar y configurar, ver
-[configuracion.md](configuracion.md#7-facturas-settingsyaml).
+[configuracion.md](configuracion.md#8-facturas-settingsyaml).
 
 - [Cómo funciona](#cómo-funciona)
 - Tareas:
@@ -140,7 +140,7 @@ Azure o el archivo de cliente de Google, la sesión del buzón de facturas
 `invoices.ocr` está en la configuración, el ejecutable de Tesseract.
 
 Solo mira archivos locales y el Ollama local: no contacta el buzón, no inicia
-Ollama y no escribe nada.
+Ollama y no escribe datos: solo deja su registro de ejecución.
 
 ## Limpiar lotes
 
@@ -201,9 +201,9 @@ Se abre en el navegador en `http://127.0.0.1:<puerto libre>/` y se cierra al
 terminar, con el mismo estilo del panel del cierre mensual y tema claro u oscuro.
 Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)).
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)).
 Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Santi (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+ejemplo «Ana (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
 si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas

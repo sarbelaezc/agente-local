@@ -6,7 +6,7 @@ Agente personal que corre en tu equipo Windows para dos tareas financieras:
   Outlook y Gmail de los titulares del hogar, propone cada movimiento y te deja decidir en un
   panel local cuánto fue gasto personal, familiar, ingreso o inversión.
 - **Facturas electrónicas:** encuentra las facturas que llegan al correo de
-  Hotmail, las registra en tu Excel y archiva cada correo en su carpeta.
+  Hotmail o Gmail, las registra en tu Excel y archiva cada correo en su carpeta.
 
 Cómo trabaja:
 
@@ -23,7 +23,7 @@ Cómo trabaja:
 | Funcionalidad | Estado | Comando principal | Guía |
 |---|---|---|---|
 | Cierre mensual de gastos | Estable; en uso con datos reales de 2026, incluido el cierre programado de noviembre | `.\scripts\agente-local.ps1 import` | [docs/cierre-mensual.md](docs/cierre-mensual.md) |
-| Facturas electrónicas de Hotmail | En uso con el buzón real | `.\scripts\agente-local.ps1 invoices` | [docs/facturas.md](docs/facturas.md) |
+| Facturas electrónicas de Hotmail o Gmail | En uso con el buzón real de Hotmail; Gmail pendiente de validar con un buzón real | `.\scripts\agente-local.ps1 invoices` | [docs/facturas.md](docs/facturas.md) |
 
 Lo verificado y lo pendiente de cada una está en la sección **Estado** de su guía.
 
@@ -40,23 +40,34 @@ Requisitos: Windows, Git, Python 3.12 o posterior y Ollama.
    .\scripts\bootstrap.ps1
    ```
 
+   El script comprueba Python, crea la configuración inicial desde las plantillas
+   (solo si no existe) y avisa si falta Ollama, su modelo o Tesseract.
 2. Descarga el modelo, una sola vez: `ollama pull qwen2.5:7b`. No hace falta
    iniciar Ollama a mano; el lanzador lo hace.
 3. Comprueba la instalación sin credenciales ni datos personales:
    `.\.venv\Scripts\python.exe -m pytest`.
-4. Configura la funcionalidad que vayas a usar siguiendo
-   [docs/configuracion.md](docs/configuracion.md): la app de Microsoft (común a
-   ambas), los archivos locales y, si aplica, los titulares del hogar, los buzones de Gmail y el OCR.
-5. Primer uso:
+4. Elige tus buzones y crea tus propias credenciales siguiendo
+   [docs/configuracion.md](docs/configuracion.md#3-elegir-buzones): tu app de
+   Azure para Outlook o tu cliente OAuth de Google para Gmail (nunca los de otra
+   persona), y completa `runtime.json` (cierre) y/o `settings.yaml` (facturas).
+5. Comprueba la configuración; cada comando dice qué falta y qué hacer:
+
+   ```powershell
+   .\scripts\agente-local.ps1 check-config            # cierre mensual
+   .\scripts\agente-local.ps1 invoices-check-config   # facturas
+   ```
+
+6. Primer uso:
 
    ```powershell
    # Cierre mensual
-   .\scripts\agente-local.ps1 login                    # sesión de Microsoft
+   .\scripts\agente-local.ps1 login                    # sesión del Outlook del primer titular
+   .\scripts\agente-local.ps1 login -Mailbox gmail     # un buzón de Gmail (nombre de runtime.json)
    .\scripts\agente-local.ps1                          # panel: completa el paso 0
    .\scripts\agente-local.ps1 import                   # lee los avisos y abre el panel
 
    # Facturas
-   .\scripts\agente-local.ps1 login -Mailbox facturas  # sesión de Microsoft de facturas
+   .\scripts\agente-local.ps1 login -Mailbox facturas  # sesión del buzón de facturas
    .\scripts\agente-local.ps1 invoices                 # revisa y aprueba un lote
    ```
 
@@ -69,8 +80,8 @@ estas opciones a los comandos de Python.
 
 | Comando | Qué hace | Ollama |
 |---|---|---|
-| `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#11-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
-| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el Outlook del primer titular; con el nombre de un buzón de `runtime.json`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
+| `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
+| `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el buzón principal (el Outlook del primer titular o, si no tiene, su primer buzón); con el nombre de un buzón de `runtime.json`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
 | `check-config` | Comprueba el paso 0 y la configuración del cierre | No |
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
@@ -129,6 +140,11 @@ También puedes habilitarlo solo para la terminal actual con
   con uno histórico, conserva su ID y su decisión; dos IDs guardados para el mismo
   pago detienen la ejecución sin guardar cambios de ese crédito. Al unir categorías se actualizan
   también las sugerencias guardadas.
+- **Bancos sin Ollama.** Se leen con reglas deterministas las frases fijas de
+  los avisos de Bancolombia, los extractos del banco y de Protección y los
+  informes de Invesbot; los avisos de otros bancos solo se interpretan con Ollama
+  (y se validan contra el texto). Detalle en
+  [docs/cierre-mensual.md](docs/cierre-mensual.md#frases-del-banco-leídas-sin-ollama).
 - **Seguridad.** El cliente de Graph solo hace peticiones `GET` y el de Gmail
   usa el permiso `gmail.readonly`: nunca envía, mueve ni marca correos. Solo abre
   mensajes de remitentes aprobados y no guarda cuerpos de correo. Toda decisión
@@ -136,17 +152,19 @@ También puedes habilitarlo solo para la terminal actual con
 
 ## Facturas electrónicas
 
-- **Alcance.** Busca en la Bandeja de entrada de Hotmail los correos con
-  facturas (XML, PDF o ZIP), extrae sus datos (XML de la DIAN, texto del PDF,
+- **Alcance.** Busca en la Bandeja de entrada de Hotmail (Outlook) o de Gmail,
+  según `invoices.provider`, los correos con facturas (XML, PDF o ZIP), extrae sus datos (XML de la DIAN, texto del PDF,
   OCR y Ollama para lo que falte), propone la carpeta y, tras tu aprobación,
-  registra cada factura en el Excel y mueve el correo.
-- **Configuración.** Sección `invoices` de `config\settings.yaml`: app de
-  Microsoft, libro de Excel, OCR, Ollama, remitentes excluidos y aprobador. Ver
+  registra cada factura en el Excel y mueve el correo (en Gmail, le pone la
+  etiqueta de la carpeta y lo quita de la Bandeja de entrada).
+- **Configuración.** Sección `invoices` de `config\settings.yaml`: proveedor
+  (`provider: graph` por defecto, o `gmail`), app de Microsoft o cliente de Google, libro de Excel, OCR, Ollama, remitentes excluidos y aprobador. Ver
   [docs/configuracion.md](docs/configuracion.md).
-- **Uso.** `invoices` abre el panel de revisión con un lote; `invoices -Resume`
+- **Uso.** `login -Mailbox facturas` inicia la sesión del buzón elegido;
+  `invoices-check-config` dice qué falta. `invoices` abre el panel de revisión con un lote; `invoices -Resume`
   retoma lo aprobado. Ver [docs/facturas.md](docs/facturas.md).
-- **Seguridad.** Aunque la app tiene `Mail.ReadWrite`, el cliente solo lee y
-  mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
+- **Seguridad.** Con Outlook la app tiene `Mail.ReadWrite` y con Gmail el permiso
+  es `gmail.modify`; en ambos el cliente solo lee y mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
   correo se mueve solo después de verificar su registro en el Excel, y si su
   cuerpo cambió desde la aprobación, se bloquea. Cerrar cancela solo antes de
   guardar la aprobación; una aprobación guardada continúa aunque cierres el panel.
@@ -157,12 +175,12 @@ Los datos del agente viven en `.local` dentro del proyecto y la configuración
 de facturas en `config\settings.yaml`; Git ignora ambos. Para guardar los datos
 en otro lugar, define la variable de entorno `AGENTE_LOCAL_DATA` con esa
 carpeta: `config\settings.yaml` sigue en `config`, así que ajusta sus rutas que
-apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#10-carpeta-de-datos)).
+apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-de-datos)).
 
 | Ruta | Contenido |
 |---|---|
 | `.local\MonthlyCloseAgent\` | `runtime.json`, `close.sqlite3` (movimientos, decisiones, reglas y auditoría) y sus 3 copias más recientes, sesiones de Microsoft y Google, `statements.json` (contraseñas de los extractos de cada titular), `credit_ledgers.json`, `invesbot\` (los informes PDF de Invesbot, en una carpeta por titular) y `last-close.txt` |
-| `.local\MailInvoiceAgent\` | Sesión de Microsoft de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes) y `tessdata` |
+| `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes) y `tessdata` |
 | `.local\red-local\` | Solo si usas `-Red`: el certificado de la red de casa y su clave, el certificado del servidor y los dispositivos emparejados de cada panel (solo un resumen de su sesión) |
 | `…\logs\` (en cada carpeta) | Un registro por ejecución; se conservan los 10 más recientes |
 | `config\settings.yaml` | Configuración de facturas (también ignorada por Git) |
@@ -180,7 +198,7 @@ apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#10-carpeta-de-d
   abras con `-Red`. Entonces también responden por HTTPS en tu red privada, pero
   solo a los dispositivos que emparejas con un código que aparece en la terminal;
   sus cambios quedan registrados con el nombre del dispositivo. Ver
-  [docs/configuracion.md](docs/configuracion.md#11-paneles-desde-otros-dispositivos-opcional).
+  [docs/configuracion.md](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional).
 - **Borrar datos.** Con el agente cerrado, borra la carpeta de la funcionalidad
   en `.local`. En facturas, `invoices-cleanup` borra solo los estados de lotes
   que ya no hacen falta.

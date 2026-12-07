@@ -1,26 +1,33 @@
 # Configuración
 
-Guía para dejar el agente listo en un equipo Windows. Se sigue una vez; después
-solo se vuelve a ella para cambiar algo. Todos los comandos se ejecutan desde la
-raíz del proyecto en PowerShell.
+Recorrido para dejar el agente listo en un equipo Windows, desde cero y con tus
+propias cuentas. Se sigue una vez; después solo se vuelve a él para cambiar algo.
+Todos los comandos se ejecutan desde la raíz del proyecto en PowerShell.
 
-- [1. Instalar el proyecto](#1-instalar-el-proyecto)
+Cada persona crea **su propia** app de Azure (Outlook) y/o **su propio** cliente
+OAuth de Google (Gmail). Nunca uses ni compartas los de otra persona: el
+identificador y el archivo de cliente son de quien los creó y llevan su cuenta
+como usuario de prueba.
+
+- [1. Requisitos e instalación](#1-requisitos-e-instalación)
 - [2. Ollama](#2-ollama)
-- [3. App de Microsoft (ambas funcionalidades)](#3-app-de-microsoft-ambas-funcionalidades)
-- [4. Cierre mensual: runtime.json y paso 0](#4-cierre-mensual-runtimejson-y-paso-0)
-- [5. Buzones de Gmail (opcional)](#5-buzones-de-gmail-opcional)
-- [6. Extractos, créditos e informes de Invesbot (opcional)](#6-extractos-créditos-e-informes-de-invesbot-opcional)
-- [7. Facturas: settings.yaml](#7-facturas-settingsyaml)
-- [8. OCR para PDF escaneados (opcional)](#8-ocr-para-pdf-escaneados-opcional)
-- [9. Tarea programada del cierre (opcional)](#9-tarea-programada-del-cierre-opcional)
-- [10. Carpeta de datos](#10-carpeta-de-datos)
-- [11. Paneles desde otros dispositivos (opcional)](#11-paneles-desde-otros-dispositivos-opcional)
+- [3. Elegir buzones](#3-elegir-buzones)
+- [4. App de Microsoft (Outlook)](#4-app-de-microsoft-outlook)
+- [5. Cliente de Google (Gmail)](#5-cliente-de-google-gmail)
+- [6. Cierre mensual: runtime.json y paso 0](#6-cierre-mensual-runtimejson-y-paso-0)
+- [7. Extractos, créditos e informes de Invesbot (opcional)](#7-extractos-créditos-e-informes-de-invesbot-opcional)
+- [8. Facturas: settings.yaml](#8-facturas-settingsyaml)
+- [9. OCR para PDF escaneados (opcional)](#9-ocr-para-pdf-escaneados-opcional)
+- [10. Tarea programada del cierre (opcional)](#10-tarea-programada-del-cierre-opcional)
+- [11. Carpeta de datos](#11-carpeta-de-datos)
+- [12. Paneles desde otros dispositivos (opcional)](#12-paneles-desde-otros-dispositivos-opcional)
 
-## 1. Instalar el proyecto
+## 1. Requisitos e instalación
 
 1. Instala Git, Python 3.12 o posterior y Ollama.
 2. Clona el repositorio y ejecuta el script de preparación. Comprueba que hay
-   Python 3.12 o posterior (si falta, se detiene con la dirección de descarga),
+   Python 3.12 o posterior (con `py -3` o `python`; si falta, se detiene con la
+   dirección de descarga),
    crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
    Chromium para las pruebas del panel. Después crea la configuración inicial a
    partir de las plantillas (`runtime.json` en la carpeta de datos y
@@ -42,6 +49,8 @@ raíz del proyecto en PowerShell.
 
    La configuración de pytest usa captura `sys`; no la cambies a `fd`, porque
    las pruebas gráficas de Windows fallan.
+
+Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
 Para actualizar las dependencias más adelante:
 `.\.venv\Scripts\python.exe -m pip install -e ".[dev]"`.
@@ -70,10 +79,37 @@ Se evaluó `qwen3.5:9b` para facturas y se descartó: dio las mismas respuestas,
 pero tardó 76,7 s en completar campos y 104,2 s en clasificar, frente a 7,4 s y
 2,8 s con `qwen2.5:7b`, por su razonamiento previo a la respuesta.
 
-## 3. App de Microsoft (ambas funcionalidades)
+Para comprobarlo: `.\scriptsgente-local.ps1 check-config` (cierre) o
+`.\scriptsgente-local.ps1 invoices-check-config` (facturas) dicen si Ollama
+responde y tiene el modelo.
 
-Las dos funcionalidades usan **una misma app registrada** en Azure. Registrarla
-y consultar correo no tiene costo.
+## 3. Elegir buzones
+
+Decide de qué correo lee cada funcionalidad. Las dos son independientes: pueden
+usar el mismo proveedor o distintos.
+
+| Funcionalidad | Proveedor | Qué necesitas | Sección |
+|---|---|---|---|
+| Cierre mensual | Outlook (Microsoft Graph, permiso `Mail.Read`) | Tu app de Azure | [4](#4-app-de-microsoft-outlook) |
+| Cierre mensual | Gmail (permiso `gmail.readonly`) | Tu cliente OAuth de Google | [5](#5-cliente-de-google-gmail) |
+| Facturas | Outlook o Hotmail (`provider: graph`, por defecto; permiso `Mail.ReadWrite`) | Tu app de Azure | [4](#4-app-de-microsoft-outlook) |
+| Facturas | Gmail (`provider: gmail`; permiso `gmail.modify`) | Tu cliente OAuth de Google | [5](#5-cliente-de-google-gmail) |
+
+- El cierre puede leer **varios buzones a la vez** (Outlook y Gmail de uno o más
+  titulares). El buzón principal es el Outlook del primer titular o, si no tiene,
+  el primer buzón de ese titular. Con solo Gmail no hace falta la app de Azure.
+- Las facturas usan **un solo buzón**, de Outlook o de Gmail.
+- Si usas Outlook en las dos funcionalidades, **una sola app de Azure** sirve para
+  ambas.
+
+Después de la sección 4 y/o la 5, sigue con la
+[6](#6-cierre-mensual-runtimejson-y-paso-0) (cierre) y/o la
+[8](#8-facturas-settingsyaml) (facturas).
+
+## 4. App de Microsoft (Outlook)
+
+Registrarla y consultar correo no tiene costo. Hazlo una vez, con la cuenta de
+Microsoft que usarás en el agente.
 
 1. Si tu cuenta personal de Microsoft no tiene directorio de Microsoft Entra, el
    portal muestra el error `AADSTS16000`. Crea antes una cuenta gratuita de Azure,
@@ -83,20 +119,55 @@ y consultar correo no tiene costo.
    - Tipos de cuenta: debe admitir cuentas personales de Microsoft.
    - Redirect URI: plataforma «Aplicaciones móviles y de escritorio» con
      `http://localhost`.
-3. En **API permissions**, agrega los permisos delegados de Microsoft Graph
-   `Mail.Read` (cierre mensual) y `Mail.ReadWrite` (facturas, que mueve correos).
+3. En **API permissions**, agrega los permisos delegados de Microsoft Graph:
+   - `Mail.Read`, para el cierre mensual.
+   - `Mail.ReadWrite`, **solo si usas facturas con Outlook** (el agente mueve los
+     correos aprobados).
 4. No crees secretos de cliente. Copia el `Application (client) ID`: no es un
-   secreto y va en `runtime.json` y en `settings.yaml`.
+   secreto. Va en `graph_client_id` de `runtime.json` (cierre) y de `settings.yaml`
+   (facturas).
 
-**Por qué es seguro compartirla.** Como la app tiene `Mail.ReadWrite`, los tokens
-de cualquiera de las dos funcionalidades pueden llevar ese permiso. Por eso cada
-cliente limita en su código lo que hace: el del cierre mensual solo envía `GET`,
-y el de facturas solo lee y mueve. Cada funcionalidad guarda su propia sesión, y
-los tokens solo se envían a `graph.microsoft.com/v1.0`.
+**Por qué es seguro usar una sola app para ambas.** Como la app puede tener
+`Mail.ReadWrite`, los tokens de cualquiera de las dos funcionalidades pueden
+llevar ese permiso. Por eso cada cliente limita en su código lo que hace: el del
+cierre mensual solo envía `GET`, y el de facturas solo lee y mueve. Cada
+funcionalidad guarda su propia sesión, y los tokens solo se envían a
+`graph.microsoft.com/v1.0`.
 
-## 4. Cierre mensual: runtime.json y paso 0
+## 5. Cliente de Google (Gmail)
 
-1. Crea la configuración técnica y abre el panel:
+Hazlo una vez, con la cuenta de Google que usarás (o una tuya, si el buzón es de
+otra persona), en [console.cloud.google.com](https://console.cloud.google.com):
+
+1. Crea un proyecto y habilita la **Gmail API**.
+2. En la pantalla de consentimiento de OAuth elige tipo **Externo** y añade a cada
+   cuenta de Gmail que usarás como **usuario de prueba**.
+3. En Credenciales, crea un **ID de cliente de OAuth** de tipo **App de
+   escritorio** y descarga el JSON. Guárdalo con el nombre y en la carpeta que
+   corresponda; no lo subas a Git:
+   - Cierre mensual (permiso `gmail.readonly`):
+     `.local\MonthlyCloseAgent\gmail_client_secret.json`.
+   - Facturas (permiso `gmail.modify`):
+     `.local\MailInvoiceAgent\gmail_client_secret.json`, o la ruta que indiques en
+     `invoices.gmail_client_secrets`.
+
+   Puedes usar el mismo cliente en ambas rutas; el permiso se pide al iniciar
+   sesión y cada funcionalidad solo pide el suyo.
+
+Con la app en estado **Testing**, Google emite sesiones que
+[caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
+tendrás que volver a iniciar sesión casi en cada cierre. Pasarla a **In
+production** sin verificar muestra la pantalla de app no verificada y limita la
+app a 100 usuarios; no está comprobado si eso basta para uso personal. Hoy la app
+está en Testing.
+
+El agente rechaza una sesión si Google concede cualquier permiso distinto del que
+pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas).
+
+## 6. Cierre mensual: runtime.json y paso 0
+
+1. Crea la configuración técnica y abre el panel (el script de la sección 1 ya
+   pudo crearla):
 
    ```powershell
    $data = ".local\MonthlyCloseAgent"
@@ -104,18 +175,9 @@ los tokens solo se envían a `graph.microsoft.com/v1.0`.
    if (-not (Test-Path (Join-Path $data "runtime.json"))) {
      Copy-Item config\monthly-close.example.json (Join-Path $data "runtime.json")
    }
-   .\scripts\agente-local.ps1
    ```
 
-2. En el panel, completa el **paso 0**: ubicación y zona horaria, alias de tus
-   cuentas, cuentas excluidas, etiqueta para transferencias, tratamiento de ahorros
-   y de transferencias a personas, moneda, categorías, remitentes exactos de los
-   avisos del banco y autorización para contenido confidencial. Usa alias: no
-   escribas números de cuenta, contraseñas ni tokens. Sin este paso la lectura
-   queda bloqueada. Las categorías no vienen precargadas; una lista inicial
-   recomendada es `Domicilios y restaurantes`, `Compras`, `Salud y farmacia`,
-   `Transporte`, `Suscripciones`, `Mercado y tiendas` y `Otros gastos`.
-3. Completa `runtime.json`:
+2. Completa `runtime.json`. Con **solo Outlook**:
 
    ```json
    {
@@ -128,31 +190,111 @@ los tokens solo se envían a `graph.microsoft.com/v1.0`.
    }
    ```
 
+   Con **solo Gmail** no hay `graph_client_id` ni `folder_scan_verified`; el buzón
+   se declara en `mailboxes` (ver [Buzones](#buzones-en-runtimejson)):
+
+   ```json
+   {
+     "ollama_url": "http://127.0.0.1:11434",
+     "ollama_model": "qwen2.5:7b",
+     "max_messages": 200,
+     "mailboxes": [
+       {"name": "gmail", "provider": "gmail", "owner": "titular1",
+        "address": "<correo de Gmail>", "verified": false}
+     ]
+   }
+   ```
+
    | Clave | Uso |
    |---|---|
+   | `graph_client_id` | `Application (client) ID` de tu app de Azure. Solo se exige si algún buzón es de Outlook |
    | `graph_authority` | `consumers` (por defecto, cuentas personales) o `common` |
    | `max_messages` | Máximo de filas que lista un recorrido, sumando todas las carpetas (hasta 10000). Si se supera, se detiene sin saltarse carpetas. Una primera sincronización grande puede necesitar más |
-   | `folder_scan_verified` | `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada |
+   | `folder_scan_verified` | Verificación del Outlook: `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada de ese buzón |
    | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
-   | `mailboxes` | Lista de buzones; ver [Buzones de Gmail](#5-buzones-de-gmail-opcional). Sin ella se lee solo el Outlook del primer titular |
+   | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-runtimejson). Sin ella se lee solo el Outlook del primer titular |
 
-4. Inicia sesión. Se abre la página de Microsoft en el navegador del sistema; el
-   agente no ve tu contraseña ni interviene en MFA o captcha:
+3. Abre el panel y completa el **paso 0**: ubicación y zona horaria, alias de tus
+   cuentas, cuentas excluidas, etiqueta para transferencias, tratamiento de ahorros
+   y de transferencias a personas, moneda, categorías, remitentes exactos de los
+   avisos del banco y autorización para contenido confidencial. Usa alias: no
+   escribas números de cuenta, contraseñas ni tokens. Sin este paso la lectura
+   queda bloqueada. Las categorías no vienen precargadas; una lista inicial
+   recomendada es `Domicilios y restaurantes`, `Compras`, `Salud y farmacia`,
+   `Transporte`, `Suscripciones`, `Mercado y tiendas` y `Otros gastos`.
+
+   ```powershell
+   .\scripts\agente-local.ps1
+   ```
+
+4. Inicia sesión. Se abre la página del proveedor en el navegador del sistema; el
+   agente no ve tu contraseña ni interviene en MFA o captcha. Sin `-Mailbox` es el
+   Outlook del primer titular; con `-Mailbox <nombre>`, ese buzón:
 
    ```powershell
    .\scripts\agente-local.ps1 login
+   .\scripts\agente-local.ps1 login -Mailbox gmail
    ```
 
 5. **Valida el recorrido antes de importar.** Este comando lista solo metadatos
-   (no abre mensajes ni usa Ollama) y comprueba que cada carpeta coincida con su
-   total:
+   (no abre mensajes ni usa Ollama) y comprueba por buzón que cada carpeta
+   coincida con su total:
 
    ```powershell
    .\scripts\agente-local.ps1 scan -ReadOnly -Start 2026-10-01 -End 2026-11-01
    ```
 
-   Si todo cuadra, cambia `folder_scan_verified` a `true`. Luego sigue con
-   [Primer uso](cierre-mensual.md#primer-uso) en la guía del cierre.
+   Si todo cuadra, marca el buzón como verificado: `folder_scan_verified` a `true`
+   (Outlook) o `verified` a `true` en su entrada de `mailboxes` (Gmail).
+   Luego sigue con [Primer uso](cierre-mensual.md#primer-uso) en la guía del cierre.
+
+6. Comprueba la configuración:
+
+   ```powershell
+   .\scripts\agente-local.ps1 check-config
+   ```
+
+   Imprime el primer faltante, en el orden en que se configura, con su siguiente
+   paso y la sección de esta guía; repite hasta que diga que está lista. No
+   contacta ningún buzón.
+
+### Buzones en runtime.json
+
+`mailboxes` declara cada buzón que lee el cierre. Ejemplo con un Outlook y un
+Gmail de dos titulares:
+
+```json
+{
+  "graph_client_id": "<Application (client) ID>",
+  "folder_scan_verified": true,
+  "owners": [{"name": "<nombre del primer titular>"}, {"name": "<nombre del segundo titular>"}],
+  "mailboxes": [
+    {"name": "outlook", "provider": "graph", "owner": "titular1"},
+    {"name": "gmail", "provider": "gmail", "owner": "titular2",
+     "address": "<correo de Gmail del titular>", "verified": false}
+  ]
+}
+```
+
+| Clave | Significado |
+|---|---|
+| `name` | Nombre del buzón (minúsculas, números y guiones). Se usa en `login -Mailbox`. `facturas` está reservado |
+| `provider` | `graph` (Outlook) o `gmail` |
+| `owner` | Clave del titular (`titular1`, `titular2`…; ver [Titulares del hogar](#titulares-del-hogar)): titular de todo lo que se importa desde ese buzón |
+| `verified` | Solo Gmail. `true` tras revisar `scan -ReadOnly`; mientras sea `false` no se importa nada. Outlook usa `folder_scan_verified` |
+| `address` | Solo Gmail. Correo exacto de la cuenta: se rechaza un inicio de sesión con otra. Necesario para que la tarea programada pueda pedir un nuevo inicio de sesión |
+| `token_cache` | Opcional. Archivo de sesión (por defecto `graph_token_cache.bin` y `gmail_token_<name>.json`) |
+| `client_secrets` | Opcional, solo Gmail. Por defecto `gmail_client_secret.json` |
+| `origin` | Opcional. Forma parte de la identidad de cada mensaje (por defecto `outlook.live.com` y `mail.google.com`). No lo cambies después de importar: volvería a importar todo |
+| `accounts`, `excluded_accounts` | Opcional. Alias de cuentas de ese titular para Ollama; si faltan, se usan los del paso 0 |
+
+El buzón principal, que leen por defecto `pilot` y `login` sin `-Mailbox`, es el
+Outlook del primer titular o, si ese titular no tiene Outlook, su primer buzón. Los
+remitentes aprobados del paso 0 valen para todos los buzones. Cada buzón se
+verifica por separado y el cierre no importa de uno hasta que lo esté.
+
+El recorrido de solo lectura muestra, por buzón, cuántos mensajes listó y cuántos
+son de remitentes aprobados. Revísalo antes de marcar el buzón como verificado.
 
 ### Titulares del hogar
 
@@ -207,69 +349,7 @@ veces. Después de la migración puedes quitar `previous_key`; si la dejas, no
 vuelve a migrar. Una `previous_key` que contradiga la migración ya hecha detiene
 el cierre.
 
-## 5. Buzones de Gmail (opcional)
-
-Un titular puede tener su buzón en Gmail.
-
-**Crear el cliente de Google** (una vez, con la cuenta de ese titular o la tuya), en
-[console.cloud.google.com](https://console.cloud.google.com):
-
-1. Crea un proyecto y habilita la **Gmail API**.
-2. En la pantalla de consentimiento de OAuth elige tipo **Externo** y añade a
-   cada titular con Gmail como usuario de prueba.
-3. En Credenciales, crea un **ID de cliente de OAuth** de tipo **App de
-   escritorio** y descarga el JSON como
-   `.local\MonthlyCloseAgent\gmail_client_secret.json`. No lo subas a Git.
-
-Con la app en estado **Testing**, Google emite sesiones que
-[caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
-El titular tendrá que volver a iniciar sesión casi en cada cierre. Pasarla a **In
-production** sin verificar muestra la pantalla de app no verificada y limita la
-app a 100 usuarios; no está comprobado si eso basta para `gmail.readonly` en uso
-personal. Hoy la app está en Testing.
-
-**Agregar el buzón** en `runtime.json`:
-
-```json
-{
-  "graph_client_id": "<Application (client) ID>",
-  "folder_scan_verified": true,
-  "owners": [{"name": "<nombre del primer titular>"}, {"name": "<nombre del segundo titular>"}],
-  "mailboxes": [
-    {"name": "outlook", "provider": "graph", "owner": "titular1"},
-    {"name": "gmail", "provider": "gmail", "owner": "titular2",
-     "address": "<correo de Gmail del titular>", "verified": false}
-  ]
-}
-```
-
-| Clave | Significado |
-|---|---|
-| `name` | Nombre del buzón (minúsculas, números y guiones). Se usa en `login -Mailbox`. `facturas` está reservado |
-| `provider` | `graph` (Outlook) o `gmail` |
-| `owner` | Clave del titular (`titular1`, `titular2`…; ver [Titulares del hogar](#titulares-del-hogar)): titular de todo lo que se importa desde ese buzón |
-| `verified` | Solo Gmail. `true` tras revisar `scan -ReadOnly`; mientras sea `false` no se importa nada. Outlook usa `folder_scan_verified` |
-| `address` | Solo Gmail. Correo exacto de la cuenta: se rechaza un inicio de sesión con otra. Necesario para que la tarea programada pueda pedir un nuevo inicio de sesión |
-| `token_cache` | Opcional. Archivo de sesión (por defecto `graph_token_cache.bin` y `gmail_token_<name>.json`) |
-| `client_secrets` | Opcional, solo Gmail. Por defecto `gmail_client_secret.json` |
-| `origin` | Opcional. Forma parte de la identidad de cada mensaje (por defecto `outlook.live.com` y `mail.google.com`). No lo cambies después de importar: volvería a importar todo |
-| `accounts`, `excluded_accounts` | Opcional. Alias de cuentas de ese titular para Ollama; si faltan, se usan los del paso 0 |
-
-Un Outlook del primer titular (`owner` `titular1`) es obligatorio. El piloto lee solo ese buzón. Los remitentes aprobados del paso 0
-valen para todos los buzones.
-
-**Iniciar sesión y validar.** El titular inicia sesión en su navegador; si Google
-concede cualquier permiso distinto de `gmail.readonly`, la sesión no se guarda.
-
-```powershell
-.\scripts\agente-local.ps1 login -Mailbox gmail
-.\scripts\agente-local.ps1 scan -ReadOnly -Start 2026-11-01 -End 2026-12-01
-```
-
-El recorrido de solo lectura muestra, por buzón, cuántos mensajes listó y cuántos
-son de remitentes aprobados. Revísalo y cambia `verified` a `true`.
-
-## 6. Extractos, créditos e informes de Invesbot (opcional)
+## 7. Extractos, créditos e informes de Invesbot (opcional)
 
 **Extractos del banco y de Protección.** Crea
 `.local\MonthlyCloseAgent\statements.json`:
@@ -320,13 +400,13 @@ PDF en `.local\MonthlyCloseAgent\invesbot\<clave del titular>` (`invesbot\titula
 `invesbot\titular2`…), según de quién sea el plan: el titular es el de la carpeta. No hay archivo de configuración ni
 contraseña. `scan`, `import` y el cierre programado (sin `-ReadOnly`) los leen en cada
 ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
-([10. Carpeta de datos](#10-carpeta-de-datos)). Uso en
+([11. Carpeta de datos](#11-carpeta-de-datos)). Uso en
 [Informes de Invesbot](cierre-mensual.md#informes-de-invesbot).
 
-## 7. Facturas: settings.yaml
+## 8. Facturas: settings.yaml
 
-1. Crea la configuración si no existe (no copies la plantilla encima de una
-   configuración tuya):
+1. Crea la configuración si no existe (el script de la sección 1 ya pudo crearla;
+   no copies la plantilla encima de una configuración tuya):
 
    ```powershell
    if (-not (Test-Path "config\settings.yaml")) {
@@ -334,12 +414,44 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    }
    ```
 
-2. Completa la sección `invoices`:
+2. Elige el proveedor con `invoices.provider` y completa la sección `invoices`.
+   Con **Outlook** (`graph`, el valor por defecto; la app de la
+   [sección 4](#4-app-de-microsoft-outlook) con `Mail.ReadWrite`):
+
+   ```yaml
+   invoices:
+     provider: graph
+     graph_client_id: "<Application (client) ID>"
+     graph_authority: consumers
+     workbook: "C:\Ruta\Resumen_Facturas.xlsx"
+     sheet: Hoja1
+     approver: "<tu nombre>"
+     ollama:
+       url: http://127.0.0.1:11434
+       model: qwen2.5:7b
+   ```
+
+   Con **Gmail** (el cliente de la [sección 5](#5-cliente-de-google-gmail)); no
+   se usa `graph_client_id`:
+
+   ```yaml
+   invoices:
+     provider: gmail
+     gmail_client_secrets: ".local\MailInvoiceAgent\gmail_client_secret.json"
+     workbook: "C:\Ruta\Resumen_Facturas.xlsx"
+     sheet: Hoja1
+     approver: "<tu nombre>"
+     ollama:
+       url: http://127.0.0.1:11434
+       model: qwen2.5:7b
+   ```
 
    | Clave | Uso |
    |---|---|
-   | `graph_client_id` | El mismo `Application (client) ID` de `runtime.json` |
-   | `graph_authority` | `consumers` (por defecto) o `common` |
+   | `provider` | `graph` (por defecto) o `gmail` |
+   | `graph_client_id` | Solo con `graph`: el `Application (client) ID` de tu app de Azure (puede ser el mismo de `runtime.json`) |
+   | `graph_authority` | Solo con `graph`: `consumers` (por defecto) o `common` |
+   | `gmail_client_secrets` | Solo con `gmail`: ruta del JSON del cliente de Google (por defecto `.local\MailInvoiceAgent\gmail_client_secret.json`) |
    | `workbook`, `sheet` | Libro de Excel y hoja (`Hoja1`) donde se registran las facturas |
    | `backup_dir` | Carpeta de copias del libro; se conservan las 5 más recientes |
    | `approver` | Nombre que se precarga en «Aprobado por» |
@@ -355,17 +467,31 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    agrúpalos dentro de `invoices`. Un bloque global `ollama` antiguo se usa como
    endpoint compartido.
 
-3. Inicia sesión en el buzón de facturas:
+3. Con Gmail, crea en Gmail las **etiquetas** que usarás como carpetas (por
+   ejemplo `Facturas/Luz`): el agente nunca crea etiquetas y se detiene si falta
+   la del destino. Con Outlook usa las carpetas que ya tienes.
+
+4. Inicia sesión en el buzón de facturas:
 
    ```powershell
    .\scripts\agente-local.ps1 login -Mailbox facturas
    ```
 
-   La sesión queda en `.local\MailInvoiceAgent\graph_token_cache.bin`. Los lotes
-   nunca abren un navegador: si la sesión falta o venció, se detienen y piden
-   iniciar sesión.
+   La sesión queda en `.local\MailInvoiceAgent\graph_token_cache.bin` (Outlook) o
+   `.local\MailInvoiceAgent\gmail_token.json` (Gmail). Los lotes nunca abren un
+   navegador: si la sesión falta o venció, se detienen y piden iniciar sesión.
 
-## 8. OCR para PDF escaneados (opcional)
+5. Comprueba la configuración:
+
+   ```powershell
+   .\scripts\agente-local.ps1 invoices-check-config
+   ```
+
+   Imprime el primer faltante (configuración, cliente de Google o app de Azure,
+   sesión, libro, Ollama y, si configuraste `ocr`, Tesseract) con su siguiente
+   paso y la sección de esta guía. No contacta el buzón.
+
+## 9. OCR para PDF escaneados (opcional)
 
 Solo hace falta para facturas en PDF sin texto. Sin Tesseract, esas facturas
 quedan para revisión manual.
@@ -377,7 +503,7 @@ quedan para revisión manual.
    `C:\Program Files\Tesseract-OCR\tessdata`.
 3. Ajusta `invoices.ocr` en `settings.yaml` si usas otras rutas.
 
-## 9. Tarea programada del cierre (opcional)
+## 10. Tarea programada del cierre (opcional)
 
 Después de configurar y validar los buzones, instala la tarea en el Programador
 de tareas de Windows (persiste aunque cierres VS Code):
@@ -391,7 +517,7 @@ Get-ScheduledTaskInfo -TaskName "AgenteLocal-MonthlyClose"
 Para quitarla: `.\scripts\register-monthly-close.ps1 -Remove`. Qué hace y cuándo:
 [Cierre y tarea programada](cierre-mensual.md#cierre-y-tarea-programada).
 
-## 10. Carpeta de datos
+## 11. Carpeta de datos
 
 Por defecto todo se guarda en `.local` dentro del proyecto. Para usar otra
 carpeta, define la variable de entorno `AGENTE_LOCAL_DATA` con esa ruta y ajusta
@@ -413,7 +539,7 @@ Los estados de lotes de facturas dependen de la app (`graph_client_id`), el libr
 y la hoja. Si cambias alguno, los lotes guardados dejan de reconocerse; la
 [limpieza de lotes](facturas.md#limpiar-lotes) los borra.
 
-## 11. Paneles desde otros dispositivos (opcional)
+## 12. Paneles desde otros dispositivos (opcional)
 
 Los paneles escuchan solo en tu equipo. Con `-Red` también puedes usarlos desde
 otro computador o un celular de la misma red de casa: consultar y decidir, igual
