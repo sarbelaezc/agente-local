@@ -48,7 +48,7 @@ def first_missing(
                 "4-app-de-microsoft-outlook",
             )
         return Missing(f"una configuración válida en {config} ({exc})", "corrige config\\settings.yaml", SETTINGS_ANCHOR)
-    except (KeyError, OSError, yaml.YAMLError) as exc:
+    except (KeyError, TypeError, OSError, yaml.YAMLError) as exc:
         return Missing(
             f"una configuración válida en {config} ({type(exc).__name__}: {exc})",
             "corrige config\\settings.yaml",

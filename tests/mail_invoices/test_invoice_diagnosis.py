@@ -50,6 +50,15 @@ def test_invalid_settings_file_shows_its_error(tmp_path):
     assert "La configuración de invoices debe ser una sección con claves" in missing.message
 
 
+def test_settings_with_a_value_of_the_wrong_type_are_reported_not_raised(tmp_path):
+    path = _config(tmp_path, batch_limit=[1])
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "8-facturas-settingsyaml"
+    assert "TypeError" in missing.message
+
+
 @pytest.mark.parametrize("client_id", [None, PLACEHOLDER])
 def test_graph_client_id_missing_or_placeholder(tmp_path, client_id):
     path = _config(tmp_path, graph_client_id=client_id)
