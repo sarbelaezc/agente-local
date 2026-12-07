@@ -966,3 +966,11 @@ def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeyp
         batch_workflow.execute_message(message, journal, workbook, decisions, opened)
     assert fake.posts == [{"addLabelIds": ["Label_7"], "removeLabelIds": ["INBOX"]}]
     assert journal.load()[0].state == "moved"
+    book = load_workbook(workbook.path)
+    try:
+        written = [row for row in book["Hoja1"].iter_rows(min_row=3, min_col=2, max_col=6, values_only=True)]
+    finally:
+        book.close()
+    invoice = message.invoices[0]
+    assert written == [(invoice.company, invoice.legal_name, written[0][2], invoice.amount, invoice.number)]
+    assert written[0][2].date() == invoice.issued
