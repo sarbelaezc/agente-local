@@ -5,16 +5,30 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
 # 1. Python 3.12 o posterior
-$pythonCommand = $null
-if (Get-Command py -ErrorAction SilentlyContinue) {
-    & py -3.12 --version *> $null
-    if ($LASTEXITCODE -eq 0) { $pythonCommand = @("py", "-3.12") }
-}
-if (-not $pythonCommand -and (Get-Command python -ErrorAction SilentlyContinue)) {
-    $version = (& python -c "import sys; print('%d.%d' % sys.version_info[:2])") 2>$null
-    if ($version -match '^(\d+)\.(\d+)$' -and ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 12))) {
-        $pythonCommand = @("python")
+# Las sondas toleran stderr y códigos de salida distintos de cero: en Windows
+# PowerShell 5.1 una línea en stderr de un ejecutable nativo aborta con "Stop".
+function Get-PythonVersion([string[]]$Command) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $arguments = @($Command | Select-Object -Skip 1)
+        $output = & $Command[0] @arguments -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>&1
+        if ($LASTEXITCODE -ne 0) { return $null }
+        foreach ($line in @($output)) {
+            if ("$line".Trim() -match '^(\d+)\.(\d+)$') { return [version]"$($Matches[1]).$($Matches[2])" }
+        }
+    } catch {
+        return $null
+    } finally {
+        $ErrorActionPreference = $previous
     }
+    return $null
+}
+$pythonCommand = $null
+foreach ($candidate in @(@("py", "-3"), @("python"))) {
+    if (-not (Get-Command $candidate[0] -ErrorAction SilentlyContinue)) { continue }
+    $found = Get-PythonVersion $candidate
+    if ($found -and $found -ge [version]"3.12") { $pythonCommand = $candidate; break }
 }
 if (-not $pythonCommand) {
     throw "Falta Python 3.12 o posterior: https://www.python.org/downloads/windows/"

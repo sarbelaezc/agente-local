@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -65,3 +66,57 @@ def test_bootstrap_without_ollama_only_warns(tmp_path):
     _, _, result = _run_bootstrap(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Aviso" in result.stdout and "Ollama" in result.stdout
+
+
+def _run_with_stubs(tmp_path: Path, stubs: dict[str, str]):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    root = tmp_path / "project"
+    (root / "scripts").mkdir(parents=True)
+    (root / "config").mkdir()
+    shutil.copy(REPO / "scripts" / "bootstrap.ps1", root / "scripts")
+    for name in ("monthly-close.example.json", "settings.example.yaml"):
+        shutil.copy(REPO / "config" / name, root / "config")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in stubs.items():
+        (bin_dir / f"{name}.cmd").write_text("@echo off\r\n" + body + "\r\n", encoding="ascii")
+    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    env = {**os.environ, "PATH": f"{bin_dir};{system32}", "AGENTE_LOCAL_DATA": str(tmp_path / "d")}
+    return subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+         str(root / "scripts" / "bootstrap.ps1"), "-SkipInstall"],
+        capture_output=True, text=True, env=env, timeout=120,
+    )
+
+
+def test_bootstrap_stderr_failing_pythons_give_friendly_message(tmp_path):
+    result = _run_with_stubs(tmp_path, {
+        "py": "echo No suitable Python runtime found 1>&2\r\nexit /b 1",
+        "python": "echo Python was not found 1>&2\r\nexit /b 9009",
+    })
+    assert result.returncode != 0
+    assert "Falta Python 3.12 o posterior" in result.stderr + result.stdout
+    assert "NativeCommandError" not in result.stderr
+
+
+def test_bootstrap_falls_back_to_python_when_py_fails(tmp_path):
+    result = _run_with_stubs(tmp_path, {
+        "py": "echo No suitable Python runtime found 1>&2\r\nexit /b 1",
+        "python": "echo 3.12",
+    })
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Python encontrado: python" in result.stdout
+
+
+def test_bootstrap_accepts_newer_python_than_3_12(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.13"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Python encontrado: py -3" in result.stdout
+
+
+def test_bootstrap_rejects_python_older_than_3_12(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.11", "python": "echo 3.10"})
+    assert result.returncode != 0
+    assert "Falta Python 3.12 o posterior" in result.stderr + result.stdout
