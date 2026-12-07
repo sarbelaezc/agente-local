@@ -577,6 +577,21 @@ def test_unreadable_statement_stops_without_importing(store, tmp_path, preferenc
     assert store.state()["transactions"] == []
 
 
+
+def test_statements_are_read_only_when_their_settings_exist_and_half_a_setting_stops():
+    assert not app.statements_configured()  # no configuration at all
+    update_close(max_messages=10)
+    assert not app.statements_configured()
+    write_secrets({"titular1": "clave-a"})  # passwords without senders
+    assert app.statements_configured()
+    with pytest.raises(ValueError, match="remitentes exactos"):
+        app.statement_settings()
+    secrets_path().unlink()
+    update_close(statement_senders=[])
+    assert app.statements_configured()
+    with pytest.raises(ValueError, match="remitentes exactos"):
+        app.statement_settings()
+
 def test_statement_settings_require_passwords_and_exact_senders(tmp_path):
     with pytest.raises(ValueError, match="Falta"):
         app.statement_settings()

@@ -1592,16 +1592,18 @@ def test_a_month_with_open_items_is_marked_reviewed_only_on_purpose(dashboard):
     page.locator("#coverage-month").select_option(month)
     page.locator("#coverage-note").fill("Revisado a mano")
     # A movement still to decide only asks first; cancelling saves nothing.
-    asked = []
+    asked, sent = [], []
+    page.on("request", lambda request: sent.append(request.method) if request.url.endswith("/api/coverage") else None)
     page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
     page.get_by_role("button", name="Marcar revisado").click()
-    page.wait_for_function("() => true")
     assert "aún tiene 1 movimiento por decidir. ¿Marcarlo revisado de todos modos?" in asked[0]
     assert not any(row["status"] == "reviewed" for row in store.state()["coverage"])
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_response(lambda response: response.url.endswith("/api/coverage")) as saved:
         page.get_by_role("button", name="Marcar revisado").click()
     assert saved.value.status == 200
+    # Any request from the cancelled click would have left before this one: there was none.
+    assert sent == ["POST"]
     assert [row["status"] for row in store.state()["coverage"] if row["month"] == month] == ["reviewed"]
 
 
