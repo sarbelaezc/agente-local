@@ -31,7 +31,7 @@ from monthly_close.domain import (
 from monthly_close.extraction import EvidenceError, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
-from monthly_close.runtime_config import open_store, runtime
+from monthly_close.runtime_config import load_merchant_aliases, open_store, runtime
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
@@ -947,7 +947,7 @@ def run(args: argparse.Namespace) -> None:
             model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
         except (ValueError, OSError):
             model = None  # Without a valid runtime.json the panel works, minus rule suggestions.
-        server = create_server(store, args.port, model)
+        server = create_server(store, args.port, model, load_merchant_aliases(data_dir))
         print(f"Panel local: http://127.0.0.1:{server.server_port}", flush=True)
         # The same handler, with its checks, on the private address for paired devices.
         network = LanAccess("cierre", announce=console).serve(

@@ -13,6 +13,7 @@ import pytest
 
 from builders import CARD_NOTICE, OWNERS, FakeExtractionModel
 from monthly_close import main as app
+from monthly_close import runtime_config
 from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_client import GmailSessionError
 from monthly_close.main import due_close_month, months
@@ -454,10 +455,47 @@ def test_serve_opens_the_panel_even_without_a_valid_runtime(tmp_path, monkeypatc
         def server_close(self):
             served.append("closed")
 
-    monkeypatch.setattr(app, "create_server", lambda store, port, model: served.append(model) or Server())
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: served.append(model) or Server())
     app.run(command(tmp_path, "serve"))
     assert served == [None, "serving", "closed"]
     assert "Panel local: http://127.0.0.1:8766" in capsys.readouterr().out
+
+
+def test_serve_gives_the_panel_the_merchant_names_of_runtime_json(configured_dir, monkeypatch):
+    path = configured_dir / "runtime.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**raw, "merchant_aliases": {"Café X": ["cafe x", " CAFEX "]}}), encoding="utf-8")
+    given = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: given.append(aliases) or Server())
+    app.run(command(configured_dir, "serve"))
+    assert given == [{"Café X": ["CAFE X", "CAFEX"]}]
+
+
+@pytest.mark.parametrize("aliases", [
+    [], {"Café": "CAFE"}, {"Café": []}, {" ": ["CAFE"]}, {"Café": [""]}, {"Café": [7]},
+    {"Café": ["X" * 81]}, {"Café": ["CAFE"] * 21}, {f"N{index}": ["X"] for index in range(201)},
+])
+def test_invalid_merchant_names_stop_the_panel(tmp_path, aliases):
+    (tmp_path / "runtime.json").write_text(json.dumps({"merchant_aliases": aliases}), encoding="utf-8")
+    with pytest.raises(ValueError, match="merchant_aliases"):
+        runtime_config.load_merchant_aliases(tmp_path)
+
+
+def test_without_merchant_names_the_ranking_keeps_the_notice_text(tmp_path):
+    assert runtime_config.load_merchant_aliases(tmp_path) == {}
+    (tmp_path / "runtime.json").write_text(json.dumps(RUNTIME), encoding="utf-8")
+    assert runtime_config.load_merchant_aliases(tmp_path) == {}
 
 
 def test_serve_with_the_network_also_stops_the_network_server(configured_dir, monkeypatch):
@@ -480,7 +518,7 @@ def test_serve_with_the_network_also_stops_the_network_server(configured_dir, mo
         def server_close(self):
             stopped.append("network-close")
 
-    monkeypatch.setattr(app, "create_server", lambda store, port, model: Server())
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: Server())
     monkeypatch.setattr(app, "LanAccess", lambda panel, announce: SimpleNamespace(serve=lambda handler: Network()))
     monkeypatch.setattr(app, "start_in_background", lambda server: stopped.append("started"))
     app.run(command(configured_dir, "serve", lan=True))

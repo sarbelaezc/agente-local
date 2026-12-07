@@ -5,5 +5,9 @@
   "graph_client_id": "00000000-0000-0000-0000-000000000000",
   "graph_authority": "consumers",
   "max_messages": 200,
-  "folder_scan_verified": false
+  "folder_scan_verified": false,
+  "merchant_aliases": {
+    "Uber": ["UBER"],
+    "Netflix": ["NETFLIX"]
+  }
 }
