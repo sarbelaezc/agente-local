@@ -1,0 +1,166 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from mail_invoices import gmail_mailbox, graph_mailbox
+from mail_invoices.diagnosis import first_missing
+
+CLIENT_ID = "11111111-2222-3333-4444-555555555555"
+PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
+ANSWERS_OK = lambda url, model: True  # noqa: E731
+
+
+def _config(tmp_path: Path, **overrides) -> Path:
+    invoices = {
+        "graph_client_id": CLIENT_ID,
+        "workbook": str(tmp_path / "book.xlsx"),
+        "backup_dir": str(tmp_path / "backups"),
+        "ollama": {"url": "http://127.0.0.1:11434", "model": "invoice-model"},
+    }
+    invoices.update(overrides)
+    invoices = {key: value for key, value in invoices.items() if value is not None}
+    path = tmp_path / "settings.yaml"
+    path.write_text(yaml.safe_dump({"invoices": invoices}), encoding="utf-8")
+    return path
+
+
+def _complete(tmp_path: Path, **overrides) -> Path:
+    """A configuration with every file it names in place (Graph unless overridden)."""
+    (tmp_path / "book.xlsx").write_bytes(b"x")
+    graph_mailbox.token_cache_path().parent.mkdir(parents=True, exist_ok=True)
+    graph_mailbox.token_cache_path().write_bytes(b"x")
+    return _config(tmp_path, **overrides)
+
+
+def test_missing_settings_file(tmp_path):
+    missing = first_missing(tmp_path / "settings.yaml", ollama=ANSWERS_OK)
+
+    assert missing.anchor == "8-facturas-settingsyaml"
+    assert "settings.yaml" in missing.what
+
+
+def test_invalid_settings_file_shows_its_error(tmp_path):
+    path = tmp_path / "settings.yaml"
+    path.write_text("invoices: [1, 2]\n", encoding="utf-8")
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "8-facturas-settingsyaml"
+    assert "La configuración de invoices debe ser una sección con claves" in missing.message
+
+
+@pytest.mark.parametrize("client_id", [None, PLACEHOLDER])
+def test_graph_client_id_missing_or_placeholder(tmp_path, client_id):
+    path = _config(tmp_path, graph_client_id=client_id)
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "4-app-de-microsoft-outlook"
+    assert "graph_client_id" in missing.what
+
+
+def test_gmail_client_file_missing(tmp_path):
+    path = _config(
+        tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(tmp_path / "client.json"),
+    )
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "5-cliente-de-google-gmail"
+
+
+def test_graph_session_missing(tmp_path):
+    path = _config(tmp_path)
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "8-facturas-settingsyaml"
+    assert "login -Mailbox facturas" in missing.next_step
+
+
+def test_gmail_session_missing(tmp_path):
+    secrets = tmp_path / "client.json"
+    secrets.write_text("{}", encoding="utf-8")
+    path = _config(tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(secrets))
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert "login -Mailbox facturas" in missing.next_step
+    assert not gmail_mailbox.gmail_token_path().exists()
+
+
+def test_workbook_missing(tmp_path):
+    path = _complete(tmp_path)
+    (tmp_path / "book.xlsx").unlink()
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "8-facturas-settingsyaml"
+    assert "libro de Excel" in missing.what
+
+
+def test_ollama_not_running(tmp_path):
+    missing = first_missing(_complete(tmp_path), ollama=lambda url, model: None)
+
+    assert missing.anchor == "2-ollama"
+    assert missing.what == "Ollama activo"
+
+
+def test_ollama_model_not_installed(tmp_path):
+    missing = first_missing(_complete(tmp_path), ollama=lambda url, model: False)
+
+    assert missing.anchor == "2-ollama"
+    assert "invoice-model" in missing.what
+
+
+def test_ocr_configured_without_tesseract(tmp_path):
+    path = _complete(tmp_path, ocr={"tesseract_executable": str(tmp_path / "tesseract.exe")})
+
+    missing = first_missing(path, ollama=ANSWERS_OK)
+
+    assert missing.anchor == "9-ocr-para-pdf-escaneados-opcional"
+
+
+def test_no_ocr_section_does_not_require_tesseract(tmp_path):
+    assert first_missing(_complete(tmp_path), ollama=ANSWERS_OK) is None
+
+
+def test_complete_invoice_configuration_has_nothing_missing(tmp_path):
+    tesseract = tmp_path / "tesseract.exe"
+    tesseract.write_bytes(b"x")
+    path = _complete(tmp_path, ocr={"tesseract_executable": str(tesseract)})
+
+    assert first_missing(path, ollama=ANSWERS_OK) is None
+
+
+def test_complete_gmail_configuration_has_nothing_missing(tmp_path):
+    secrets = tmp_path / "client.json"
+    secrets.write_text("{}", encoding="utf-8")
+    gmail_mailbox.gmail_token_path().parent.mkdir(parents=True, exist_ok=True)
+    gmail_mailbox.gmail_token_path().write_text("{}", encoding="utf-8")
+    (tmp_path / "book.xlsx").write_bytes(b"x")
+    path = _config(tmp_path, provider="gmail", graph_client_id=None, gmail_client_secrets=str(secrets))
+
+    assert first_missing(path, ollama=ANSWERS_OK) is None
+
+
+def test_invoice_diagnosis_never_contacts_a_mailbox_or_writes(tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("the diagnosis must not create a mailbox client")
+
+    for name in dir(graph_mailbox):
+        if name.endswith("Mailbox") or name.endswith("Client"):
+            monkeypatch.setattr(graph_mailbox, name, forbidden, raising=False)
+    for name in dir(gmail_mailbox):
+        if name.endswith("Mailbox") or name.endswith("Client"):
+            monkeypatch.setattr(gmail_mailbox, name, forbidden, raising=False)
+    path = _complete(tmp_path)
+    before = sorted(str(item.relative_to(tmp_path)) for item in tmp_path.rglob("*"))
+    data_before = sorted(str(item) for item in graph_mailbox.token_cache_path().parent.rglob("*"))
+
+    first_missing(path, ollama=ANSWERS_OK)
+    first_missing(tmp_path / "absent.yaml", ollama=ANSWERS_OK)
+
+    assert sorted(str(item.relative_to(tmp_path)) for item in tmp_path.rglob("*")) == before
+    assert sorted(str(item) for item in graph_mailbox.token_cache_path().parent.rglob("*")) == data_before

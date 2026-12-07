@@ -12,6 +12,7 @@ Para instalar y configurar, ver
   - [Procesar un lote](#procesar-un-lote)
   - [Retomar un lote](#retomar-un-lote)
   - [Corregir un correo bloqueado](#corregir-un-correo-bloqueado)
+  - [Comprobar la configuración](#comprobar-la-configuración)
   - [Limpiar lotes](#limpiar-lotes)
   - [Consultas de solo lectura](#consultas-de-solo-lectura)
 - Referencia:
@@ -123,6 +124,23 @@ cambió después de aprobarlo.
 3. Selecciónalo explícitamente y apruébalo de nuevo. La nueva aprobación vuelve a
    validar todo antes de registrar y mover; nunca modifica en silencio filas
    existentes.
+
+## Comprobar la configuración
+
+```powershell
+.\scripts\agente-local.ps1 invoices-check-config
+```
+
+Imprime una sola línea con lo primero que falta y el siguiente paso, con la
+sección de [configuracion.md](configuracion.md) que lo explica, y termina con
+código 1; si no falta nada, lo dice y termina con código 0. El orden es:
+`config\settings.yaml` (ausente o inválido), el `graph_client_id` de la app de
+Azure o el archivo de cliente de Google, la sesión del buzón de facturas
+(`login -Mailbox facturas`), el libro de Excel, Ollama y su modelo y, solo si
+`invoices.ocr` está en la configuración, el ejecutable de Tesseract.
+
+Solo mira archivos locales y el Ollama local: no contacta el buzón, no inicia
+Ollama y no escribe nada.
 
 ## Limpiar lotes
 

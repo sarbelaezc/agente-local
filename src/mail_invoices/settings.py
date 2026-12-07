@@ -15,6 +15,7 @@ CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 AUTHORITIES = {"consumers", "common"}
 PROVIDERS = {"graph", "gmail"}
 TEMPLATE_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
+GRAPH_CLIENT_ID_MESSAGE = "Configura invoices.graph_client_id con el Application (client) ID de tu app de Azure."
 
 
 def _path(value: str) -> Path:
@@ -109,7 +110,7 @@ def load_settings(path: Path) -> MailSettings:
     secrets = None
     if provider == "graph":
         if not CLIENT_ID.fullmatch(client_id) or client_id == TEMPLATE_CLIENT_ID:
-            raise ValueError("Configura invoices.graph_client_id con el Application (client) ID de tu app de Azure.")
+            raise ValueError(GRAPH_CLIENT_ID_MESSAGE)
     else:
         configured = raw.get("gmail_client_secrets")
         secrets = _path(str(configured)) if configured else data_root() / "MailInvoiceAgent" / "gmail_client_secret.json"

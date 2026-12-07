@@ -68,6 +68,7 @@ Módulos de facturas (`src/mail_invoices/`):
 | Módulo | Responsabilidad |
 |---|---|
 | `main.py` | Argumentos, registro de la ejecución y reporte de errores |
+| `diagnosis.py` | Qué falta para las facturas (`--check-config`), en orden y sin contactar el buzón |
 | `batch_workflow.py`, `batch_state.py` | Ejecución recuperable de lotes y sus estados |
 | `batch_review.py` | Qué muestra el panel y las reglas de aprobación, sin interfaz |
 | `review_server.py`, `review.html` | Panel web local de revisión |

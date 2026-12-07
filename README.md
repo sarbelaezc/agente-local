@@ -81,6 +81,7 @@ estas opciones a los comandos de Python.
 | `merge-category -FromCategory <a> -ToCategory <b>` | Une una categoría de gasto a otra | No |
 | `scheduled` | Cierre automático de la tarea programada | Solo si toca cerrar |
 | `invoices [-BatchSize 1-20] [-Days 1-365] [-Resume] [-Red]` | Lote de facturas: 10 correos de los últimos 90 días por defecto; con `-Red`, el panel también para tus dispositivos emparejados | Sí |
+| `invoices-check-config` | Dice qué falta para las facturas (configuración, sesión, libro, Ollama y, si lo configuraste, Tesseract), sin contactar el buzón | No |
 | `invoices-cleanup [-OlderThanDays N] [-Apply]` | Limpia estados de lotes que ya no hace falta guardar | No |
 | `devices [-Revoke <nombre> \| -RevokeAll]` | Lista o revoca los dispositivos emparejados con los paneles | No |
 | `lan-firewall [-Remove]` | Como administrador, crea (o quita) la regla del firewall que deja entrar a los paneles desde tu red privada | No |
