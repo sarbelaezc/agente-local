@@ -299,7 +299,7 @@ def test_month_view_is_interactive_like_the_reference_dashboard(household):
     assert page.locator("#calendar div.day-cell:not(.empty)").count() > 0  # days without spending stay plain
 
     # Rankings have proportional bars and group the same merchant written two ways
-    # under the name runtime.json gives it.
+    # under the name configuracion.yaml gives it.
     merchants = page.locator("#merchant-ranking").inner_text()
     assert "Uber · 2" in merchants and "UBER RIDES" not in merchants
     assert page.locator("#weekday-chart .bar-row").count() == 7

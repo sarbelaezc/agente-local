@@ -746,7 +746,7 @@ def test_a_cleanup_that_would_delete_other_records_changes_nothing(tmp_path):
     journal.save([pending("TEST-1")])
     plan = batch_cleanup.CleanupPlan(archived=[("test", "TEST-1"), ("test", "NO-EXISTE")])
     before = journal.load()
-    with pytest.raises(ValueError, match="no borro exactamente"):
+    with pytest.raises(ValueError, match="no borró exactamente"):
         batch_cleanup.apply_cleanup(journal.path, plan, batch_cleanup.datetime.now())
     assert journal.load() == before
 

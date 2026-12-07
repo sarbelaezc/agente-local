@@ -538,7 +538,7 @@ def test_a_mailbox_without_its_owners_password_stops(store, tmp_path, preference
     monkeypatch.setattr(app, "statement_settings", lambda: {
         "passwords": {"titular1": "clave-titular1"}, "approved_senders": ["banco@example.test"],
     })
-    with pytest.raises(ValueError, match="Falta la contrasena de los extractos de titular2"):
+    with pytest.raises(ValueError, match="Falta la contraseña de los extractos de titular2"):
         run_reconcile(
             store, tmp_path, preferences, monkeypatch, {"Extracto_1_202601_TARJETA_VISA_0002.pdf": CARD},
             settings=TWO_MAILBOXES,
@@ -1378,7 +1378,7 @@ def test_without_registers_there_is_no_credit_import_and_coverage_changes_are_re
     store, tmp_path, preferences, monkeypatch, capsys,
 ):
     update_close()  # configured, but without registers
-    with pytest.raises(ValueError, match="No hay registros de credito"):
+    with pytest.raises(ValueError, match="No hay registros de crédito"):
         app.import_credit_ledgers(store, tmp_path, preferences)
     monkeypatch.setattr(store, "update_reconciled_coverage", lambda today: {"reconciled": ["2026-01"], "revoked": ["2026-02"]})
     app.refresh_reconciled_coverage(store, preferences)

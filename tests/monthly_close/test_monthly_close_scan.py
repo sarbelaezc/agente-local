@@ -602,7 +602,7 @@ def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, cap
     monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
     (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
     app.run(command(configured_dir, "check-config"))
-    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
+    assert "Paso 0, remitentes y configuración presentes" in capsys.readouterr().out
     write_close_settings({**RUNTIME, "folder_scan_verified": False})
     with pytest.raises(SystemExit) as stopped:
         app.run(command(configured_dir, "check-config"))
@@ -620,7 +620,7 @@ def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured
         app.run(command(configured_dir, "check-config"))
     assert "Ollama activo" in capsys.readouterr().err
     app.run(command(configured_dir, "check-config", skip_ollama=True))
-    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
+    assert "Paso 0, remitentes y configuración presentes" in capsys.readouterr().out
 
 
 def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir, monkeypatch, capsys):

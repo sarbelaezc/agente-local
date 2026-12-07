@@ -56,7 +56,7 @@ SYSTEM_FOLDERS = {
 
 
 class MailboxError(RuntimeError):
-    """Microsoft Graph did not answer as expected; the batch stops instead of guessing."""
+    """The mailbox (Microsoft Graph or Gmail) did not answer as expected; the batch stops instead of guessing."""
 
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
@@ -79,12 +79,12 @@ def validate_request(method: str, url: str) -> str:
         or parsed.port not in (None, 443) or parsed.username or parsed.password
         or not parsed.path.startswith("/v1.0/me/") or has_dot_segments(parsed.path)
     ):
-        raise MailboxError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
+        raise MailboxError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envía el token a otros destinos.")
     if method == "GET":
         return url
     if method == "POST" and MOVE_PATH.fullmatch(parsed.path) and not parsed.query:
         return url
-    raise MailboxError("Operacion de Graph no permitida: el agente solo lee y mueve correos.")
+    raise MailboxError("Operación de Graph no permitida: el agente solo lee y mueve correos.")
 
 
 def has_dot_segments(path: str) -> bool:
@@ -132,7 +132,7 @@ class InvoiceGraphClient:
     def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_request(method, url)
         if method == "POST" and not _is_user_folder_move(payload):
-            raise MailboxError("Operacion de Graph no permitida: solo se mueve a una carpeta del usuario.")
+            raise MailboxError("Operación de Graph no permitida: solo se mueve a una carpeta del usuario.")
 
     def _is_quota(self, response) -> bool:
         """A throttling answer that is not a 429, rejected before acting."""
@@ -162,7 +162,7 @@ class InvoiceGraphClient:
             if response.status_code not in (200, 201):
                 code, text = _error_fields(response)
                 raise MailboxError(
-                    f"{self.short_name} respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
+                    f"{self.short_name} respondió {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
                     status=response.status_code,
                 )
             return response
@@ -181,9 +181,9 @@ class InvoiceGraphClient:
         try:
             data = response.json()
         except ValueError as exc:
-            raise MailboxError(f"{self.short_name} devolvio una respuesta que no es JSON.") from exc
+            raise MailboxError(f"{self.short_name} devolvió una respuesta que no es JSON.") from exc
         if not isinstance(data, dict):
-            raise MailboxError(f"{self.short_name} devolvio una respuesta JSON inesperada.")
+            raise MailboxError(f"{self.short_name} devolvió una respuesta JSON inesperada.")
         return data
 
 
@@ -244,7 +244,7 @@ def interactive_login(client_id: str, authority: str, cache_path: Path) -> str:
     result = app.acquire_token_interactive(SCOPES)
     _save(cache, cache_path)
     if "access_token" not in result:
-        raise MailboxError(f"No se completo el inicio de sesion: {result.get('error', 'desconocido')}.")
+        raise MailboxError(f"No se completó el inicio de sesión: {result.get('error', 'desconocido')}.")
     accounts = app.get_accounts()
     return accounts[0]["username"] if len(accounts) == 1 else "cuenta sin identificar"
 
@@ -356,7 +356,7 @@ class GraphMailbox:
             if not isinstance(values, list) or not all(isinstance(item, dict) for item in values):
                 raise MailboxError("Respuesta de lista no reconocida.")
             if link is not None and not isinstance(link, str):
-                raise MailboxError("Enlace de pagina no reconocido.")
+                raise MailboxError("Enlace de página no reconocido.")
             yield from values
             url, params = link, None
 

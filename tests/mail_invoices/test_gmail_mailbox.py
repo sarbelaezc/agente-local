@@ -116,7 +116,7 @@ def test_a_quota_403_on_the_move_waits_but_other_403_stops():
     gmail_client, http = client(quota, Response(payload={"id": "18c2f0a"}))
     assert gmail_client.post_json(MODIFY_URL, MOVE) == {"id": "18c2f0a"}
     gmail_client, http = client(Response(403, {"error": {"errors": [{"reason": "insufficientPermissions"}]}}))
-    with pytest.raises(MailboxError, match="Gmail respondio 403"):
+    with pytest.raises(MailboxError, match="Gmail respondió 403"):
         gmail_client.get_json(f"{GMAIL_ROOT}/messages")
     assert len(http.requests) == 1
 

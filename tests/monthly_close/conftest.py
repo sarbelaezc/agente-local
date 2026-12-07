@@ -14,7 +14,7 @@ from monthly_close.store import Store
 
 @pytest.fixture(autouse=True)
 def two_owners() -> None:
-    """A household of two members, as runtime.json would declare it; reset for every test."""
+    """A household of two members, as configuracion.yaml would declare it; reset for every test."""
     configure_owners(OWNERS)
 
 

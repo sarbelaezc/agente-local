@@ -153,7 +153,7 @@ def test_detected_investment_requires_human_choice_and_cannot_be_consumption(
     store.configure(preferences.to_dict())
     store.import_message(mail.id, events)
     for decision in ("personal", "family"):
-        with pytest.raises(ValueError, match="inversion"):
+        with pytest.raises(ValueError, match="inversión"):
             store.decide(events[0]["id"], decision)
     store.decide(events[0]["id"], "investment")
     assert store.state()["transactions"][0]["category"] == "Inversiones"

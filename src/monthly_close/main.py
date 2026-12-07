@@ -599,13 +599,13 @@ def statement_settings() -> dict:
     senders = raw.get("approved_senders")
     passwords = raw.get("passwords", {})
     if not isinstance(passwords, dict) or set(passwords) - set(OWNERS):
-        raise ValueError(f"statement_passwords debe tener una contrasena por titular ({', '.join(OWNERS)}).")
+        raise ValueError(f"statement_passwords debe tener una contraseña por titular ({', '.join(OWNERS)}).")
     if (
         not passwords or any(not isinstance(item, str) or not item for item in passwords.values())
         or not isinstance(senders, list) or not senders
         or any(not isinstance(item, str) or not EMAIL.fullmatch(item) for item in senders)
     ):
-        raise ValueError(f"Los extractos necesitan {STATEMENT_KEYS}: remitentes exactos y una contrasena por titular.")
+        raise ValueError(f"Los extractos necesitan {STATEMENT_KEYS}: remitentes exactos y una contraseña por titular.")
     return {"passwords": passwords, "approved_senders": [item.lower() for item in senders]}
 
 
@@ -709,7 +709,7 @@ def _read_statement(
     if product not in statements_module.PRODUCTS or period < start.strftime("%Y%m"):
         return None
     if box.owner not in passwords:
-        raise ValueError(f"Falta la contrasena de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzon {box.name}).")
+        raise ValueError(f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name}).")
     try:
         statement = statements_module.parse(
             product, period,
@@ -758,7 +758,7 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
     lines = []
     configs = credit_ledger.load_configs()
     if not configs:
-        raise ValueError("No hay registros de credito en monthly_close.credit_ledgers.")
+        raise ValueError("No hay registros de crédito en monthly_close.credit_ledgers.")
     for config in configs:
         column = "balance_minor" if config.contrast == "capital" else "paid_minor"
         with store.connect() as db:
@@ -770,7 +770,7 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
                 )
             ]
         if len(periods) < 2:
-            raise ValueError(f"Faltan extractos del credito *{config.suffix} para contrastar el registro.")
+            raise ValueError(f"Faltan extractos del crédito *{config.suffix} para contrastar el registro.")
         first = date.fromisoformat(periods[0][0])
         payments = credit_ledger.read_payments(config, first.replace(day=1))
         problems = (
@@ -778,7 +778,7 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
             else credit_ledger.contrast_payments(payments, periods)
         )
         if problems:
-            raise ValueError(f"El registro del credito *{config.suffix} no cuadra con el banco: " + "; ".join(problems))
+            raise ValueError(f"El registro del crédito *{config.suffix} no cuadra con el banco: " + "; ".join(problems))
         balances = periods
         category = config.category if config.category in preferences.categories else preferences.categories[-1]
         result = store.import_credit_ledger(
@@ -923,7 +923,7 @@ def run(args: argparse.Namespace) -> None:
             # stderr: the launcher hides this command's output but shows its errors.
             print(missing.message, file=sys.stderr)
             raise SystemExit(1)
-        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
+        print("Paso 0, remitentes y configuración presentes. El buzón aún requiere validación real.")
         return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
@@ -965,7 +965,7 @@ def run(args: argparse.Namespace) -> None:
         return
     if args.command == "payroll-deduction":
         if not args.owner or not args.suffix:
-            raise ValueError("Usa --owner y --suffix con los ultimos cuatro digitos del credito.")
+            raise ValueError("Usa --owner y --suffix con los últimos cuatro dígitos del crédito.")
         changes = store.set_payroll_deduction(args.owner, args.suffix)
         print(f"Credito *{args.suffix} descontado por nomina de {args.owner}. Ingresos de nomina agregados o ajustados: {changes}.")
         return
@@ -1047,7 +1047,7 @@ def main() -> None:
         help=f"Con summary, titular (titular1, titular2…) u hogar (por defecto {PRIMARY_OWNER}); con owner-account, titular.",
     )
     parser.add_argument("--suffix", help="Con owner-account, ultimos cuatro digitos de la cuenta.")
-    parser.add_argument("--mailbox", help="Con login, nombre del buzon de monthly_close.mailboxes (por defecto Outlook del primer titular).")
+    parser.add_argument("--mailbox", help="Con login, nombre del buzón de monthly_close.mailboxes (por defecto el principal: el Outlook del primer titular o, sin él, su primer buzón).")
     parser.add_argument(
         "--log-file", type=Path,
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",

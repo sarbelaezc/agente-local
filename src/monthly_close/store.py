@@ -831,7 +831,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         if row["kind"] == "investment" and decision not in {
             "investment", "investment_withdrawal", "cash_withdrawal", "exclude",
         }:
-            raise ValueError("Un aporte de inversion no cuenta como gasto personal ni familiar.")
+            raise ValueError("Un aporte de inversión no cuenta como gasto personal ni familiar.")
         if decision in SPECIAL_CATEGORIES:
             if preferences and row["account"] in preferences.excluded_accounts:
                 raise ValueError("Una cuenta excluida no se suma a inversiones propias.")
@@ -1258,7 +1258,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 f"{currency}: personal {Decimal(personal) / 100:.2f}; "
                 f"familiar {Decimal(family) / 100:.2f}; " + paid_back +
                 f"inversiones {Decimal(investment - withdrawals) / 100:.2f} (fuera de gastos); "
-                f"retiros de inversion {Decimal(withdrawals) / 100:.2f}; "
+                f"retiros de inversión {Decimal(withdrawals) / 100:.2f}; "
                 f"retiro en efectivo {Decimal(cash) / 100:.2f} (incluido en gastos); "
                 f"ingresos {Decimal(income) / 100:.2f}; "
                 f"balance {Decimal(income - personal - family + third) / 100:.2f} (ingresos - gastos)"
