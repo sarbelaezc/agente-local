@@ -13,7 +13,9 @@ import binascii
 import re
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from itertools import islice
 from datetime import date, datetime, timezone
+from email.message import Message
 from email.utils import parseaddr
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
@@ -117,12 +119,16 @@ def login(client_secrets: Path) -> str:
 # ------------------------------------------------------------------ mailbox
 
 
-def _header(message: dict, name: str) -> str:
-    headers = (message.get("payload") or {}).get("headers")
+def _part_header(part: dict, name: str) -> str:
+    headers = part.get("headers")
     for item in headers if isinstance(headers, list) else []:
         if isinstance(item, dict) and str(item.get("name", "")).lower() == name.lower():
             return str(item.get("value", ""))
     return ""
+
+
+def _header(message: dict, name: str) -> str:
+    return _part_header(message.get("payload") or {}, name)
 
 
 def _sender(message: dict) -> str:
@@ -162,17 +168,31 @@ def _parts(payload: dict) -> Iterator[dict]:
             yield from _parts(part)
 
 
+def _decoded_text(part: dict) -> str:
+    """The part's text in the charset its Content-Type declares; UTF-8 when absent or unknown."""
+    data = _decode(part["body"]["data"])
+    declared = Message()
+    declared["Content-Type"] = _part_header(part, "Content-Type")
+    charset = declared.get_content_charset()
+    if charset:
+        try:
+            return data.decode(charset, "replace")
+        except LookupError:
+            pass
+    return data.decode("utf-8", "replace")
+
+
 def _text_body(payload: dict) -> str:
     """The plain-text part, or the HTML part without tags when there is none."""
     found = {}
     for part in _parts(payload):
         data = (part.get("body") or {}).get("data")
         if data and not part.get("filename") and part.get("mimeType") in ("text/plain", "text/html"):
-            found.setdefault(part["mimeType"], data)
+            found.setdefault(part["mimeType"], part)
     if "text/plain" in found:
-        return _decode(found["text/plain"]).decode("utf-8", "replace")
+        return _decoded_text(found["text/plain"])
     if "text/html" in found:
-        return re.sub(r"<[^>]+>", " ", _decode(found["text/html"]).decode("utf-8", "replace"))
+        return re.sub(r"<[^>]+>", " ", _decoded_text(found["text/html"]))
     return ""  # an e-mail that only carries attachments has no body, as with Graph
 
 
@@ -328,10 +348,7 @@ class GmailMailbox:
         history = []
         for path in authorized:
             folder = self.folder(path)
-            data = self.client.get_json(
-                f"{GMAIL_ROOT}/messages", {"labelIds": folder.id, "maxResults": limit},
-            )
-            for entry in (data.get("messages") or [])[:limit]:
+            for entry in islice(self._listed({"labelIds": folder.id, "maxResults": limit}), limit):
                 raw = self._metadata(entry.get("id"))
                 history.append(FiledMessage(_sender(raw), _subject(raw), path))
         return history

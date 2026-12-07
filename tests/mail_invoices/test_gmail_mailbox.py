@@ -1,13 +1,17 @@
 """Invoice mailbox over Gmail: the allow-list of its HTTP client, with fictitious data only."""
 from __future__ import annotations
 
+import base64
 import json
+from datetime import date, datetime, timezone
+from urllib.parse import unquote, urlparse
 
 import pytest
 
 from mail_invoices import gmail_mailbox as gmb
-from mail_invoices.gmail_mailbox import GMAIL_ROOT, InvoiceGmailClient, validate_gmail_request
+from mail_invoices.gmail_mailbox import GMAIL_ROOT, GmailMailbox, InvoiceGmailClient, validate_gmail_request
 from mail_invoices.graph_mailbox import MailboxError
+from mail_invoices.settings import MailSettings
 from shared import gmail_auth
 from shared.gmail_auth import MODIFY, READONLY, GoogleAuthError
 
@@ -160,14 +164,6 @@ def test_a_negative_retry_budget_names_gmail():
 
 # ------------------------------------------------------------------ the mailbox over Gmail
 
-import base64
-from datetime import date, datetime, timezone
-from urllib.parse import unquote, urlparse
-
-from mail_invoices.gmail_mailbox import GmailMailbox
-from mail_invoices.settings import MailSettings
-
-
 def b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode()
 
@@ -201,6 +197,7 @@ class FakeGmail:
             ],
         })
         self.listed = ["m1"]
+        self.listed_raw = None
         self.files = {"a1": b"%PDF-1.4"}
         self.requests, self.moves, self.verified_stays = [], [], False
 
@@ -210,6 +207,8 @@ class FakeGmail:
         path = unquote(urlparse(url).path).removeprefix("/gmail/v1/users/me/")
         if path == "labels":
             return {"labels": self.labels}
+        if path == "messages" and self.listed_raw is not None:
+            return {"messages": self.listed_raw}
         if path == "messages":
             return {"messages": [{"id": identifier} for identifier in self.listed]}
         _, identifier, *rest = path.split("/")
@@ -297,7 +296,6 @@ def test_gmail_attachments_keep_supported_types_and_limits(box, tmp_path):
 
 
 def test_gmail_attachment_with_inline_data_is_saved_under_the_same_limits(box, gmail, tmp_path):
-    import base64
     inline = base64.urlsafe_b64encode(b"%PDF-inline").decode()
     gmail.messages["m1"]["payload"]["parts"] = [
         {"mimeType": "application/pdf", "filename": "../FE-2.pdf", "body": {"data": inline, "size": 11}},
@@ -319,6 +317,30 @@ def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
     assert gmail.requests[1][2]["labelIds"] == "Label_2" and gmail.requests[1][2]["maxResults"] == 3
     with pytest.raises(ValueError, match="entre 1 y 5"):
         box.history(["Salud"], 6)
+
+
+@pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
+def test_gmail_history_stops_on_an_unrecognized_list(box, gmail, listed):
+    gmail.listed_raw = listed
+    with pytest.raises(MailboxError, match="Respuesta de lista no reconocida"):
+        box.history(["Salud"], 3)
+
+
+def test_gmail_body_uses_the_charset_of_its_part(box, gmail):
+    text = "Factura de Peña por 5 pesos"
+    gmail.messages["m1"]["payload"]["parts"] = [{
+        "mimeType": "text/plain", "filename": "", "body": {"data": b64(text.encode("iso-8859-1"))},
+        "headers": [{"name": "Content-Type", "value": 'text/plain; charset="ISO-8859-1"'}],
+    }]
+    assert box.message("m1").body == text
+
+
+def test_gmail_body_with_an_unknown_charset_falls_back_to_utf8(box, gmail):
+    gmail.messages["m1"]["payload"]["parts"] = [{
+        "mimeType": "text/plain", "filename": "", "body": {"data": b64("Peña".encode())},
+        "headers": [{"name": "Content-Type", "value": "text/plain; charset=no-existe"}],
+    }]
+    assert box.message("m1").body == "Peña"
 
 
 def test_gmail_move_adds_target_label_removes_inbox_and_verifies(box, gmail):
@@ -425,3 +447,24 @@ def test_gmail_login_translates_google_errors_and_saves_nothing(tmp_path, monkey
     settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
     with pytest.raises(MailboxError, match="permisos distintos de gmail.modify"):
         mailbox.login(settings)
+
+
+@pytest.mark.parametrize("profile", [{}, {"emailAddress": ""}, {"emailAddress": 5}, MailboxError("Gmail respondió 500")])
+def test_gmail_login_without_a_readable_account_saves_nothing(tmp_path, monkeypatch, profile):
+    class Creds:
+        token = "t"
+
+        def to_json(self):
+            return "{}"
+
+    def get_json(self, url, params=None):
+        if isinstance(profile, Exception):
+            raise profile
+        return profile
+
+    monkeypatch.setattr(gmail_auth, "sign_in", lambda secrets, scope, timeout=None: Creds())
+    monkeypatch.setattr(gmb, "gmail_token_path", lambda: tmp_path / "gmail_token.json")
+    monkeypatch.setattr(InvoiceGmailClient, "get_json", get_json)
+    with pytest.raises(MailboxError):
+        gmb.login(tmp_path / "s.json")
+    assert not (tmp_path / "gmail_token.json").exists()
