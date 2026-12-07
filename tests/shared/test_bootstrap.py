@@ -62,12 +62,6 @@ def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
 
 
-def test_bootstrap_without_ollama_only_warns(tmp_path):
-    _, _, result = _run_bootstrap(tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Aviso" in result.stdout and "Ollama" in result.stdout
-
-
 def _run_with_stubs(tmp_path: Path, stubs: dict[str, str]):
     powershell = shutil.which("powershell.exe")
     if not powershell:
@@ -78,6 +72,10 @@ def _run_with_stubs(tmp_path: Path, stubs: dict[str, str]):
     shutil.copy(REPO / "scripts" / "bootstrap.ps1", root / "scripts")
     for name in ("monthly-close.example.json", "settings.example.yaml"):
         shutil.copy(REPO / "config" / name, root / "config")
+    # Unreachable endpoint: the test never touches a real Ollama.
+    template = root / "config" / "monthly-close.example.json"
+    template.write_text(
+        template.read_text(encoding="utf-8").replace("11434", "1"), encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in stubs.items():
@@ -120,3 +118,15 @@ def test_bootstrap_rejects_python_older_than_3_12(tmp_path):
     result = _run_with_stubs(tmp_path, {"py": "echo 3.11", "python": "echo 3.10"})
     assert result.returncode != 0
     assert "Falta Python 3.12 o posterior" in result.stderr + result.stdout
+
+
+def test_bootstrap_without_ollama_on_the_path_only_warns(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.12"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Aviso: falta Ollama. Siguiente paso: instalarlo" in result.stdout
+
+
+def test_bootstrap_with_ollama_not_answering_only_warns(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.12", "ollama": "exit /b 0"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Aviso: Ollama no responde en http://127.0.0.1:1." in result.stdout
