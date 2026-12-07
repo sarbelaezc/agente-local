@@ -123,3 +123,29 @@ def test_excluded_senders_accept_addresses_and_domains(tmp_path):
 def test_invalid_invoice_settings_are_refused(tmp_path, data, error):
     with pytest.raises(ValueError, match=error):
         load_settings(_write(tmp_path, "settings.yaml", data))
+
+
+def test_settings_without_provider_keep_graph(tmp_path):
+    settings = load_settings(_write(tmp_path, "old.yaml", {"invoices": INVOICES}))
+    assert settings.provider == "graph" and settings.gmail_client_secrets is None
+
+
+def test_gmail_settings_do_not_require_graph_client_id(tmp_path):
+    invoices = {key: value for key, value in INVOICES.items() if key != "graph_client_id"}
+    settings = load_settings(_write(tmp_path, "gmail.yaml", {"invoices": {**invoices, "provider": "gmail"}}))
+    assert settings.provider == "gmail" and settings.graph_client_id == ""
+    assert settings.gmail_client_secrets.parts[-2:] == ("MailInvoiceAgent", "gmail_client_secret.json")
+    custom = load_settings(_write(tmp_path, "custom.yaml", {"invoices": {
+        **invoices, "provider": "gmail", "gmail_client_secrets": str(tmp_path / "mine.json")}}))
+    assert custom.gmail_client_secrets == tmp_path / "mine.json"
+
+
+def test_unknown_provider_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="invoices.provider"):
+        load_settings(_write(tmp_path, "bad.yaml", {"invoices": {**INVOICES, "provider": "imap"}}))
+
+
+def test_graph_settings_reject_the_template_placeholder(tmp_path):
+    placeholder = "00000000-0000-0000-0000-000000000000"
+    with pytest.raises(ValueError, match="Application \\(client\\) ID de tu app de Azure"):
+        load_settings(_write(tmp_path, "t.yaml", {"invoices": {**INVOICES, "graph_client_id": placeholder}}))

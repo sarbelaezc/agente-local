@@ -8,11 +8,13 @@ from pathlib import Path
 import yaml
 
 from shared.local_model import validate_local_url
-from shared.storage import REPO_ROOT
+from shared.storage import REPO_ROOT, data_root
 
 DEFAULT_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 AUTHORITIES = {"consumers", "common"}
+PROVIDERS = {"graph", "gmail"}
+TEMPLATE_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
 
 
 def _path(value: str) -> Path:
@@ -26,8 +28,9 @@ def _path(value: str) -> Path:
 
 @dataclass(frozen=True)
 class MailSettings:
-    """Invoice settings. graph_client_id is the Azure app shared with the monthly close,
-    with Mail.ReadWrite added; each feature keeps its own session and allow-list."""
+    """Invoice settings. With provider "graph", graph_client_id is the Azure app shared with
+    the monthly close, with Mail.ReadWrite added; with "gmail" the mailbox is read through
+    the OAuth client in gmail_client_secrets. Each feature keeps its own session and allow-list."""
 
     graph_client_id: str
     workbook: Path
@@ -46,6 +49,8 @@ class MailSettings:
     excluded_senders: tuple[str, ...] = ()
     attachments_dir: Path = Path("tmp")
     approver: str = ""
+    provider: str = "graph"
+    gmail_client_secrets: Path | None = None
 
 
 def _ollama_settings(
@@ -97,11 +102,17 @@ def load_settings(path: Path) -> MailSettings:
     if not isinstance(ocr, dict) or not isinstance(rules, dict):
         raise ValueError("ollama, ocr y folder_rules deben ser secciones con claves")
     tessdata = ocr.get("tessdata_dir")
+    provider = str(raw.get("provider", "graph"))
+    if provider not in PROVIDERS:
+        raise ValueError("invoices.provider debe ser graph o gmail")
     client_id = str(raw.get("graph_client_id") or "").strip()
-    if not CLIENT_ID.fullmatch(client_id):
-        raise ValueError(
-            "Configure invoices.graph_client_id with the Application (client) ID of the Azure app"
-        )
+    secrets = None
+    if provider == "graph":
+        if not CLIENT_ID.fullmatch(client_id) or client_id == TEMPLATE_CLIENT_ID:
+            raise ValueError("Configura invoices.graph_client_id con el Application (client) ID de tu app de Azure.")
+    else:
+        configured = raw.get("gmail_client_secrets")
+        secrets = _path(str(configured)) if configured else data_root() / "MailInvoiceAgent" / "gmail_client_secret.json"
     authority = str(raw.get("graph_authority", "consumers"))
     if authority not in AUTHORITIES:
         raise ValueError("invoices.graph_authority debe ser consumers o common")
@@ -118,4 +129,6 @@ def load_settings(path: Path) -> MailSettings:
         attachments_dir=_path(str(raw.get("attachments_dir", "tmp"))),
         approver=" ".join(str(raw.get("approver") or "").split())[:100],
         excluded_senders=_excluded_senders(raw.get("excluded_senders")),
+        provider=provider,
+        gmail_client_secrets=secrets,
     )

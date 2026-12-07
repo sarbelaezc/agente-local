@@ -70,6 +70,7 @@ Módulos de facturas (`src/mail_invoices/`):
 | `review_server.py`, `review.html` | Panel web local de revisión |
 | `batch_cleanup.py` | Limpieza de estados de lotes |
 | `graph_mailbox.py` | Buzón por Graph: carpetas, candidatos, adjuntos, mover y verificar, sesión |
+| `gmail_mailbox.py` | Cliente de Gmail para facturas con lista cerrada (lecturas y mover un correo aprobado) y ruta de su sesión |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |

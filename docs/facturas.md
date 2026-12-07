@@ -313,6 +313,24 @@ eso existen estos estados y la verificación de cada paso.
 
 ## Acceso al buzón
 
+El buzón de facturas puede ser Microsoft (`invoices.provider: graph`, por defecto)
+o Gmail (`invoices.provider: gmail`). Cada proveedor pide un solo permiso y se
+limita en código a las mismas operaciones:
+
+| Proveedor | Permiso | Sesión local | Destino del token |
+|---|---|---|---|
+| `graph` | `Mail.ReadWrite` | `graph_token_cache.bin` | `graph.microsoft.com` |
+| `gmail` | `gmail.modify` | `gmail_token.json` | `gmail.googleapis.com` |
+
+Con `gmail` no se usa `graph_client_id`; el cliente OAuth de escritorio se lee de
+`invoices.gmail_client_secrets` (por defecto
+`.local\MailInvoiceAgent\gmail_client_secret.json`). El cliente de Gmail
+(`gmail_mailbox.py`) solo envía `GET` bajo `/gmail/v1/users/me/` y una única
+escritura, `POST .../messages/{id}/modify` que agrega una etiqueta existente
+(`Label_<número>`) y quita `INBOX`, sin parámetros en la URL. Borrar, enviar,
+mover a la papelera, marcar como leído o crear etiquetas se rechaza antes de
+salir del equipo.
+
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
 `POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o

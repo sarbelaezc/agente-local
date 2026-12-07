@@ -94,7 +94,13 @@ def _error_fields(response) -> tuple[str, str]:
 
 
 class InvoiceGraphClient:
-    """Graph client with bounded retries and the read-and-move allow-list."""
+    """Graph client with bounded retries and the read-and-move allow-list.
+
+    Subclasses for another provider override the class attributes and `validate`."""
+
+    service = "Microsoft Graph"
+    short_name = "Graph"
+    headers: dict[str, str] = {"Prefer": PREFER}
 
     def __init__(
         self, token: Callable[[], str], http: httpx.Client | None = None,
@@ -108,10 +114,17 @@ class InvoiceGraphClient:
     def close(self) -> None:
         self._http.close()
 
-    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
+    def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_request(method, url)
+
+    def _is_quota(self, response) -> bool:
+        """A throttling answer that is not a 429, rejected before acting."""
+        return False
+
+    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
+        self.validate(method, url, payload)
         for attempt in range(self._retries + 1):
-            headers = {"Authorization": "Bearer " + self._token(), "Prefer": PREFER}
+            headers = {"Authorization": "Bearer " + self._token(), **self.headers}
             try:
                 if method == "GET":
                     response = self._http.get(url, params=params, headers=headers)
@@ -122,16 +135,17 @@ class InvoiceGraphClient:
                 if method == "GET" and attempt < self._retries:
                     self._sleep(5.0 * (attempt + 1))
                     continue
-                raise MailboxError("No se pudo contactar con Microsoft Graph.") from exc
+                raise MailboxError(f"No se pudo contactar con {self.service}.") from exc
             # Throttling (429) rejects the request before acting, so even a move may wait.
             retry = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
+            retry = retry or self._is_quota(response)
             if retry and attempt < self._retries:
                 self._sleep(_retry_after(response))
                 continue
             if response.status_code not in (200, 201):
                 code, text = _error_fields(response)
                 raise MailboxError(
-                    f"Graph respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
+                    f"{self.short_name} respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
                     status=response.status_code,
                 )
             return response
@@ -146,14 +160,13 @@ class InvoiceGraphClient:
     def post_json(self, url: str, payload: dict) -> dict:
         return self._json(self._send("POST", url, payload=payload))
 
-    @staticmethod
-    def _json(response) -> dict:
+    def _json(self, response) -> dict:
         try:
             data = response.json()
         except ValueError as exc:
-            raise MailboxError("Graph devolvio una respuesta que no es JSON.") from exc
+            raise MailboxError(f"{self.short_name} devolvio una respuesta que no es JSON.") from exc
         if not isinstance(data, dict):
-            raise MailboxError("Graph devolvio una respuesta JSON inesperada.")
+            raise MailboxError(f"{self.short_name} devolvio una respuesta JSON inesperada.")
         return data
 
 
