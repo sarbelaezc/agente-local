@@ -143,7 +143,6 @@
       .shell { padding-bottom: 16px; }
       html { scroll-padding-bottom: 16px; }
     }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -761,7 +760,11 @@
         render();
         schedule(15000);
       } catch (error) {
-        $("lede").textContent = `No se pudo cargar el lote: ${error.message}`;
+        // Without a view there is nothing to approve or close: hide the actions that need it.
+        $("bar").hidden = true;
+        $("select-ready").hidden = true;
+        $("lede").textContent = "No se pudo cargar el lote.";
+        announce(`No se pudo cargar el lote: ${error.message}. No se aprobó ni se movió nada.`);
       }
     }
 
