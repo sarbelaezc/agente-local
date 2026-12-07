@@ -116,7 +116,6 @@ def test_has_graph_tells_whether_any_mailbox_is_outlook():
 GMAIL_ONLY = {"mailboxes": [{**GMAIL_BOX, "name": "personal", "owner": "titular1"}]}
 
 
-
 def test_runtime_without_outlook_does_not_require_graph_client_id(tmp_path):
     for client_id in (None, "00000000-0000-0000-0000-000000000000"):
         settings = graph_settings(**GMAIL_ONLY)

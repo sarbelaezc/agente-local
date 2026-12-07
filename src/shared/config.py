@@ -5,9 +5,8 @@
 ``monthly_close`` and ``invoices``. ``secretos.yaml`` holds only the passwords of the bank
 statement PDFs, so the file that is opened to edit settings never shows them.
 
-Each feature reads the view of these files it understands (``runtime_view``,
-``statements_view``, ``ledgers_view``, ``invoices_view``); the migration from the former
-files checks its result through the same views, so what it verifies is what runs.
+Each feature reads the view of these files it understands: ``runtime_view``,
+``statements_view``, ``ledgers_view`` and ``invoices_view``.
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from shared.local_model import validate_local_url
-from shared.storage import REPO_ROOT, data_root
+from shared.storage import data_root
 
 CONFIG_FILE = "configuracion.yaml"
 SECRETS_FILE = "secretos.yaml"
@@ -27,53 +26,21 @@ OLLAMA_KEYS = {"url", "model"}
 MICROSOFT_KEYS = {"client_id", "authority"}
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
-# Monthly close keys that the former statements.json and credit_ledgers.json held.
+# Optional keys of the monthly_close section that each feature view leaves out or exposes.
 STATEMENT_SENDERS = "statement_senders"
 CREDIT_LEDGERS = "credit_ledgers"
-# The invoices' former settings lived in the project, not in the data folder.
-FORMER_SETTINGS = REPO_ROOT / "config" / "settings.yaml"
 
 
 class ConfigMissing(ValueError):
-    """configuracion.yaml does not exist; the message says whether to migrate or to create it."""
+    """configuracion.yaml does not exist; the message says how to create it."""
 
 
-def config_path(folder: Path | None = None) -> Path:
-    return (folder or data_root()) / CONFIG_FILE
+def config_path() -> Path:
+    return data_root() / CONFIG_FILE
 
 
-def secrets_path(folder: Path | None = None) -> Path:
-    return (folder or data_root()) / SECRETS_FILE
-
-
-def legacy_files(folder: Path | None = None) -> dict[str, Path]:
-    """The former configuration files that migrate-config replaces, by name."""
-    close = (folder or data_root()) / "MonthlyCloseAgent"
-    return {
-        "runtime.json": close / "runtime.json",
-        "statements.json": close / "statements.json",
-        "credit_ledgers.json": close / "credit_ledgers.json",
-        "settings.yaml": FORMER_SETTINGS,
-    }
-
-
-def existing_legacy_files(folder: Path | None = None) -> list[Path]:
-    return [path for path in legacy_files(folder).values() if path.is_file()]
-
-
-def missing_message(folder: Path | None = None) -> str:
-    path = config_path(folder)
-    if existing_legacy_files(folder):
-        return (
-            f"Falta {path}: la configuración ahora está en un solo archivo. Tus archivos anteriores "
-            "siguen ahí; ejecuta .\\scripts\\agente-local.ps1 migrate-config para ver el cambio y "
-            "repítelo con -Apply (docs/configuracion.md#migrar-la-configuración-anterior)."
-        )
-    return (
-        f"Falta {path}: copia config\\configuracion.example.yaml a esa ruta y complétalo "
-        "(docs/configuracion.md#1-requisitos-e-instalación)."
-    )
-
+def secrets_path() -> Path:
+    return data_root() / SECRETS_FILE
 
 def read_yaml(path: Path) -> dict:
     """A YAML file whose top level is a mapping; an empty file is an empty mapping."""
@@ -95,15 +62,18 @@ def _sections(raw: dict, allowed: tuple[str, ...], name: str) -> dict:
     return raw
 
 
-def load_config(folder: Path | None = None) -> dict:
+def load_config() -> dict:
     """configuracion.yaml, with every present section a mapping; stops when it is missing."""
-    return load_config_file(config_path(folder))
+    return load_config_file(config_path())
 
 
 def load_config_file(path: Path) -> dict:
     """The configuration file at path (configuracion.yaml unless a command names another)."""
     if not path.is_file():
-        raise ConfigMissing(missing_message(path.parent) if path.name == CONFIG_FILE else f"Falta {path}.")
+        raise ConfigMissing(
+            f"Falta {path}: copia config\\configuracion.example.yaml a esa ruta y complétalo "
+            "(docs/configuracion.md#1-requisitos-e-instalación)."
+        )
     raw = _sections(read_yaml(path), SECTIONS, CONFIG_FILE)
     for name in SECTIONS:
         if name in raw and raw[name] is None:
@@ -117,9 +87,9 @@ def load_config_file(path: Path) -> dict:
     return raw
 
 
-def load_secrets(folder: Path | None = None) -> dict:
+def load_secrets() -> dict:
     """secretos.yaml; none when it does not exist. Its values are never printed."""
-    path = secrets_path(folder)
+    path = secrets_path()
     if not path.is_file():
         return {}
     raw = _sections(read_yaml(path), SECRET_KEYS, SECRETS_FILE)

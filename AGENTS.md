@@ -78,8 +78,7 @@ src/
                       gmail_auth.py (Google sign-in and token refresh, scope as a parameter),
                       diagnosis.py (the "what is missing" message format every check-config uses),
                       lan_access.py (opt-in HTTPS access for paired devices of the home network),
-                      config.py (configuracion.yaml and secretos.yaml, and the view each feature reads),
-                      config_migration.py (migrate-config from the former configuration files)
+                      config.py (configuracion.yaml and secretos.yaml, and the view each feature reads)
   mail_invoices/      Hotmail invoices
   monthly_close/      monthly close through Microsoft Graph (Outlook) and the Gmail API
 tests/

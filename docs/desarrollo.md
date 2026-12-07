@@ -29,9 +29,6 @@ src/
     config.py        configuracion.yaml y secretos.yaml: lectura, secciones
                      compartidas (ollama, microsoft) y la vista que lee cada
                      funcionalidad; da al lanzador la URL y el modelo de Ollama
-    config_migration.py  migrate-config: pasa los cuatro archivos anteriores a los
-                     dos nuevos, comprueba que cada funcionalidad lee lo mismo y
-                     solo entonces borra los anteriores
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes; líneas
                      solo para la terminal (el código de emparejamiento) y el
@@ -123,13 +120,11 @@ va en `src/shared/`.
 - No necesitan credenciales, correos ni libros reales: usan datos sintéticos,
   buzones de Graph y Gmail simulados y libros de Excel temporales.
 - `tests/conftest.py` cambia `AGENTE_LOCAL_DATA` a una carpeta temporal en cada
-  prueba, y la ruta del antiguo `config\settings.yaml` a otra: ninguna lee ni
-  escribe `.local` ni la configuración real.
+  prueba: ninguna lee ni escribe `.local`.
 - `tests/local_config.py` escribe la configuración de una prueba en esa carpeta:
   `write_close_settings(ajustes)` recibe los ajustes del cierre como los lee el
   cierre (`ollama_url`, `graph_client_id`…) y los reparte en sus secciones;
-  `update_close(**claves)`, `write_invoices(...)` y `write_secrets(...)` cambian
-  solo su parte.
+  `update_close(**claves)` y `write_secrets(...)` cambian solo su parte.
 - Las pruebas del panel usan Chromium con Playwright (lo instala
   `bootstrap.ps1`). Las del lanzador ejecutan PowerShell con un Python y un Ollama
   simulados. `tests/shared/test_bootstrap.py` ejecuta `bootstrap.ps1 -SkipInstall` en una

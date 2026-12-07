@@ -51,7 +51,6 @@ Requisitos: Windows, Git, Python 3.12 o posterior y Ollama.
    Azure para Outlook o tu cliente OAuth de Google para Gmail (nunca los de otra
    persona), y completa `.local\configuracion.yaml`: las secciones `ollama` y
    `microsoft`, compartidas, y `monthly_close` (cierre) y/o `invoices` (facturas).
-   Si vienes de una versión anterior, ejecuta antes `migrate-config`.
 5. Comprueba la configuración; cada comando dice qué falta y qué hacer:
 
    ```powershell
@@ -98,8 +97,6 @@ estas opciones a los comandos de Python.
 | `invoices-cleanup [-OlderThanDays N] [-Apply]` | Limpia estados de lotes que ya no hace falta guardar | No |
 | `devices [-Revoke <nombre> \| -RevokeAll]` | Lista o revoca los dispositivos emparejados con los paneles | No |
 | `lan-firewall [-Remove]` | Como administrador, crea (o quita) la regla del firewall que deja entrar a los paneles desde tu red privada | No |
-| `migrate-config [-Apply]` | Pasa la configuración de una versión anterior (`runtime.json`, `statements.json`, `credit_ledgers.json` y `config\settings.yaml`) a `configuracion.yaml` y `secretos.yaml`; sin `-Apply`, solo muestra qué clave va a dónde ([migrar](docs/configuracion.md#migrar-la-configuración-anterior)) | No |
-
 Si la política de PowerShell bloquea los scripts, ejecútalo así desde CMD o Git
 Bash:
 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\agente-local.ps1 <comando>`.

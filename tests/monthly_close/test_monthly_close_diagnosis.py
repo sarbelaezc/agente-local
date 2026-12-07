@@ -9,7 +9,7 @@ from monthly_close import diagnosis, gmail_client, graph_client, runtime_config
 from monthly_close import main as app
 from monthly_close.diagnosis import first_missing
 from monthly_close.store import Store
-from shared.config import ConfigMissing, config_path, legacy_files
+from shared.config import config_path
 from tests.local_config import write_close_settings
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
@@ -60,18 +60,6 @@ def test_without_the_configuration_the_first_step_is_the_installation(tmp_path):
     missing = first_missing(tmp_path, answering(True))
     assert "configuracion.yaml" in missing.what
     assert missing.anchor == "1-requisitos-e-instalación"
-
-
-@pytest.mark.parametrize("name", ["runtime.json", "statements.json", "credit_ledgers.json", "settings.yaml"])
-def test_with_the_former_files_the_first_step_is_the_migration(tmp_path, name):
-    former = legacy_files()[name]
-    former.parent.mkdir(parents=True, exist_ok=True)
-    former.write_text("{}", encoding="utf-8")
-    missing = first_missing(tmp_path, answering(True))
-    assert "migrate-config" in missing.next_step and missing.anchor == "migrar-la-configuración-anterior"
-    # The household is not guessed either: opening the database would not match it.
-    with pytest.raises(ConfigMissing, match="migrate-config"):
-        runtime_config.open_store(tmp_path)
 
 
 @pytest.mark.parametrize("client_id", [None, PLACEHOLDER, "no-es-un-id"])

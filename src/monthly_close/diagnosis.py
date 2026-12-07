@@ -4,8 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from shared.config import config_path, existing_legacy_files
-from shared.diagnosis import MIGRATE_ANCHOR, Missing, ollama_has_model
+from shared.config import config_path
+from shared.diagnosis import Missing, ollama_has_model
 from monthly_close.domain import configure_owners, parse_owners
 from monthly_close.mailboxes import has_graph, load_mailboxes, unverified_mailboxes
 from monthly_close.runtime_config import close_settings, has_azure_client_id, open_store, runtime
@@ -24,12 +24,6 @@ def first_missing(
     """
     path = config_path()
     if not path.is_file():
-        if existing_legacy_files():
-            return Missing(
-                f"{path} (la configuración ahora está en un solo archivo)",
-                "ejecuta migrate-config para ver el cambio y repítelo con -Apply",
-                MIGRATE_ANCHOR,
-            )
         return Missing(
             f"{path}", "copia config\\configuracion.example.yaml a esa ruta y complétalo",
             "1-requisitos-e-instalación",

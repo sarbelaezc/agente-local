@@ -7,8 +7,8 @@ from typing import Callable
 from mail_invoices.gmail_mailbox import gmail_token_path
 from mail_invoices.graph_mailbox import token_cache_path
 from mail_invoices.settings import GraphClientIdError, MailSettings, load_settings
-from shared.config import CONFIG_FILE, existing_legacy_files, load_config_file
-from shared.diagnosis import MIGRATE_ANCHOR, Missing, ollama_has_model
+from shared.config import CONFIG_FILE, load_config_file
+from shared.diagnosis import Missing, ollama_has_model
 
 SETTINGS_ANCHOR = "8-facturas-invoices"
 
@@ -30,12 +30,6 @@ def first_missing(
     It never contacts a mailbox and writes nothing: only files and the local Ollama.
     """
     if not config.is_file():
-        if existing_legacy_files():
-            return Missing(
-                f"{config} (la configuración ahora está en un solo archivo)",
-                "ejecuta migrate-config para ver el cambio y repítelo con -Apply",
-                MIGRATE_ANCHOR,
-            )
         return Missing(
             f"{config}",
             "copia config\\configuracion.example.yaml a esa ruta y completa la sección invoices",

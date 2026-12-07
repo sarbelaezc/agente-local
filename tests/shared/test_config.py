@@ -30,12 +30,6 @@ def test_without_a_configuration_the_message_says_how_to_create_it():
     assert load_secrets() == {}
 
 
-def test_with_former_files_the_message_asks_for_the_migration():
-    write(config.legacy_files()["statements.json"], "{}")
-    with pytest.raises(ConfigMissing, match="migrate-config"):
-        load_config()
-
-
 @pytest.mark.parametrize("text,error", [
     ("- uno\n", "debe ser una sección con claves"),
     ("ollama: {url: [\n", "no es YAML válido"),

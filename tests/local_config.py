@@ -24,11 +24,6 @@ def _write(path: Path, data: dict) -> Path:
     return path
 
 
-def update_config(**sections: dict) -> Path:
-    """Replace whole sections of configuracion.yaml, keeping the others."""
-    return _write(config_path(), {**_read(config_path()), **sections})
-
-
 def write_close_settings(settings: dict, **close_keys: object) -> Path:
     """The monthly close settings as the close reads them (ollama_url, graph_client_id…).
 
@@ -51,17 +46,6 @@ def update_close(**keys: object) -> Path:
     """Add or replace keys of the monthly_close section only."""
     config = _read(config_path())
     config["monthly_close"] = {**config.get("monthly_close", {}), **keys}
-    return _write(config_path(), config)
-
-
-def write_invoices(invoices: dict, ollama: dict | None = None, microsoft: dict | None = None) -> Path:
-    """The invoices section, and the shared sections when given."""
-    config = _read(config_path())
-    config["invoices"] = invoices
-    if ollama is not None:
-        config["ollama"] = ollama
-    if microsoft is not None:
-        config["microsoft"] = microsoft
     return _write(config_path(), config)
 
 

@@ -7,7 +7,6 @@ from mail_invoices import gmail_mailbox, graph_mailbox, main
 from mail_invoices import diagnosis as invoice_diagnosis
 from mail_invoices.diagnosis import first_missing
 from mail_invoices.settings import GRAPH_CLIENT_ID_MESSAGE, GraphClientIdError, load_settings
-from shared import config
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
@@ -38,16 +37,6 @@ def test_missing_configuration_file(tmp_path):
 
     assert missing.anchor == "8-facturas-invoices"
     assert "configuracion.yaml" in missing.what and "configuracion.example.yaml" in missing.next_step
-
-
-def test_former_settings_ask_for_the_migration(tmp_path):
-    former = config.FORMER_SETTINGS
-    former.parent.mkdir(parents=True)
-    former.write_text("invoices: {}\n", encoding="utf-8")
-
-    missing = first_missing(tmp_path / "configuracion.yaml", ollama=ANSWERS_OK)
-
-    assert missing.anchor == "migrar-la-configuración-anterior" and "migrate-config" in missing.next_step
 
 
 def test_invalid_settings_file_shows_its_error(tmp_path):

@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.config import (
-    config_path, existing_legacy_files, load_config, ollama_settings, runtime_view,
+    config_path, load_config, ollama_settings, runtime_view,
 )
 from shared.diagnosis import PLACEHOLDER_CLIENT_ID
 from monthly_close.domain import Household, configure_owners, parse_owners
@@ -18,15 +18,6 @@ def has_azure_client_id(value: object) -> bool:
     return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and CLIENT_ID.fullmatch(value) is not None
 
 
-def _not_configured_yet() -> bool:
-    """No configuration and nothing to migrate: the panel still opens to answer step zero.
-
-    With the former files still present, reading stops instead: the household would
-    otherwise fall back to one generic member and the database would not match it.
-    """
-    return not config_path().is_file() and not existing_legacy_files()
-
-
 def close_settings() -> dict:
     """The monthly close's view of configuracion.yaml, without validating it yet."""
     return runtime_view(load_config())
@@ -38,7 +29,7 @@ def load_household() -> Household:
     Read before anything else, even by the panel, because the database is migrated to
     these keys when it opens. An invalid list stops everything.
     """
-    if _not_configured_yet():
+    if not config_path().is_file():  # the panel still opens to answer step zero
         return parse_owners(None)
     return parse_owners(close_settings().get("owners"))
 
@@ -77,7 +68,7 @@ def parse_merchant_aliases(raw: object) -> dict[str, list[str]]:
 
 def load_merchant_aliases() -> dict[str, list[str]]:
     """The merchant names of the configuration; none when it does not exist yet."""
-    if _not_configured_yet():
+    if not config_path().is_file():
         return {}
     return parse_merchant_aliases(close_settings().get("merchant_aliases"))
 

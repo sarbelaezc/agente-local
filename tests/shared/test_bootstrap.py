@@ -58,14 +58,6 @@ def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
 
 
-@pytest.mark.parametrize("former", ["MonthlyCloseAgent/runtime.json", "config/settings.yaml"])
-def test_bootstrap_with_former_files_asks_for_the_migration_instead(tmp_path, former):
-    root, data, result = _run_bootstrap(tmp_path, {former: b"{}"})
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not (data / "configuracion.yaml").exists()
-    assert "migrate-config" in result.stdout and former.split("/")[-1] in result.stdout
-
-
 def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1"):
     powershell = shutil.which("powershell.exe")
     if not powershell:

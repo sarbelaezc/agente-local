@@ -58,8 +58,7 @@ aprobación automática: cada lote necesita a una persona en el panel.
 
 1. El lanzador inicia Ollama si hace falta, prepara el lote y abre el panel en el
    navegador. Si falta `configuracion.yaml` en la carpeta de datos, se detiene y
-   dice cómo crearlo (o, con archivos de una versión anterior, que ejecutes
-   `migrate-config`). Si la sesión venció, se detiene y pide
+   dice cómo crearlo. Si la sesión venció, se detiene y pide
    `login -Mailbox facturas`.
 2. En el panel, revisa cada correo: corrige los campos con el PDF («Ver PDF») y
    confirma la carpeta. La casilla de cada correo empieza vacía y aprueba **todas**
@@ -143,7 +142,7 @@ cambió después de aprobarlo.
 Imprime una sola línea con lo primero que falta y el siguiente paso, con la
 sección de [configuracion.md](configuracion.md) que lo explica, y termina con
 código 1; si no falta nada, lo dice y termina con código 0. El orden es:
-`configuracion.yaml` (ausente, inválido o pendiente de `migrate-config`), el `microsoft.client_id` de la app de
+`configuracion.yaml` (ausente o inválido), el `microsoft.client_id` de la app de
 Azure o el archivo de cliente de Google, la sesión del buzón de facturas
 (`login -Mailbox facturas`), el libro de Excel, Ollama y su modelo y, solo si
 `invoices.ocr` está en la configuración, el ejecutable de Tesseract.
@@ -418,9 +417,8 @@ personales: no las subas a Git.
 
 **Verificado con datos reales**
 
-- Configuración unificada (2026-12-07): `migrate-config -Apply` pasó los cuatro
-  archivos reales a `configuracion.yaml` y `secretos.yaml`, borró los anteriores, y
-  las dos funcionalidades funcionaron con ellos según la prueba del usuario.
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lotes completos supervisados en el buzón real: inicio de sesión, lectura,
   revisión en el panel, registro en el Excel y movimiento verificado.
 - Simulación de carpetas con el buzón real por Graph.

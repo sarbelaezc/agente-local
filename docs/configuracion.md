@@ -31,8 +31,7 @@ como usuario de prueba.
    crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
    Chromium para las pruebas del panel. Después crea `configuracion.yaml` en la
    carpeta de datos a partir de la plantilla, solo si no existe: nunca sobrescribe
-   lo que ya tienes. Si encuentra archivos de configuración de una versión anterior,
-   no crea nada y te indica [migrarlos](#migrar-la-configuración-anterior).
+   lo que ya tienes.
    Al final informa, sin fallar, si falta Ollama, el modelo de la plantilla
    (`ollama pull qwen2.5:7b`) o Tesseract:
 
@@ -87,33 +86,6 @@ Una sección desconocida o una clave que no corresponde (por ejemplo
 `graph_client_id` dentro de `invoices`) detiene el comando y dice cuál es. El
 paso 0 del cierre no está aquí: se responde en el panel y se guarda en su base,
 con quién lo cambió y cuándo.
-
-### Migrar la configuración anterior
-
-Las versiones anteriores guardaban la configuración en cuatro archivos:
-`runtime.json`, `statements.json` y `credit_ledgers.json` en
-`.local\MonthlyCloseAgent`, y `config\settings.yaml` en el proyecto. Mientras
-existan y falte `configuracion.yaml`, todos los comandos se detienen y piden
-migrarlos:
-
-```powershell
-.\scripts\agente-local.ps1 migrate-config          # vista previa: qué clave va a dónde
-.\scripts\agente-local.ps1 migrate-config -Apply   # migra
-```
-
-- La vista previa lista solo nombres de claves y su destino, nunca valores; no
-  cambia nada.
-- Con `-Apply` escribe `configuracion.yaml` y, si había contraseñas de extractos,
-  `secretos.yaml`. Los vuelve a leer y comprueba que cada funcionalidad obtiene
-  exactamente los mismos valores que con los archivos anteriores. Solo entonces
-  los deja en su sitio y **borra los cuatro archivos anteriores**.
-- Si `ollama` o la app de Microsoft tienen valores distintos en `runtime.json` y
-  en `settings.yaml`, si un archivo tiene claves que no reconoce, o si ya existe
-  `configuracion.yaml`, se detiene sin escribir ni borrar nada.
-- `source` de `runtime.json` desaparece (solo admitía `graph`), y la contraseña
-  única `password` de `statements.json` pasa a ser la de `titular1`.
-
-Después comprueba con `check-config` e `invoices-check-config`.
 
 ## 2. Ollama
 

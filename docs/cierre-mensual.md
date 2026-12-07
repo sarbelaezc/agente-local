@@ -1152,7 +1152,7 @@ Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
 `check-config` dice exactamente qué falta y qué hacer: imprime una sola línea
 `Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<sección>)` en el
 canal de errores y termina con código 1 (el lanzador lo trata como bloqueo antes de
-importar). Revisa, en este orden: `configuracion.yaml` (o, con archivos de una versión anterior, `migrate-config`); `microsoft.client_id` (ausente o con el
+importar). Revisa, en este orden: `configuracion.yaml`; `microsoft.client_id` (ausente o con el
 valor de la plantilla, si algún buzón es de Outlook); el archivo de cliente de Google
 de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <nombre>`);
 el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
@@ -1355,9 +1355,8 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
-- Configuración unificada (2026-12-07): `migrate-config -Apply` pasó los cuatro
-  archivos reales a `configuracion.yaml` y `secretos.yaml`, borró los anteriores, y
-  las dos funcionalidades funcionaron con ellos según la prueba del usuario.
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
   remitentes autorizados, totales coincidentes; importaciones de 2026 con Ollama.
 - Lectura incremental (2026-11-16): primera sincronización de Outlook y Gmail en

@@ -5,7 +5,7 @@ param(
     [ValidateSet(
         "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup", "invoices-check-config",
         "owner-account", "payroll-deduction", "merge-category",
-        "devices", "lan-firewall", "migrate-config"
+        "devices", "lan-firewall"
     )]
     [string]$Command = "serve",
     [string]$DataDir,
@@ -216,14 +216,6 @@ Push-Location $root
 try {
     $env:PYTHONPATH = Join-Path $root "src"
 
-    if ($Command -eq "migrate-config") {
-        # Former runtime.json, statements.json, credit_ledgers.json and settings.yaml into
-        # configuracion.yaml and secretos.yaml. Preview by default; -Apply writes and verifies.
-        $migrate = @("-u", "-m", "shared.config_migration")
-        if ($Apply) { $migrate += "--apply" }
-        & $python @migrate
-        exit $LASTEXITCODE
-    }
 
     if ($Command -eq "devices") {
         # Lists, or revokes, the devices paired with each panel; no Ollama, no mailbox.
