@@ -635,7 +635,11 @@ El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
 que lo pidió. Solo cuenta como intento fallido un código equivocado del dispositivo
 que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
 gastar intentos. Tras 5 fallos seguidos el emparejamiento se bloquea hasta
-reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. La
+reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. Cada
+ejecución del panel muestra como máximo 10 códigos; después hay que reiniciarlo
+para pedir más. Si la lista de dispositivos emparejados está dañada, el panel no
+deja entrar a nadie, ni siquiera a emparejarse, y el detalle aparece solo en la
+terminal. La
 terminal avisa de cada código fallido, con los intentos que quedan, y de cada
 dispositivo que queda emparejado. Si aparece en la terminal una solicitud que no
 hiciste, no escribas el código y cierra el panel.

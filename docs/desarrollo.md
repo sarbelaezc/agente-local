@@ -11,7 +11,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 | Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml` |
 | Modelo local | Ollama (`qwen2.5:7b`), con un cliente propio sin herramientas |
 | Outlook | Microsoft Graph con `msal`, una app compartida: `Mail.Read` (cierre, solo `GET`) y `Mail.ReadWrite` (facturas, solo leer y mover) |
-| Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`, permiso `gmail.readonly` |
+| Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`: `gmail.readonly` (cierre, solo lectura) y `gmail.modify` (facturas, solo leer y mover) |
 | Facturas | `openpyxl` (Excel), `defusedxml` (XML), `pypdf` y `fontTools` (PDF con texto), `pypdfium2` y `Pillow` (renderizar PDF escaneados), Tesseract (OCR, instalación aparte) |
 | Persistencia | SQLite de la biblioteca estándar |
 | Zonas horarias | `zoneinfo` con `tzdata`, necesario en Windows para las zonas IANA y el horario de verano |
@@ -37,8 +37,9 @@ src/
     gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
                      de Gmail como parámetro
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
-                     CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
-                     en la red, sesión de un dispositivo emparejado
+                     CSRF, cuerpo JSON con límite, encabezados y respuestas 403
+                     (con código csrf o pairing) y 503 (lista de dispositivos
+                     ilegible); en la red, sesión de un dispositivo emparejado
     lan_access.py    acceso opcional desde la red de casa (-Red): dirección privada,
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
