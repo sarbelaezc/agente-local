@@ -419,7 +419,7 @@ def test_gmail_pilot_looks_only_at_the_most_recent_messages():
     reader = GmailSourceReader(box, [SENDER])
     reader.pilot_window = 1
     box.add("b", datetime(2026, 11, 12, 15, tzinfo=timezone.utc))
-    with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados entre los 1 mas recientes"):
+    with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados entre los 1 más recientes"):
         reader.candidate()
 
 

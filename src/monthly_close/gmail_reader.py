@@ -283,7 +283,7 @@ class GmailSourceReader:
             if candidate is not None:
                 return candidate
         raise OutlookError(
-            f"No hay avisos de remitentes autorizados entre los {self.pilot_window} mas recientes "
+            f"No hay avisos de remitentes autorizados entre los {self.pilot_window} más recientes "
             "de Gmail. No se buscan ni abren mensajes fuera de esa lista."
         )
 

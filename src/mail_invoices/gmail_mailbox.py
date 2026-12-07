@@ -109,7 +109,7 @@ def login(client_secrets: Path) -> str:
     finally:
         client.close()
     if not isinstance(address, str) or not address:
-        raise MailboxError("Google no devolvio la cuenta de la sesion; no se guarda.")
+        raise MailboxError("Google no devolvió la cuenta de la sesión; no se guarda.")
     _translated(gmail_auth.save, credentials, gmail_token_path())
     return address
 
@@ -195,7 +195,7 @@ class GmailMailbox:
             if not token:
                 return
             if not isinstance(token, str):
-                raise MailboxError("Enlace de pagina no reconocido.")
+                raise MailboxError("Enlace de página no reconocido.")
 
     def _metadata(self, identifier: object) -> dict:
         if not isinstance(identifier, str) or not identifier:
@@ -261,7 +261,7 @@ class GmailMailbox:
             try:
                 received = datetime.fromtimestamp(int(raw["internalDate"]) / 1000, timezone.utc)
             except (KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
-                raise MailboxError("Fecha de recepcion no reconocida en Gmail.") from exc
+                raise MailboxError("Fecha de recepción no reconocida en Gmail.") from exc
             candidate = InboxCandidate(
                 raw["id"], sender, subject, received, str(raw.get("snippet") or "")[:300],
                 "UNREAD" in _labels(raw),
@@ -306,7 +306,7 @@ class GmailMailbox:
                 continue
             attachment, inline, size = body.get("attachmentId"), body.get("data"), body.get("size")
             if type(size) is not int or not isinstance(attachment, str) and not isinstance(inline, str):
-                raise MailboxError("Adjunto sin identificador o tamano reconocibles.")
+                raise MailboxError("Adjunto sin identificador o tamaño reconocibles.")
             if size > 2 * MAX_FILE_BYTES:
                 errors.append(f"{Path(name).name}: {TOO_LARGE}")
                 continue
@@ -342,7 +342,7 @@ class GmailMailbox:
             {"addLabelIds": [folder.id], "removeLabelIds": ["INBOX"]},
         )
         if not isinstance(moved.get("id"), str):
-            raise MailboxError("Gmail no confirmo el mensaje movido.")
+            raise MailboxError("Gmail no confirmó el mensaje movido.")
         return moved["id"]
 
 

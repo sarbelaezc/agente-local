@@ -363,7 +363,7 @@ def test_gmail_missing_label_stops_before_any_request(box, gmail):
 
 def test_gmail_a_move_without_a_confirmed_id_stops(box, gmail, monkeypatch):
     monkeypatch.setattr(gmail, "post_json", lambda url, payload: {})
-    with pytest.raises(MailboxError, match="no confirmo"):
+    with pytest.raises(MailboxError, match="no confirmó"):
         box.move("m1", box.folder("Salud"))
 
 
@@ -418,7 +418,7 @@ def test_gmail_login_translates_google_errors_and_saves_nothing(tmp_path, monkey
     from mail_invoices import mailbox
 
     def refuse(*args, **kwargs):
-        raise GoogleAuthError("Google concedio permisos distintos de gmail.modify; no se guarda la sesion.")
+        raise GoogleAuthError("Google concedió permisos distintos de gmail.modify; no se guarda la sesión.")
 
     monkeypatch.setattr(gmail_auth, "sign_in", refuse)
     monkeypatch.setattr(gmail_auth, "save", lambda *a: pytest.fail("saved"))

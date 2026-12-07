@@ -35,7 +35,7 @@ def _google():
 def access_token(credentials) -> str:
     token = credentials.token
     if not isinstance(token, str) or not token:
-        raise GoogleSessionError("Google no devolvio un token de acceso valido. Ejecuta login con ese buzon.")
+        raise GoogleSessionError("Google no devolvió un token de acceso válido. Ejecuta login con ese buzón.")
     return token
 
 
@@ -51,31 +51,31 @@ def save(credentials, cache_path: Path) -> None:
 def _only_scope(credentials, scope: str) -> None:
     granted = set(getattr(credentials, "granted_scopes", None) or credentials.scopes or [])
     if granted != {scope}:
-        raise GoogleAuthError(f"Google concedio permisos distintos de {scope.rsplit('/', 1)[-1]}; no se guarda la sesion.")
+        raise GoogleAuthError(f"Google concedió permisos distintos de {scope.rsplit('/', 1)[-1]}; no se guarda la sesión.")
 
 
 def silent_token(cache_path: Path, scope: str) -> Callable[[], str]:
     """Return tokens from the saved session only; never opens a browser unattended."""
     credentials_type, request_type, (refresh_error, transport_error), _flow = _google()
     if not cache_path.is_file():
-        raise GoogleSessionError("Sesion de Google ausente. Ejecuta el comando login con ese buzon.")
+        raise GoogleSessionError("Sesión de Google ausente. Ejecuta el comando login con ese buzón.")
     try:
         credentials = credentials_type.from_authorized_user_file(str(cache_path), [scope])
     except ValueError as exc:
-        raise GoogleSessionError("Sesion de Google ilegible. Ejecuta el comando login con ese buzon.") from exc
+        raise GoogleSessionError("Sesión de Google ilegible. Ejecuta el comando login con ese buzón.") from exc
 
     def token() -> str:
         if not credentials.valid:
             if not credentials.refresh_token:
-                raise GoogleSessionError("Sesion de Google vencida. Ejecuta el comando login con ese buzon.")
+                raise GoogleSessionError("Sesión de Google vencida. Ejecuta el comando login con ese buzón.")
             try:
                 credentials.refresh(request_type())
             except refresh_error as exc:
                 raise GoogleSessionError(
-                    "Google no renovo la sesion (vencida o revocada). Ejecuta el comando login con ese buzon."
+                    "Google no renovó la sesión (vencida o revocada). Ejecuta el comando login con ese buzón."
                 ) from exc
             except transport_error as exc:
-                raise GoogleAuthError("No se pudo contactar con Google para renovar la sesion.") from exc
+                raise GoogleAuthError("No se pudo contactar con Google para renovar la sesión.") from exc
             save(credentials, cache_path)
         return access_token(credentials)
 
@@ -96,10 +96,10 @@ def sign_in(client_secrets: Path, scope: str, timeout_seconds: int | None = None
     try:
         credentials = flow.run_local_server(
             host="localhost", port=0, open_browser=True, timeout_seconds=timeout_seconds,
-            authorization_prompt_message="Abre este enlace si el navegador no se abrio: {url}",
-            success_message="Sesion de Google guardada. Puedes cerrar esta pestana.",
+            authorization_prompt_message="Abre este enlace si el navegador no se abrió: {url}",
+            success_message="Sesión de Google guardada. Puedes cerrar esta pestaña.",
         )
     except timeout_error as exc:
-        raise GoogleSessionError("Nadie inicio sesion en Google a tiempo; la sesion sigue vencida.") from exc
+        raise GoogleSessionError("Nadie inició sesión en Google a tiempo; la sesión sigue vencida.") from exc
     _only_scope(credentials, scope)
     return credentials
