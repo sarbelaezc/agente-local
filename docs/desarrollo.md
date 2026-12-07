@@ -25,7 +25,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 src/
   shared/          lo que usan ambas funcionalidades; no depende de ninguna
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA) y aviso si queda
-                     dentro de OneDrive
+                     dentro de OneDrive mientras OneDrive está en ejecución
     config.py        configuracion.yaml y secretos.yaml: lectura, secciones
                      compartidas (ollama, microsoft) y la vista que lee cada
                      funcionalidad; da al lanzador la URL y el modelo de Ollama
