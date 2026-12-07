@@ -1539,3 +1539,31 @@ def test_a_saved_decision_with_a_failed_reconciliation_is_reported_as_saved(dash
     expect(message).to_contain_text("Decisión guardada")
     expect(message).to_contain_text("No se pudo recalcular la cobertura")
     assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] == "personal"
+
+
+def test_pending_figures_use_the_same_units_and_keep_income_and_unrated_dollars_apart(dashboard):
+    page, store, month, _ = dashboard
+    store.import_message("salary", [{
+        "id": "salary", "message_id": "salary", "day": month + "-07", "merchant": "NOMINA EMPRESA",
+        "account": "Tarjeta A", "amount_minor": 850000000, "currency": "COP", "category": "Ingresos",
+        "kind": "income", "decision": None, "reason": "Ingreso por confirmar.",
+    }])
+    store.import_message("usd", [{
+        "id": "usd", "message_id": "usd", "day": month + "-08", "merchant": "AMAZON MKTPLACE",
+        "account": "Tarjeta A", "amount_minor": 1234, "currency": "USD", "category": "Compras",
+        "kind": "purchase", "decision": None, "reason": "Aviso USD.",
+    }])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    hero = page.locator("#month-metrics .metric.action")
+    texts = [(hero.locator("strong").inner_text(), hero.locator("small").inner_text())]
+    page.locator("#tab-decisions").click()
+    summary = page.locator("#decision-summary")
+    texts.append((summary.locator("strong").inner_text(), summary.locator("small").inner_text()))
+    for figure, text in texts:
+        # Three destinations, three movements; the salary is not spending.
+        assert figure == "3"
+        assert text.startswith("Destinos por decidir · 3 movimientos · "), text
+        assert re.search(r"500,02\sCOP en gastos que aún no suman", text), text
+        assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos por confirmar", text), text
+        assert "1 compra en USD sin tasa, que no suma" in text

@@ -180,8 +180,10 @@ la conciliación. Cada tarjeta muestra el número de movimientos, el rango de fe
 el total y una pista, con botones que deciden todos sus movimientos a la vez.
 «Decisiones anteriores» va del más reciente al más antiguo.
 
-- **Progreso.** Arriba, «Por decidir» muestra los destinos, los movimientos y el
-  importe pendientes del titular elegido en «Titular».
+- **Progreso.** Arriba, «Por decidir» muestra los destinos del titular elegido
+  en «Titular» y, debajo, los movimientos, el gasto que aún no suma, los
+  ingresos por confirmar (aparte: no son gasto) y las compras en USD sin tasa.
+  La ficha «Por decidir» de Mes y Año usa las mismas cifras y las mismas palabras.
 - **Siguiente tarjeta.** Al decidir un destino o un movimiento, el foco pasa a la
   tarjeta que ocupa ahora su lugar, para seguir con el teclado o sin desplazarte.
 - **Todo o nada.** Si un movimiento no pasa la validación (por ejemplo, una compra
@@ -995,8 +997,10 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   **Ingresos** (con barra por tipo de ingreso cuando hay más de uno, también en
   Hogar), **Balance** (con una barra que dice qué parte del gasto cubren los
   ingresos: verde si el balance es a favor, roja si es en contra; el texto lo
-  dice igual) y **Por decidir** (lleva a Decisión; solo aparece si
-  queda algo pendiente, y sin ella las otras tres van en una fila). Debajo, en
+  dice igual) y **Por decidir** (cuenta destinos, como Decisión, con los
+  movimientos, el gasto, los ingresos por confirmar y las compras en USD sin tasa
+  debajo; lleva a Decisión; solo aparece si queda algo pendiente, y sin ella las
+  otras tres van en una fila). Debajo, en
   fichas pequeñas y solo si existen: primero lo que toca el gasto (retiro en
   efectivo, abonos de terceros) y luego lo que queda fuera (pagos a tarjetas,
   movimientos entre titulares, inversiones). Cada ficha lleva el nombre con la

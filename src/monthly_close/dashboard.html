@@ -1180,22 +1180,41 @@
       ["#month-metrics", "#year-metrics"].forEach(id => tileObserver.observe($(id)));
       // Headline cards of the month and year summaries. "Por decidir" opens the Decision tab
       // and only appears while something is pending; otherwise the other three share one row.
-      function summaryHeroes(cards, pending, pendingIncomes) {
+      function summaryHeroes(cards, pending, pendingIncomes, unrated) {
         const heroes = el("div", "metrics");
         heroes.append(...cards);
-        if (pending.length + pendingIncomes.length) heroes.append(pendingCard(pending, pendingIncomes));
+        if (pending.length + pendingIncomes.length + unrated.length) heroes.append(pendingCard(pending, pendingIncomes, unrated));
         else heroes.classList.add("single-row");
         return heroes;
       }
-      function pendingCard(pending, pendingIncomes) {
-        const toDecide = pending.length + pendingIncomes.length;
-        const destinations = new Set([...pending, ...pendingIncomes].map(tx => `${tx.owner}|${tx.group}`)).size;
+      // Dollar purchases still to decide that have no COP rate: transactions() leaves them out
+      // of every COP figure, but they still count as pending.
+      function unratedPending(inPeriod) {
+        if (state.currency !== "COP") return [];
+        return safeArray(state.data && state.data.transactions).filter(tx => tx && tx.decision == null && inOwnerView(tx)
+          && txCurrency(tx) === "USD" && !Number.isSafeInteger(tx.cop_amount_minor) && inPeriod(tx));
+      }
+      // What is left to decide, in the same words in the summaries and the Decision tab:
+      // destinations first, then movements, spending, income to confirm and dollars without a rate.
+      function pendingNote(destinations, movements, spend, income, unrated) {
+        const parts = [
+          `${destinations === 1 ? "Destino" : "Destinos"} por decidir`,
+          `${movements} ${movements === 1 ? "movimiento" : "movimientos"}`,
+          `${formatMoney(spend)} en gastos que aún no suman`
+        ];
+        if (income) parts.push(`${formatMoney(income)} en ingresos por confirmar`);
+        if (unrated) parts.push(`${unrated} ${unrated === 1 ? "compra en USD sin tasa" : "compras en USD sin tasa"}, que no suma${unrated === 1 ? "" : "n"}`);
+        return parts.join(" · ");
+      }
+      function pendingCard(pending, pendingIncomes, unrated) {
+        const all = [...pending, ...pendingIncomes, ...unrated];
+        const destinations = new Set(all.map(tx => `${tx.owner}|${tx.group}`)).size;
         const review = el("button", "metric hero action");
         review.type = "button";
         review.append(
           el("span", "label", "Por decidir"),
-          el("strong", "", String(toDecide)),
-          el("small", "", `Faltan por decidir ${destinations} ${destinations === 1 ? "destino" : "destinos"} · ${formatMoney(sum(pending))} en gastos que aún no suman. Revisar →`)
+          el("strong", "", String(destinations)),
+          el("small", "", `${pendingNote(destinations, all.length, sum(pending), sum(pendingIncomes), unrated.length)}. Revisar →`)
         );
         review.addEventListener("click", () => selectTab("decisions"));
         return review;
@@ -1658,7 +1677,7 @@
         );
         net.classList.add("hero");
         appendCoverageMeter(net, incomeTotal, total);
-        const heroes = summaryHeroes([spend, income, net], pending, pendingIncomes);
+        const heroes = summaryHeroes([spend, income, net], pending, pendingIncomes, unratedPending(tx => monthOf(tx) === state.month));
 
         const strip = el("div", "metric-strip");
         const minor = (label, value, note) => {
@@ -2395,7 +2414,7 @@
         );
         net.classList.add("hero");
         appendCoverageMeter(net, yearIncome, yearSpend);
-        const heroes = summaryHeroes([spend, income, net], pending, pendingIncomes);
+        const heroes = summaryHeroes([spend, income, net], pending, pendingIncomes, unratedPending(tx => monthOf(tx).startsWith(`${state.year}-`)));
 
         const strip = el("div", "metric-strip");
         const minor = (label, value, note) => {
@@ -3030,22 +3049,26 @@
           txCurrency(tx) === state.currency ||
           (state.currency === "COP" && txCurrency(tx) === "USD")
         ));
-        const pending = groupsOf(all.filter(tx => tx.decision == null));
+        const pendingRows = all.filter(tx => tx.decision == null);
+        const pending = groupsOf(pendingRows);
         // With notices in the queue above, a heading keeps the two lists apart.
         $("#pending-heading").hidden = pending.length === 0 || failures.length === 0;
-        const pendingAmount = pending.reduce((total, entry) => total + entry.total, 0);
+        // Income waiting for confirmation is not spending: it is shown apart, as in the summaries.
+        const pendingTotal = rows => groupsOf(rows).reduce((total, entry) => total + entry.total, 0);
+        const pendingSpend = pendingTotal(pendingRows.filter(tx => tx.kind !== "income"));
+        const pendingIncome = pendingTotal(pendingRows.filter(tx => tx.kind === "income"));
+        const unrated = pendingRows.filter(tx => state.currency === "COP" && txCurrency(tx) === "USD" && !Number.isSafeInteger(tx.cop_amount_minor)).length;
         // Destinations to decide stay visible from any tab, as in the reference dashboard.
         const badge = $("#decision-badge");
         badge.textContent = String(pending.length);
         badge.hidden = pending.length === 0;
         $("#tab-decisions").setAttribute("aria-label", pending.length
           ? `Decisión, ${pending.length} ${pending.length === 1 ? "destino" : "destinos"} por decidir` : "Decisión");
-        const pendingMovements = pending.reduce((total, entry) => total + entry.rows.length, 0);
         $("#decision-summary").replaceChildren(
           el("span", "label", "Por decidir"),
           el("strong", "", String(pending.length)),
           el("small", "", pending.length
-            ? `${pending.length === 1 ? "Destino" : "Destinos"} por decidir · ${pendingMovements} ${pendingMovements === 1 ? "movimiento" : "movimientos"} · ${formatMoney(pendingAmount)} sin sumar al gasto`
+            ? pendingNote(pending.length, pendingRows.length, pendingSpend, pendingIncome, unrated)
             : "No hay destinos por decidir.")
         );
         const host = $("#pending-list");
