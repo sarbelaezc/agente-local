@@ -638,7 +638,10 @@ dispositivo que queda emparejado. Si aparece en la terminal una solicitud que no
 hiciste, no escribas el código y cierra el panel.
 
 La sesión del dispositivo dura 12 horas; después el panel vuelve a la página de
-emparejamiento y pide un código nuevo, y el nombre queda libre. Cada
+emparejamiento y pide un código nuevo, y el nombre queda libre. El dispositivo
+recuerda el nombre con el que se emparejó (solo en su navegador y para esa
+dirección del equipo), así que basta con pulsar **Pedir código** y escribir el
+código; el nombre no autoriza nada, solo el código. Cada
 panel tiene sus propios dispositivos: emparejarse con el cierre no da acceso a
 facturas.
 

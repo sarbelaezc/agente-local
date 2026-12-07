@@ -55,6 +55,11 @@
   </main>
   <script>
     const message = document.getElementById("message");
+    // Only the device name is remembered, and only on this device, so that pairing again when the
+    // session ends asks just for a new code. It is not a secret; the code is what authorizes.
+    const NAME_KEY = "agente-local-dispositivo";
+    let requestedName = "";
+    try { document.getElementById("name").value = localStorage.getItem(NAME_KEY) || ""; } catch { /* storage unavailable */ }
     function say(text, isError) {
       message.textContent = text;
       message.className = isError ? "error" : "";
@@ -80,7 +85,8 @@
     document.getElementById("request").addEventListener("submit", (event) => {
       event.preventDefault();
       submit(event.target, async () => {
-        await post("/api/pairing/request", { name: document.getElementById("name").value });
+        requestedName = document.getElementById("name").value;
+        await post("/api/pairing/request", { name: requestedName });
         document.getElementById("confirm").hidden = false;
         document.getElementById("code").focus();
         say("Escribe el código que apareció en la terminal del computador.", false);
@@ -90,6 +96,7 @@
       event.preventDefault();
       submit(event.target, async () => {
         await post("/api/pairing/confirm", { code: document.getElementById("code").value });
+        try { localStorage.setItem(NAME_KEY, requestedName.trim()); } catch { /* storage unavailable */ }
         say("Dispositivo emparejado. Abriendo el panel…", false);
         location.replace("/");
       });
