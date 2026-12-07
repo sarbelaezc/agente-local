@@ -339,7 +339,9 @@ def _scan_mailbox(
 ) -> list[dict]:
     """Walk one mailbox; the per-folder lines go to the run log and the reports are returned."""
     scope = hashlib.sha256(json.dumps(
-        [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
+        # merchant_aliases only regroups the panel's ranking, so editing it keeps the resume points.
+        [start.isoformat(), end.isoformat(), {k: v for k, v in settings.items() if k != "merchant_aliases"},
+         preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
         + ([box.name] if box != primary_mailbox(load_mailboxes(settings)) else [])
@@ -369,6 +371,12 @@ def _walk(
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
+
+    @functools.cache
+    def owner_ledgers() -> list[dict]:
+        """The owner's credit registers, read once, at the first notice the model reads."""
+        return [{"suffix": c.suffix, "name": c.name} for c in credit_ledger.load_configs() if c.owner == box.owner]
+
     with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
         if box.provider == "gmail":
             reader.on_listed = lambda checked, total: progress.listing("Gmail", checked, total)
@@ -428,11 +436,7 @@ def _walk(
             assert model is not None
             try:
                 proposals = extract(
-                    mail, preferences, model, store.own_account_suffixes(box.owner),
-                    [
-                        {"suffix": c.suffix, "name": c.name}
-                        for c in credit_ledger.load_configs() if c.owner == box.owner
-                    ],
+                    mail, preferences, model, store.own_account_suffixes(box.owner), owner_ledgers(),
                     card_accounts=card_accounts(store, box.owner, preferences),
                     other_cards=store.other_member_cards(box.owner), own_cards=store.own_cards(box.owner),
                 )
@@ -749,14 +753,17 @@ class CreditImport:
     line: str
 
 
-def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences) -> list[CreditImport]:
+def import_credit_ledgers(
+    store: Store, data_dir: Path, preferences: Preferences,
+    configs: list[credit_ledger.LedgerConfig] | None = None,
+) -> list[CreditImport]:
     """Import every configured payment register after checking it against the statements.
 
     A register whose capital differs from any statement period stops the run without
     importing anything from it.
     """
     lines = []
-    configs = credit_ledger.load_configs()
+    configs = credit_ledger.load_configs() if configs is None else configs
     if not configs:
         raise ValueError("No hay registros de crédito en monthly_close.credit_ledgers.")
     for config in configs:
@@ -886,8 +893,9 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
             attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
         if result["duplicates"]:
             attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
-    if credit_ledger.load_configs():
-        _report_credits(import_credit_ledgers(store, data_dir, preferences))
+    configs = credit_ledger.load_configs()
+    if configs:
+        _report_credits(import_credit_ledgers(store, data_dir, preferences, configs))
     reports = import_invesbot_reports(store, data_dir)
     if reports:
         for line in reports.lines:

@@ -49,13 +49,15 @@ def test_scan_resumes_failed_notice_without_rereading_completed_or_losing_decisi
                         "2026-02-15T12:00:00Z", "Tienda $ 1.234,56")
 
         def walk_folders(self, limit, visit):
-            for identity in ["first", "second"]:
+            for identity in ["first", "second", "third"]:
                 visit(Candidate(identity, preferences.approved_senders[0], "Tienda"))
             return []
 
     monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(Reader()))
     monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
     monkeypatch.setattr(app, "require_model", lambda settings: None)
+    ledger_reads = []
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: ledger_reads.append(1) or [])
     settings = {"folder_scan_verified": True,
                 "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
     args = (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
@@ -68,8 +70,10 @@ def test_scan_resumes_failed_notice_without_rereading_completed_or_losing_decisi
             "SELECT status FROM scan_progress ORDER BY item",
         )] == ["complete", "pending"]
     fail[0] = False
-    app.scan(*args)
-    assert reads == ["first", "second", "second"]
+    # Merchant names only regroup the panel: editing them keeps the resume points.
+    app.scan(store, tmp_path, {**settings, "merchant_aliases": {"Tienda": ["TIENDA"]}}, *args[3:])
+    assert reads == ["first", "second", "second", "third"]
+    assert len(ledger_reads) == 2  # once per run, not once per notice
     assert next(t for t in store.state()["transactions"] if t["id"] == row["id"])["decision"] == "family"
     with store.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM scan_progress").fetchone()[0] == 0
@@ -112,6 +116,8 @@ def test_scan_queues_invalid_evidence_continues_and_retries_without_losing_decis
     monkeypatch.setattr(app, "extract", extraction)
     monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
     monkeypatch.setattr(app, "require_model", lambda settings: None)
+    ledger_reads = []
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: ledger_reads.append(1) or [])
     settings = {"folder_scan_verified": True,
                 "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
     args = (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))

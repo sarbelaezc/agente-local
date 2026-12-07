@@ -90,10 +90,10 @@ class GmailSourceReader:
             query += f" after:{int((since - QUERY_MARGIN).timestamp())}"
         return query
 
-    def _ids(self, query: str) -> Iterator[str]:
+    def _ids(self, query: str, page_size: int = PAGE_SIZE) -> Iterator[str]:
         token: str | None = None
         while True:
-            params: dict = {"q": query, "includeSpamTrash": "true", "maxResults": PAGE_SIZE}
+            params: dict = {"q": query, "includeSpamTrash": "true", "maxResults": page_size}
             if token:
                 params["pageToken"] = token
             data = self.client.get_json(f"{GMAIL_ROOT}/messages", params)
@@ -277,7 +277,7 @@ class GmailSourceReader:
 
     def candidate(self) -> Candidate:
         """Newest authorized notice among the latest messages of the approved senders (spam and trash included)."""
-        identifiers = list(islice(self._ids(self._query(None)), self.pilot_window))
+        identifiers = list(islice(self._ids(self._query(None), self.pilot_window), self.pilot_window))
         for _stamp, message in sorted(self._candidates(identifiers, None), key=lambda item: item[0], reverse=True):
             candidate = self._authorized(message)
             if candidate is not None:
