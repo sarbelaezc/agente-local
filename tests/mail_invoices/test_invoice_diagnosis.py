@@ -3,8 +3,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mail_invoices import gmail_mailbox, graph_mailbox
+from mail_invoices import gmail_mailbox, graph_mailbox, main
+from mail_invoices import diagnosis as invoice_diagnosis
 from mail_invoices.diagnosis import first_missing
+from mail_invoices.settings import GraphClientIdError, load_settings
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
@@ -173,3 +175,33 @@ def test_invoice_diagnosis_never_contacts_a_mailbox_or_writes(tmp_path, monkeypa
 
     assert sorted(str(item.relative_to(tmp_path)) for item in tmp_path.rglob("*")) == before
     assert sorted(str(item) for item in graph_mailbox.token_cache_path().parent.rglob("*")) == data_before
+
+
+def test_the_client_id_step_is_told_by_error_type_not_by_message(tmp_path, monkeypatch):
+    with pytest.raises(GraphClientIdError, match="graph_client_id"):
+        load_settings(_config(tmp_path, graph_client_id=PLACEHOLDER))
+    path = _config(tmp_path)
+
+    def same_text_other_error(_path):
+        raise ValueError(str(GraphClientIdError("Configura invoices.graph_client_id")))
+
+    monkeypatch.setattr(invoice_diagnosis, "load_settings", same_text_other_error)
+    assert first_missing(path, ollama=ANSWERS_OK).anchor == "8-facturas-settingsyaml"
+
+
+def _check_config(monkeypatch, config: Path) -> int:
+    monkeypatch.setattr(invoice_diagnosis.first_missing, "__defaults__", (ANSWERS_OK,))
+    monkeypatch.setattr("sys.argv", ["mail-invoices", "--check-config", "--config", str(config)])
+    return main.main()
+
+
+def test_check_config_command_reports_what_is_missing_and_exits_with_one(tmp_path, monkeypatch, capsys):
+    assert _check_config(monkeypatch, tmp_path / "settings.yaml") == 1
+    captured = capsys.readouterr()
+    assert "settings.yaml" in captured.err and "Siguiente paso" in captured.err
+    assert "completa" not in captured.out
+
+
+def test_check_config_command_confirms_a_complete_configuration(tmp_path, monkeypatch, capsys):
+    assert _check_config(monkeypatch, _complete(tmp_path)) == 0
+    assert "La configuración de facturas está completa." in capsys.readouterr().out

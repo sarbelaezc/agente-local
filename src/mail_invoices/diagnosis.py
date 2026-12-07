@@ -8,7 +8,7 @@ import yaml
 
 from mail_invoices.gmail_mailbox import gmail_token_path
 from mail_invoices.graph_mailbox import token_cache_path
-from mail_invoices.settings import GRAPH_CLIENT_ID_MESSAGE, MailSettings, load_settings
+from mail_invoices.settings import GraphClientIdError, MailSettings, load_settings
 from shared.diagnosis import Missing, ollama_has_model
 
 SETTINGS_ANCHOR = "8-facturas-settingsyaml"
@@ -40,23 +40,26 @@ def first_missing(
         )
     try:
         settings = load_settings(config)
+    except GraphClientIdError:
+        return Missing(
+            "invoices.graph_client_id en config\\settings.yaml",
+            "crea la app de Azure y copia su Application (client) ID",
+            "4-app-de-microsoft-outlook",
+        )
     except ValueError as exc:
-        if str(exc) == GRAPH_CLIENT_ID_MESSAGE:
-            return Missing(
-                "invoices.graph_client_id en config\\settings.yaml",
-                "crea la app de Azure y copia su Application (client) ID",
-                "4-app-de-microsoft-outlook",
-            )
-        return Missing(f"una configuración válida en {config} ({exc})", "corrige config\\settings.yaml", SETTINGS_ANCHOR)
+        return Missing(
+            f"una configuración válida en {config} ({exc})", "corrige config\\settings.yaml", SETTINGS_ANCHOR,
+        )
     except (KeyError, TypeError, OSError, yaml.YAMLError) as exc:
         return Missing(
             f"una configuración válida en {config} ({type(exc).__name__}: {exc})",
             "corrige config\\settings.yaml",
             SETTINGS_ANCHOR,
         )
-    if settings.provider == "gmail" and not (settings.gmail_client_secrets and settings.gmail_client_secrets.is_file()):
+    secrets = settings.gmail_client_secrets
+    if settings.provider == "gmail" and not (secrets and secrets.is_file()):
         return Missing(
-            f"el archivo de cliente de Google {settings.gmail_client_secrets}",
+            f"el archivo de cliente de Google {secrets}",
             "descarga el cliente de Google y guárdalo en esa ruta",
             "5-cliente-de-google-gmail",
         )

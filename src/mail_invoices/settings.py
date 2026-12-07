@@ -18,6 +18,10 @@ TEMPLATE_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
 GRAPH_CLIENT_ID_MESSAGE = "Configura invoices.graph_client_id con el Application (client) ID de tu app de Azure."
 
 
+class GraphClientIdError(ValueError):
+    """invoices.graph_client_id is missing, malformed or still the template placeholder."""
+
+
 def _path(value: str) -> Path:
     expanded = os.path.expandvars(value)
     if re.search(r"%[^%]+%", expanded):
@@ -110,7 +114,7 @@ def load_settings(path: Path) -> MailSettings:
     secrets = None
     if provider == "graph":
         if not CLIENT_ID.fullmatch(client_id) or client_id == TEMPLATE_CLIENT_ID:
-            raise ValueError(GRAPH_CLIENT_ID_MESSAGE)
+            raise GraphClientIdError(GRAPH_CLIENT_ID_MESSAGE)
     else:
         configured = raw.get("gmail_client_secrets")
         secrets = _path(str(configured)) if configured else data_root() / "MailInvoiceAgent" / "gmail_client_secret.json"

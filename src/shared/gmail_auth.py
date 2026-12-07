@@ -51,7 +51,9 @@ def save(credentials, cache_path: Path) -> None:
 def _only_scope(credentials, scope: str) -> None:
     granted = set(getattr(credentials, "granted_scopes", None) or credentials.scopes or [])
     if granted != {scope}:
-        raise GoogleAuthError(f"Google concedió permisos distintos de {scope.rsplit('/', 1)[-1]}; no se guarda la sesión.")
+        raise GoogleAuthError(
+            f"Google concedió permisos distintos de {scope.rsplit('/', 1)[-1]}; no se guarda la sesión."
+        )
 
 
 def silent_token(cache_path: Path, scope: str) -> Callable[[], str]:
@@ -91,7 +93,9 @@ def sign_in(client_secrets: Path, scope: str, timeout_seconds: int | None = None
     """
     _credentials, _request, _errors, (flow_type, timeout_error) = _google()
     if not client_secrets.is_file():
-        raise GoogleAuthError(f"Falta {client_secrets.name} en la carpeta de datos local (cliente OAuth de escritorio).")
+        raise GoogleAuthError(
+            f"Falta {client_secrets.name} en la carpeta de datos local (cliente OAuth de escritorio)."
+        )
     flow = flow_type.from_client_secrets_file(str(client_secrets), [scope])
     try:
         credentials = flow.run_local_server(
