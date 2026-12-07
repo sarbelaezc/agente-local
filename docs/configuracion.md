@@ -79,8 +79,8 @@ Se evaluó `qwen3.5:9b` para facturas y se descartó: dio las mismas respuestas,
 pero tardó 76,7 s en completar campos y 104,2 s en clasificar, frente a 7,4 s y
 2,8 s con `qwen2.5:7b`, por su razonamiento previo a la respuesta.
 
-Para comprobarlo: `.\scriptsgente-local.ps1 check-config` (cierre) o
-`.\scriptsgente-local.ps1 invoices-check-config` (facturas) dicen si Ollama
+Para comprobarlo: `.\scripts\agente-local.ps1 check-config` (cierre) o
+`.\scripts\agente-local.ps1 invoices-check-config` (facturas) dicen si Ollama
 responde y tiene el modelo.
 
 ## 3. Elegir buzones
@@ -158,8 +158,8 @@ Con la app en estado **Testing**, Google emite sesiones que
 [caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
 tendrás que volver a iniciar sesión casi en cada cierre. Pasarla a **In
 production** sin verificar muestra la pantalla de app no verificada y limita la
-app a 100 usuarios; no está comprobado si eso basta para uso personal. Hoy la app
-está en Testing.
+app a 100 usuarios; no está comprobado si eso basta para uso personal. Una app
+nueva queda en Testing.
 
 El agente rechaza una sesión si Google concede cualquier permiso distinto del que
 pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas).
@@ -461,6 +461,11 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    | `folder_rules` | Opcional. Carpeta por remitente exacto o `@dominio`; solo se usa cuando un correo no trae contenido que analizar |
    | `batch_limit` | Correos que abre `--classify-invoices` (no afecta los lotes) |
    | `attachments_dir` | Carpeta temporal de adjuntos; cada ejecución borra lo suyo |
+
+   Los ejemplos muestran solo lo esencial: conserva el resto de claves de la
+   plantilla `config\settings.example.yaml`, en especial `backup_dir`, que es
+   obligatoria (carpeta de copias del libro, por ejemplo
+   `.local\MailInvoiceAgent\Backups`).
 
    Las rutas relativas se resuelven desde la raíz del proyecto. Un archivo antiguo
    con los ajustes en la raíz (sin `invoices`) sigue funcionando; para migrarlo,

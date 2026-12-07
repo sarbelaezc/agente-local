@@ -140,10 +140,12 @@ También puedes habilitarlo solo para la terminal actual con
   con uno histórico, conserva su ID y su decisión; dos IDs guardados para el mismo
   pago detienen la ejecución sin guardar cambios de ese crédito. Al unir categorías se actualizan
   también las sugerencias guardadas.
-- **Bancos sin Ollama.** Se leen con reglas deterministas las frases fijas de
-  los avisos de Bancolombia, los extractos del banco y de Protección y los
-  informes de Invesbot; los avisos de otros bancos solo se interpretan con Ollama
-  (y se validan contra el texto). Detalle en
+- **Lo que se lee sin Ollama.** Las frases fijas de los avisos (pagos de
+  tarjeta, transferencias entre cuentas, por llave o QR, retiros de inversión,
+  transferencias recibidas y aportes a Invesbot, además de las propias de
+  Bancolombia: abonos a tarjeta y recarga de Tarjeta Cívica), los extractos PDF
+  (del banco y de Protección) y los informes de Invesbot. Cualquier otro aviso lo
+  interpreta Ollama y se valida contra el texto. Detalle en
   [docs/cierre-mensual.md](docs/cierre-mensual.md#frases-del-banco-leídas-sin-ollama).
 - **Seguridad.** El cliente de Graph solo hace peticiones `GET` y el de Gmail
   usa el permiso `gmail.readonly`: nunca envía, mueve ni marca correos. Solo abre
