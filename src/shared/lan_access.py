@@ -317,9 +317,10 @@ class Pairing:
                 if left <= 0:
                     self._pending = None
                     self._announce("Emparejamiento bloqueado por códigos fallidos; reinicia el panel para volver a intentarlo.")
-                    raise LanError("Emparejamiento bloqueado por códigos fallidos; reinicia el panel en el computador.")
-                self._announce(f"Código fallido para «{pending[0]}» ({client}): quedan {left} intentos.")
-                raise LanError(f"Código incorrecto. Te quedan {left} intentos.")
+                    self._check_open()
+                attempts = "queda 1 intento" if left == 1 else f"quedan {left} intentos"
+                self._announce(f"Código fallido para «{pending[0]}» ({client}): {attempts}.")
+                raise LanError(f"Código incorrecto. Te {attempts}.")
             self._pending = None
             self.failures = 0
             return pending[0]
@@ -381,7 +382,7 @@ class LanAccess:
         self.cookie = f"__Host-sesion-{panel}"
         self.devices = DeviceRegistry(self.folder / f"dispositivos-{panel}.json", clock)
         self.pairing = Pairing(announce, clock)
-        self._announce = announce
+        self.announce = announce
         self.authority = ensure_authority(self.folder)
 
     def serve(self, handler) -> ThreadingHTTPServer:
@@ -392,7 +393,7 @@ class LanAccess:
         context.load_cert_chain(cert, key)
         server = _TlsServer((self.address, self.port), handler, context, self)
         self.port = server.server_port
-        self._announce(
+        self.announce(
             f"Panel en la red local: https://{self.address}:{self.port}/ (solo dispositivos emparejados). "
             f"Huella del certificado de la red de casa: {fingerprint(self.authority)}"
         )
@@ -400,7 +401,7 @@ class LanAccess:
 
     def announce_paired(self, name: str) -> None:
         """Tell this computer's terminal that a device now holds a session."""
-        self._announce(
+        self.announce(
             f"«{name}» quedó emparejado con el panel de {self.panel} "
             f"(sesión de {SESSION_SECONDS // 3600} horas; revócalo con devices -Revoke \"{name}\")."
         )

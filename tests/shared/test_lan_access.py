@@ -173,6 +173,12 @@ def test_the_terminal_reports_each_failed_code_with_the_attempts_left():
     assert shown[-1] == (
         f"Código fallido para «Celular» (192.168.1.30): quedan {MAX_FAILURES - 1} intentos."
     )
+    for _ in range(MAX_FAILURES - 3):
+        with pytest.raises(LanError):
+            pairing.confirm(_wrong(code), "192.168.1.30")
+    with pytest.raises(LanError, match="Te queda 1 intento\\.$"):
+        pairing.confirm(_wrong(code), "192.168.1.30")
+    assert shown[-1] == "Código fallido para «Celular» (192.168.1.30): queda 1 intento."
 
 
 def test_sessions_keep_only_a_hash_expire_and_can_be_revoked(tmp_path):
@@ -389,7 +395,10 @@ def test_a_damaged_device_list_is_refused_with_an_answer(network_panel, tmp_path
             client.get("/api/state"), client.get("/", follow_redirects=False),
             client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN}),
         ):
-            assert answer.status_code == 503 and "No se pudo leer" in answer.json()["error"]
+            # Any device, paired or not, gets a plain reason; the detail stays in the terminal.
+            assert answer.status_code == 503
+            assert answer.json() == {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
+        assert "No se pudo leer dispositivos-cierre.json" in shown[-1]
 
 
 def test_a_device_is_revoked_whatever_the_case_of_its_name(tmp_path):

@@ -115,8 +115,8 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
             return False
         try:
             device = self.paired_device()
-        except LanError as error:  # a damaged device list admits no one, and says why
-            self.json_response(503, {"error": str(error)})
+        except LanError as error:
+            self.json_response(503, self.unreadable_devices(error))
             return False
         if device is not None:
             remote_device.set(device)
@@ -146,8 +146,8 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
             return False
         try:
             device = self.paired_device() if plain and self.lan is not None else None
-        except LanError as error:  # a damaged device list admits no one, and says why
-            self.refuse(503, {"error": str(error)})
+        except LanError as error:
+            self.refuse(503, self.unreadable_devices(error))
             return False
         if (
             plain and (self.lan is None or device is not None)
@@ -159,6 +159,14 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
             return True
         self.refuse(403, self.refusal(plain, device))
         return False
+
+    def unreadable_devices(self, error: LanError) -> dict:
+        """A damaged device list admits no one: the detail goes to this computer's terminal,
+        and the request, which may come from an unpaired device, gets a plain reason."""
+        lan = self.lan
+        assert lan is not None
+        lan.announce(f"Panel en la red local: {error}")
+        return {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
 
     def refuse(self, status: int, value: dict) -> None:
         """Answer a refused POST after reading and dropping its body (see allowed_post)."""
