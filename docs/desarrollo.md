@@ -54,7 +54,7 @@ tests/
   shared/  monthly_close/  mail_invoices/
 scripts/
   agente-local.ps1          lanzador único
-  bootstrap.ps1             prepara .venv
+  bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
   register-monthly-close.ps1  instala o quita la tarea programada
 config/            solo plantillas; lo personal lo ignora Git
 .local/            datos y configuración locales, ignorados por Git
@@ -100,7 +100,8 @@ va en `src/shared/`.
   prueba: ninguna lee ni escribe `.local`.
 - Las pruebas del panel usan Chromium con Playwright (lo instala
   `bootstrap.ps1`). Las del lanzador ejecutan PowerShell con un Python y un Ollama
-  simulados.
+  simulados. `tests/shared/test_bootstrap.py` ejecuta `bootstrap.ps1 -SkipInstall` en una
+  copia temporal con un Ollama inalcanzable.
 - Datos sintéticos del cierre: `tests/monthly_close/builders.py` construye un
   movimiento de aviso (`movement`), una línea de extracto (`statement_line`) y las
   respuestas del paso 0 (`settings`); cada prueba indica solo los campos que le

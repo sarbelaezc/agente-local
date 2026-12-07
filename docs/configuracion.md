@@ -19,14 +19,19 @@ raíz del proyecto en PowerShell.
 ## 1. Instalar el proyecto
 
 1. Instala Git, Python 3.12 o posterior y Ollama.
-2. Clona el repositorio y ejecuta el script de preparación. Crea `.venv`, instala
-   el proyecto con sus dependencias de desarrollo y descarga Chromium para las
-   pruebas del panel:
+2. Clona el repositorio y ejecuta el script de preparación. Comprueba que hay
+   Python 3.12 o posterior (si falta, se detiene con la dirección de descarga),
+   crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
+   Chromium para las pruebas del panel. Después crea la configuración inicial a
+   partir de las plantillas (`runtime.json` en la carpeta de datos y
+   `config\settings.yaml`) solo si no existen: nunca sobrescribe lo que ya tienes.
+   Al final informa, sin fallar, si falta Ollama, el modelo de la plantilla
+   (`ollama pull qwen2.5:7b`) o Tesseract:
 
    ```powershell
    git clone <URL_DEL_REPOSITORIO>
    Set-Location agente-local
-   .\scripts\bootstrap.ps1
+   .\scriptsootstrap.ps1
    ```
 
 3. Comprueba que todo funciona, sin credenciales, correos ni libros personales:
