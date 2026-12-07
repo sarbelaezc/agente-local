@@ -188,7 +188,10 @@ otra persona), en [console.cloud.google.com](https://console.cloud.google.com):
      `invoices.gmail_client_secrets`.
 
    Puedes usar el mismo cliente en ambas rutas; el permiso se pide al iniciar
-   sesión y cada funcionalidad solo pide el suyo.
+   sesión y cada funcionalidad solo pide el suyo. Conserva el archivo aunque ya
+   hayas iniciado sesión: `check-config` lo exige, porque sin él no se puede
+   volver a iniciar sesión cuando la sesión vence (por ejemplo, desde la tarea
+   programada del cierre).
 
 Con la app en estado **Testing**, Google emite sesiones que
 [caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
