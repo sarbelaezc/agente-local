@@ -38,6 +38,21 @@ def test_confirmed_decisions_survive_reopening_and_corrections_replace_destinati
     assert rows[0][1].endswith("+00:00")
 
 
+def test_a_store_from_before_devices_gains_the_device_column(tmp_path):
+    path = tmp_path / "decisions.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE decisions (identity TEXT PRIMARY KEY, context TEXT NOT NULL, "
+            "folder TEXT NOT NULL, approver TEXT NOT NULL, confirmed_at TEXT NOT NULL)"
+        )
+    store = ClassificationDecisionStore(path)
+    store.save([example()], "Santi", ["Salud"], device="Celular")
+    store.save([example("Personal")], "Ana", ["Personal"])
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT approver, device FROM decisions").fetchall() == [("Ana", "")]
+    assert store.load() == [example("Personal")]
+
+
 @pytest.mark.parametrize(
     ("examples", "approver"),
     [([example()], ""), ([], "Santi"), ([example("Nueva")], "Santi"),

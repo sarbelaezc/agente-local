@@ -599,6 +599,9 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    Permite la entrada solo a los puertos 8767 (cierre) y 8768 (facturas), solo
    en redes privadas y solo desde tu subred. Mientras ningún panel se abre con
    `-Red`, nada escucha en esos puertos. Para quitarla: `lan-firewall -Remove`.
+   Cada vez que usas `-Red`, el lanzador avisa (sin detenerse) si falta esta regla
+   o si alguna red del equipo no es privada, porque en ese caso los otros
+   dispositivos solo verían que la página no carga.
 
 **Cada vez**
 
@@ -611,7 +614,9 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    ```
 
    La terminal muestra la dirección para los otros dispositivos (por ejemplo
-   `https://192.168.1.20:8767/`) y la huella del certificado de la red de casa. Si
+   `https://192.168.1.20:8767/`) y la huella del certificado de la red de casa. Con
+   `import -Red` el panel se abre en otra ventana de terminal, y es ahí donde
+   aparecen la dirección y los códigos; el lanzador lo recuerda al terminar. Si
    el equipo no tiene una dirección de red privada, el comando se detiene sin
    abrir nada.
 2. En el otro dispositivo abre esa dirección. La primera vez, el navegador avisa
@@ -624,12 +629,19 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    ejecución. Escríbelo en el dispositivo y pulsa **Entrar**.
 
 El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
-que lo pidió. Tras 5 códigos fallidos el emparejamiento se bloquea hasta reiniciar
-el panel. Si aparece en la terminal una solicitud que no hiciste, no escribas el
-código y cierra el panel.
+que lo pidió. Solo cuenta como intento fallido un código equivocado del dispositivo
+que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
+gastar intentos. Tras 5 fallos seguidos el emparejamiento se bloquea hasta
+reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. La
+terminal avisa de cada código fallido, con los intentos que quedan, y de cada
+dispositivo que queda emparejado. Si aparece en la terminal una solicitud que no
+hiciste, no escribas el código y cierra el panel.
 
 La sesión del dispositivo dura 12 horas; después el panel vuelve a la página de
-emparejamiento y pide un código nuevo, y el nombre queda libre. Cada
+emparejamiento y pide un código nuevo, y el nombre queda libre. El dispositivo
+recuerda el nombre con el que se emparejó (solo en su navegador y para esa
+dirección del equipo), así que basta con pulsar **Pedir código** y escribir el
+código; el nombre no autoriza nada, solo el código. Cada
 panel tiene sus propios dispositivos: emparejarse con el cierre no da acceso a
 facturas.
 
@@ -651,7 +663,9 @@ para que el navegador deje de avisar:
    usuario.
 
 Sin instalarlo también puedes aceptar el aviso del navegador, pero entonces no hay
-forma de saber si otro equipo de la red se interpone; compara siempre la huella.
+forma de saber si otro equipo de la red se interpone. La página de emparejamiento
+no muestra la huella: la serviría el mismo equipo que quieres comprobar, así que
+la única comparación válida es la del dispositivo al instalar el certificado.
 No compartas `ca.key`: es la clave que firma ese certificado.
 
 **Dispositivos emparejados**

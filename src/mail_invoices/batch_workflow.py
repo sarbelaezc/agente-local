@@ -147,7 +147,8 @@ def renewed_message(existing: BatchMessage | None, prepared: BatchMessage) -> Ba
     if not body_changed and (existing.sender, existing.subject) == (prepared.sender, prepared.subject):
         return None
     return replace(
-        prepared, state="blocked", approver=existing.approver, approved_at=existing.approved_at,
+        prepared, state="blocked", approver=existing.approver, approved_device=existing.approved_device,
+        approved_at=existing.approved_at,
         last_error="El correo cambió después de aprobarlo: revisa los datos leídos de nuevo.",
     )
 
@@ -201,6 +202,7 @@ def execute_message(
             raise LookupError("La carpeta aprobada ya no existe; no se movera el correo")
         decisions.save(
             [ConfirmedExample(message.context, message.folder)], message.approver, folders,
+            device=message.approved_device,
         )
         if message.state == "moving":
             verify_destination(mailbox, data, message.folder)

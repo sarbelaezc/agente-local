@@ -417,7 +417,7 @@
         box.classList.add("folder-row");
         card.append(box);
       } else if (message.folder) {
-        card.append(el("p", "sender", `Destino aprobado: ${message.folder}${message.approver ? ` · aprobado por ${message.approver}` : ""}`));
+        card.append(el("p", "sender", `Destino aprobado: ${message.folder}${message.approver ? ` · aprobado por ${message.approver}` : ""}${message.approved_device ? ` desde el dispositivo «${message.approved_device}»` : ""}`));
       }
       message.invoices.forEach((invoice, index) => card.append(invoiceBlock(message, invoice, index, editable)));
       return card;

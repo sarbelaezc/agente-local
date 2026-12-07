@@ -135,6 +135,10 @@ function Start-Process {
         if (root / "check.json").exists():
             assert "--skip-ollama" in json.loads((root / "check.json").read_text(encoding="utf-8-sig"))
         assert (root / "opened").exists() is opened
+        if network and opened:
+            # The codes appear where the panel runs, which -Red opens in its own window.
+            where = "ventana del panel" if panel_mode == "start" else "terminal donde se abrio el panel"
+            assert f"codigos de emparejamiento aparecen en la {where}" in result.stdout
         assert (root / "panel-started").exists() is (panel_mode == "start" and scanned)
         if panel_mode == "start":
             started = (root / "panel-started").read_text(encoding="utf-8-sig")
@@ -241,6 +245,53 @@ def test_only_commands_that_open_a_panel_accept_the_network(tmp_path, arguments)
     )
     assert result.returncode != 0 and "-Red solo aplica" in result.stderr
     assert not (tmp_path / "datos").exists()
+
+
+@pytest.mark.parametrize("rule,category,warnings", [
+    (True, "Private", []),
+    (False, "Private", ["Falta la regla del firewall"]),
+    (True, "Public", ["La red 'Cafe' es Public"]),
+])
+def test_the_network_warns_when_other_devices_could_not_reach_the_panel(tmp_path, rule, category, warnings):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    root = tmp_path / "project"
+    (root / "scripts").mkdir(parents=True)
+    original = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    (root / "scripts" / original.name).write_text(
+        original.read_text(encoding="utf-8-sig").replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1"),
+        encoding="utf-8",
+    )
+    fake = root / ".venv" / "Scripts" / "python.ps1"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(
+        "$args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'args.json')\n"
+        "exit 0\n", encoding="utf-8",
+    )
+    # Stand-ins for the firewall and network cmdlets: no real setting is read or changed.
+    harness = root / "harness.ps1"
+    harness.write_text(
+        "function Get-NetFirewallRule { param($DisplayName, $ErrorAction)\n"
+        "    if ($env:RULE -eq '1') { [PSCustomObject]@{DisplayName=$DisplayName} } }\n"
+        "function Get-NetConnectionProfile { [PSCustomObject]@{Name='Cafe'; NetworkCategory=$env:CATEGORY} }\n"
+        "& (Join-Path $PSScriptRoot 'scripts\\agente-local.ps1') serve -Red\n"
+        "exit $LASTEXITCODE\n", encoding="utf-8",
+    )
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(harness)],
+        env=os.environ | {"LOCALAPPDATA": str(root), "AGENTE_LOCAL_DATA": "",
+                          "RULE": "1" if rule else "0", "CATEGORY": category},
+        capture_output=True, text=True, timeout=30,
+    )
+    # A warning, never a stop: another rule may already let the devices in.
+    assert result.returncode == 0, result.stderr
+    assert "--lan" in json.loads((root / "args.json").read_text(encoding="utf-8-sig"))
+    output = " ".join((result.stdout + result.stderr).split())
+    for warning in warnings:
+        assert warning in output
+    if not warnings:
+        assert "ADVERTENCIA" not in output and "WARNING" not in output
 
 
 def test_launcher_rejects_an_invalid_mailbox_name(tmp_path):

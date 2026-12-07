@@ -68,6 +68,25 @@ function Assert-PanelOnNetwork {
     }
 }
 
+$lanRuleName = "agente-local paneles en la red de casa"
+
+function Write-PublicNetworkWarning {
+    # The firewall rule only applies on Private networks.
+    $public = Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -ne "Private" -and $_.NetworkCategory -ne "DomainAuthenticated" }
+    foreach ($network in $public) {
+        Write-Warning "La red '$($network.Name)' es $($network.NetworkCategory): la regla no aplica en ella. Marcala como privada solo si es la red de tu casa."
+    }
+}
+
+function Test-LanFirewall {
+    # Without the rule the other devices only see a timeout. Reading it needs no administrator;
+    # this only warns, because another rule may already let them in.
+    if (-not (Get-NetFirewallRule -DisplayName $lanRuleName -ErrorAction SilentlyContinue)) {
+        Write-Warning "Falta la regla del firewall: los otros dispositivos no podran entrar. Creala una vez desde PowerShell como administrador: .\scripts\agente-local.ps1 lan-firewall"
+    }
+    Write-PublicNetworkWarning
+}
+
 function Write-RunLog {
     # Appends a launcher line to this run's log; Python appends its output.
     param([string]$Message)
@@ -162,6 +181,7 @@ $root = Split-Path $PSScriptRoot -Parent
 if ($Red -and ($Command -notin @("serve", "import", "invoices") -or ($Command -eq "import" -and $ReadOnly))) {
     throw "-Red solo aplica a serve, invoices e import sin -ReadOnly."
 }
+if ($Red) { Test-LanFirewall }
 if ($Command -eq "lan-firewall") {
     # Inbound TCP to the two network panel ports, only on Private networks and from the
     # local subnet. Nothing listens there unless a panel runs with -Red.
@@ -169,19 +189,15 @@ if ($Command -eq "lan-firewall") {
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw "Abre PowerShell como administrador para crear o quitar la regla del firewall."
     }
-    $ruleName = "agente-local paneles en la red de casa"
-    Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-NetFirewallRule -DisplayName $lanRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     if ($Remove) {
         Write-Host "Regla del firewall quitada: los paneles ya no son alcanzables desde la red."
         exit 0
     }
-    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP `
+    New-NetFirewallRule -DisplayName $lanRuleName -Direction Inbound -Action Allow -Protocol TCP `
         -LocalPort 8767, 8768 -Profile Private -RemoteAddress LocalSubnet | Out-Null
     Write-Host "Regla creada: puertos 8767 (cierre) y 8768 (facturas), solo redes privadas y tu subred."
-    $public = Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -ne "Private" -and $_.NetworkCategory -ne "DomainAuthenticated" }
-    foreach ($network in $public) {
-        Write-Warning "La red '$($network.Name)' es $($network.NetworkCategory): la regla no aplica en ella. Marcala como privada solo si es la red de tu casa."
-    }
+    Write-PublicNetworkWarning
     exit 0
 }
 function Get-OllamaSettings {
@@ -361,6 +377,11 @@ try {
             }
             Start-Process -FilePath $panelUrl
             Write-Step "Panel abierto. Manten su terminal abierta para revisar los gastos."
+            if ($Red) {
+                # The network address and the pairing codes are printed by the panel process.
+                $where = if ($panelProcess) { "ventana del panel que se acaba de abrir" } else { "terminal donde se abrio el panel" }
+                Write-Step "La direccion para tus otros dispositivos y los codigos de emparejamiento aparecen en la $where."
+            }
         } catch {
             if ($panelProcess -and -not $panelProcess.HasExited) {
                 Stop-Process -Id $panelProcess.Id -ErrorAction Stop

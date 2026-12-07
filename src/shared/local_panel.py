@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from urllib.parse import urlsplit
 
-from shared.lan_access import LanAccess, LanError, clean_device_name, fingerprint
+from shared.lan_access import LanAccess, LanError, clean_device_name
 
 PANEL_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -113,7 +113,11 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         if self.route in PAIRING_GETS:
             self.pairing_get()
             return False
-        device = self.paired_device()
+        try:
+            device = self.paired_device()
+        except LanError as error:
+            self.json_response(503, self.unreadable_devices(error))
+            return False
         if device is not None:
             remote_device.set(device)
             return True
@@ -140,7 +144,11 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         if plain and self.lan is not None and self.route in PAIRING_POSTS:
             self.pairing_post()
             return False
-        device = self.paired_device() if plain and self.lan is not None else None
+        try:
+            device = self.paired_device() if plain and self.lan is not None else None
+        except LanError as error:
+            self.refuse(503, self.unreadable_devices(error))
+            return False
         if (
             plain and (self.lan is None or device is not None)
             # A panel that forgot its token must refuse everything, not accept an empty one.
@@ -149,6 +157,19 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
         ):
             remote_device.set(device)
             return True
+        self.refuse(403, self.refusal(plain, device))
+        return False
+
+    def unreadable_devices(self, error: LanError) -> dict:
+        """A damaged device list admits no one: the detail goes to this computer's terminal,
+        and the request, which may come from an unpaired device, gets a plain reason."""
+        lan = self.lan
+        assert lan is not None
+        lan.announce(f"Panel en la red local: {error}")
+        return {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
+
+    def refuse(self, status: int, value: dict) -> None:
+        """Answer a refused POST after reading and dropping its body (see allowed_post)."""
         self.close_connection = True
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -156,8 +177,7 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
             length = 0
         if 0 < length <= self.max_body and self.headers.get("Transfer-Encoding") is None:
             self.rfile.read(length)
-        self.json_response(403, self.refusal(plain, device))
-        return False
+        self.json_response(status, value)
 
     def refusal(self, plain: bool, device: str | None) -> dict:
         """Why a POST was refused, with a code the page can act on when the fix is its own.
@@ -205,7 +225,7 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
                 extra={"Content-Disposition": "attachment; filename=red-de-casa.crt"},
             )
         else:
-            self.json_response(200, {"panel": lan.panel, "fingerprint": fingerprint(lan.authority)})
+            self.json_response(200, {"panel": lan.panel})
 
     def pairing_post(self) -> None:
         """Ask for a code shown in this computer's terminal, or trade it for a session."""
@@ -221,10 +241,12 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
                 lan.pairing.request(name, client, lan.panel)
                 self.json_response(200, {"ok": True})
                 return
-            token = lan.devices.pair(lan.pairing.confirm(raw.get("code"), client))
-        except (LanError, ValueError) as error:
+            name = lan.pairing.confirm(raw.get("code"), client)
+            token = lan.devices.pair(name)
+        except ValueError as error:  # LanError included
             self.json_response(400, {"error": str(error)})
             return
+        lan.announce_paired(name)
         self.respond(
             200, json.dumps({"ok": True}).encode(), "application/json; charset=utf-8",
             extra={"Set-Cookie": lan.session_cookie(token)},

@@ -212,8 +212,10 @@ terminar, con el mismo estilo del panel del cierre mensual y tema claro u oscuro
 Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
 [Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)).
-Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Ana (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+Una aprobación desde otro dispositivo guarda, aparte del nombre escrito en
+**Aprobado por**, el nombre del dispositivo emparejado, tomado de su sesión y
+nunca de lo que se escribe; la tarjeta del correo lo muestra, por ejemplo:
+aprobado por Ana desde el dispositivo «Celular». Antes de aprobar, la revisión termina sin ejecutar
 si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas
@@ -403,8 +405,8 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 
 | Dónde | Qué |
 |---|---|
-| `.local\MailInvoiceAgent\invoice-batches.sqlite3` | Estados de lotes: identificador, metadatos, campos para registrar, extractos acotados de contexto, destino, aprobador, fecha y último error. Sin adjuntos ni el PDF |
-| `.local\MailInvoiceAgent\classification-decisions.sqlite3` | Carpetas confirmadas como ejemplo: remitente, asunto, proveedor, extractos acotados del cuerpo y de hasta 10 facturas, carpeta, confirmador y fecha. Sin adjuntos ni importes |
+| `.local\MailInvoiceAgent\invoice-batches.sqlite3` | Estados de lotes: identificador, metadatos, campos para registrar, extractos acotados de contexto, destino, aprobador, dispositivo emparejado (si se aprobó desde la red de casa), fecha y último error. Sin adjuntos ni el PDF |
+| `.local\MailInvoiceAgent\classification-decisions.sqlite3` | Carpetas confirmadas como ejemplo: remitente, asunto, proveedor, extractos acotados del cuerpo y de hasta 10 facturas, carpeta, confirmador, dispositivo emparejado (si se aprobó desde la red de casa) y fecha. Sin adjuntos ni importes |
 | `.local\MailInvoiceAgent\graph_token_cache.bin` | Sesión de Microsoft de facturas |
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |

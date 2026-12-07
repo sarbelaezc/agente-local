@@ -1,3 +1,4 @@
+import sqlite3
 from contextlib import nullcontext
 from dataclasses import asdict, replace
 from datetime import date
@@ -113,7 +114,7 @@ def mock_folders(monkeypatch):
 
 def test_approved_execution_records_and_persists_before_move(stores, monkeypatch):
     journal, workbook, decisions = stores
-    message = approved()
+    message = replace(approved(), approved_device="Celular")
     journal.save([message])
     mock_folders(monkeypatch)
     states = []
@@ -132,6 +133,9 @@ def test_approved_execution_records_and_persists_before_move(stores, monkeypatch
     assert states == ["moving"]
     assert journal.load()[0].state == "moved"
     assert decisions.load()[0].folder == "Salud"
+    # The confirmed example keeps who approved it and from which paired device.
+    with sqlite3.connect(decisions.path) as connection:
+        assert connection.execute("SELECT approver, device FROM decisions").fetchall() == [("Santi", "Celular")]
 
 
 def test_registered_resume_does_not_write_excel_again(stores, monkeypatch):
@@ -421,13 +425,15 @@ def blocked_message():
 
 
 def test_a_changed_blocked_message_is_reviewed_again_from_its_current_content():
-    blocked = blocked_message()
+    blocked = replace(blocked_message(), approved_device="Celular")
     current = replace(pending(), body_digest="new", folder="Hogar")
     renewed = batch_workflow.renewed_message(blocked, current)
     # What is shown for review comes from the current message, never from the old approval.
     assert renewed.state == "blocked" and renewed.body_digest == "new" and renewed.invoices == []
     assert renewed.items == current.items and renewed.folder == "Hogar"
-    assert (renewed.approver, renewed.approved_at) == (blocked.approver, blocked.approved_at)
+    assert (renewed.approver, renewed.approved_device, renewed.approved_at) == (
+        blocked.approver, "Celular", blocked.approved_at,
+    )
     assert "cambió" in renewed.last_error
     retitled = replace(pending(), subject="Otro asunto", body_digest="old")
     assert batch_workflow.renewed_message(blocked, retitled).subject == "Otro asunto"
