@@ -12,11 +12,11 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from mail_invoices.graph_mailbox import InvoiceGraphClient, MailboxError, _dot_segments
+from mail_invoices.graph_mailbox import InvoiceGraphClient, MailboxError, has_dot_segments
 from shared.storage import data_root
 
 GMAIL_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
-MODIFY_PATH = re.compile(r"/gmail/v1/users/me/messages/[^/]+/modify")
+MODIFY_PATH = re.compile(r"/gmail/v1/users/me/messages/[A-Za-z0-9]+/modify")
 USER_LABEL = re.compile(r"Label_\d+")
 QUOTA_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 NOT_ALLOWED = "Operación de Gmail no permitida: el agente solo lee y mueve correos."
@@ -42,7 +42,7 @@ def validate_gmail_request(method: str, url: str, payload: dict | None) -> None:
     if (
         parsed.scheme != "https" or parsed.hostname != "gmail.googleapis.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/gmail/v1/users/me/") or _dot_segments(parsed.path)
+        or not parsed.path.startswith("/gmail/v1/users/me/") or has_dot_segments(parsed.path)
         or "%2f" in parsed.path.lower() or parsed.fragment
     ):
         raise MailboxError(NOT_ALLOWED)

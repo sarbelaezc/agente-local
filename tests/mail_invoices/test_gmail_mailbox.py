@@ -85,6 +85,11 @@ def test_gmail_client_allows_reads_and_the_single_move():
     ("POST", f"{GMAIL_ROOT}/messages//modify", MOVE),
     ("POST", f"{GMAIL_ROOT}/messages/a/b/modify", MOVE),
     ("POST", f"{GMAIL_ROOT}/threads/x/modify", MOVE),
+    ("POST", f"{GMAIL_ROOT}/messages/a%2Fb/modify", MOVE),
+    ("POST", GMAIL_ROOT + "/messages/x\..\..\threads\T/modify", MOVE),
+    ("POST", f"{GMAIL_ROOT}/messages/a;x/modify", MOVE),
+    ("post", MODIFY_URL, MOVE),
+    ("Get", f"{GMAIL_ROOT}/messages", None),
 ])
 def test_gmail_client_refuses_anything_else(method, url, payload):
     with pytest.raises(MailboxError, match="Operación de Gmail no permitida"):
@@ -140,6 +145,14 @@ def test_invoice_gmail_session_requires_exactly_modify(tmp_path, monkeypatch, gr
             return Credentials(granted)
 
     monkeypatch.setattr(gmail_auth, "_google", lambda: (None, None, (Exception, Exception), (Flow, TimeoutError)))
-    with pytest.raises(GoogleAuthError):
+    with pytest.raises(GoogleAuthError, match="permisos distintos de gmail.modify"):
         gmail_auth.sign_in(secrets, MODIFY)
     assert [path.name for path in tmp_path.iterdir()] == ["secret.json"]
+
+
+def test_a_negative_retry_budget_names_gmail():
+    http = Http()
+    gmail_client = InvoiceGmailClient(lambda: "token", http=http, retries=-1)
+    with pytest.raises(MailboxError, match="reintentos de Gmail"):
+        gmail_client.get_json(f"{GMAIL_ROOT}/messages")
+    assert http.requests == []

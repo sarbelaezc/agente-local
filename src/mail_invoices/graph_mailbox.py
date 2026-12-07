@@ -70,7 +70,7 @@ def validate_request(method: str, url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/v1.0/me/") or _dot_segments(parsed.path)
+        or not parsed.path.startswith("/v1.0/me/") or has_dot_segments(parsed.path)
     ):
         raise MailboxError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     if method == "GET":
@@ -80,7 +80,7 @@ def validate_request(method: str, url: str) -> str:
     raise MailboxError("Operacion de Graph no permitida: el agente solo lee y mueve correos.")
 
 
-def _dot_segments(path: str) -> bool:
+def has_dot_segments(path: str) -> bool:
     """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
     return any(part in {".", ".."} for part in unquote(path).split("/"))
 
@@ -149,7 +149,7 @@ class InvoiceGraphClient:
                     status=response.status_code,
                 )
             return response
-        raise MailboxError("La cantidad de reintentos de Graph no puede ser negativa.")
+        raise MailboxError(f"La cantidad de reintentos de {self.short_name} no puede ser negativa.")
 
     def get_json(self, url: str, params: dict | None = None) -> dict:
         return self._json(self._send("GET", url, params))
