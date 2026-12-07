@@ -31,7 +31,7 @@ raíz del proyecto en PowerShell.
    ```powershell
    git clone <URL_DEL_REPOSITORIO>
    Set-Location agente-local
-   .\scriptsootstrap.ps1
+   .\scripts\bootstrap.ps1
    ```
 
 3. Comprueba que todo funciona, sin credenciales, correos ni libros personales:
