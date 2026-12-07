@@ -35,6 +35,8 @@ def _command_name(args: argparse.Namespace) -> str:
         return "scan-inbox"
     if args.cleanup_batches:
         return "cleanup"
+    if args.check_config:
+        return "check-config"
     return "analyze-file"
 
 
@@ -51,7 +53,7 @@ def main() -> int:
     mode.add_argument(
         "--resume-invoice-batch", action="store_true", help="Retoma los lotes pendientes sin volver a leer el buzon.",
     )
-    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph).")
+    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph o Gmail, segun invoices.provider).")
     mode.add_argument(
         "--classify-invoices", action="store_true",
         help="Simula la carpeta de cada candidato y la compara con el Excel; nunca mueve correos.",
@@ -63,6 +65,10 @@ def main() -> int:
     mode.add_argument(
         "--scan-inbox", action="store_true",
         help="Lista los candidatos de la bandeja de entrada (solo lectura, no abre ningun correo).",
+    )
+    mode.add_argument(
+        "--check-config", action="store_true",
+        help="Dice qué falta para usar las facturas, sin contactar el buzón ni escribir nada.",
     )
     mode.add_argument(
         "--cleanup-batches", action="store_true",
@@ -152,6 +158,16 @@ def _run_reporting(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.check_config:
+        # Before load_settings: an incomplete configuration is the answer, not an error.
+        from mail_invoices.diagnosis import first_missing
+
+        missing = first_missing(args.config)
+        if missing is not None:
+            print(missing.message, file=sys.stderr)
+            return 1
+        print("La configuración de facturas está completa.")
+        return 0
     settings = load_settings(args.config)
     if args.process_invoice_batch or args.resume_invoice_batch:
         from mail_invoices.batch_workflow import process_invoice_batch

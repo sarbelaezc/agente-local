@@ -13,13 +13,13 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
-from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
 from shared.lan_access import LanAccess, start_in_background
-from shared.local_model import LocalModelError, validate_local_url
+from shared.diagnosis import ollama_has_model
+from shared.local_model import LocalModelError
 from shared.storage import data_root
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
@@ -27,18 +27,19 @@ from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
 from monthly_close.domain import (
-    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Household, Preferences, configure_owners, parse_owners,
-    received_local,
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, received_local,
 )
 from monthly_close.extraction import EvidenceError, extract, income_category
-from monthly_close.graph_client import (
-    AUTHORITIES, CLIENT_ID, GraphClient, interactive_login, silent_token,
-)
+from monthly_close.graph_client import GraphClient, interactive_login, silent_token
+from monthly_close.diagnosis import first_missing
+from monthly_close.runtime_config import open_store, runtime
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
 from monthly_close.gmail_reader import GmailSourceReader
-from monthly_close.mailboxes import Mailbox, find, load_mailboxes, primary_graph
+from monthly_close.mailboxes import (
+    Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
+)
 from shared.run_log import detail, run_log
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.server import create_server
@@ -49,66 +50,12 @@ def default_data_dir() -> Path:
     return data_root() / "MonthlyCloseAgent"
 
 
-def load_household(data_dir: Path) -> Household:
-    """Household members from runtime.json; one generic member when it does not exist yet.
-
-    Read before anything else, even by the panel, because the database is migrated to
-    these keys when it opens. An invalid list stops everything.
-    """
-    path = data_dir / "runtime.json"
-    if not path.is_file():
-        return parse_owners(None)
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
-    return parse_owners(raw.get("owners"))
-
-
-def open_store(data_dir: Path) -> Store:
-    """The close's database with the household of runtime.json, migrated to its keys if needed."""
-    household = load_household(data_dir)
-    configure_owners(household.owners)
-    return Store(data_dir / "close.sqlite3", household.previous_keys)
-
-
-def runtime(data_dir: Path) -> dict:
-    path = data_dir / "runtime.json"
-    if not path.is_file():
-        raise ValueError(
-            "Copia config\\monthly-close.example.json a " + str(path)
-            + " y configura graph_client_id."
-        )
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("Configuracion de ejecucion invalida.")
-    url = validate_local_url(raw.get("ollama_url", ""))
-    endpoint = urlparse(url)
-    if (
-        endpoint.port != 11434 or endpoint.username or endpoint.password
-        or endpoint.path or endpoint.query or endpoint.fragment
-    ):
-        raise ValueError("Cierre mensual debe compartir Ollama de facturas en el puerto 11434.")
-    if raw.get("source", "graph") != "graph":
-        raise ValueError("source debe ser graph: el lector por navegador se retiro.")
-    if not isinstance(raw.get("graph_client_id"), str) or not CLIENT_ID.fullmatch(raw["graph_client_id"]):
-        raise ValueError("Configura graph_client_id con el Application (client) ID de tu app.")
-    if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
-        raise ValueError("graph_authority debe ser consumers o common.")
-    if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
-        raise ValueError("max_messages debe estar entre 1 y 10000.")
-    if not isinstance(raw.get("ollama_model"), str) or not raw["ollama_model"].strip():
-        raise ValueError("Configura ollama_model.")
-    parse_owners(raw.get("owners"))  # open_store already applied the same list
-    primary_graph(load_mailboxes(raw))  # validates the mailbox list; the first member's Outlook is required
-    return raw
-
-
 @contextmanager
 def open_source(
     data_dir: Path, settings: dict, approved_senders: list[str], mailbox: Mailbox | None = None,
 ) -> Iterator:
-    """Read-only reader of one mailbox (the first member's Outlook by default), using its saved session."""
-    box = mailbox or primary_graph(load_mailboxes(settings))
+    """Read-only reader of one mailbox (the first member's by default), using its saved session."""
+    box = mailbox or primary_mailbox(load_mailboxes(settings))
     if box.provider == "gmail":
         client = GmailClient(gmail_client.silent_token(data_dir / box.token_cache))
         reader = GmailSourceReader(client, approved_senders, box.origin)
@@ -312,16 +259,11 @@ def scan(
     boxes = load_mailboxes(settings)
     if incremental and (read_only or reprocess_empty):
         raise ValueError("El recorrido incremental no admite solo lectura ni reprocesar avisos.")
-    if not read_only and settings.get("folder_scan_verified") is not True:
-        raise ValueError(
-            "Recorrido de carpetas no verificado. Ejecuta scan --read-only y valida "
-            "Entrada, Spam, Eliminados y Dinero con todas sus subcarpetas antes de habilitarlo."
-        )
-    unverified = [box.name for box in boxes if not box.verified]
+    unverified = unverified_mailboxes(boxes)
     if not read_only and unverified:
         raise ValueError(
             "Buzones sin recorrido verificado: " + ", ".join(unverified)
-            + ". Ejecuta scan --read-only, revisa el resultado y marca verified en runtime.json."
+            + ". Ejecuta scan --read-only, revisa el resultado y marca la clave indicada en runtime.json."
         )
     if not preferences.approved_senders:
         raise ValueError("Aprueba primero los remitentes exactos en el panel.")
@@ -402,7 +344,7 @@ def _scan_mailbox(
         [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
-        + ([box.name] if box != primary_graph(load_mailboxes(settings)) else [])
+        + ([box.name] if box != primary_mailbox(load_mailboxes(settings)) else [])
         + (["incremental"] if mode.incremental else []),
         sort_keys=True, ensure_ascii=False,
     ).encode()).hexdigest()
@@ -985,6 +927,15 @@ def _report_credits(credits: list[CreditImport]) -> None:
 
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
+    if args.command == "check-config":
+        # Before opening the store: without runtime.json the diagnosis says what to do first.
+        missing = first_missing(data_dir, ollama=ollama_has_model, check_ollama=not getattr(args, "skip_ollama", False))
+        if missing is not None:
+            # stderr: the launcher hides this command's output but shows its errors.
+            print(missing.message, file=sys.stderr)
+            raise SystemExit(1)
+        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
+        return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
         raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
@@ -1050,11 +1001,6 @@ def run(args: argparse.Namespace) -> None:
         return
     if args.command == "login":
         print(login(data_dir, settings, getattr(args, "mailbox", None)))
-        return
-    if args.command == "check-config":
-        if not preferences.approved_senders or settings.get("folder_scan_verified") is not True:
-            raise ValueError("Faltan remitentes aprobados o recorrido de carpetas verificado.")
-        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
         return
     if args.command == "scheduled":
         assert closing_month is not None
@@ -1125,6 +1071,10 @@ def main() -> None:
         "--lan", action="store_true",
         help="Con serve, abre tambien el panel a dispositivos emparejados de la red de casa (HTTPS).",
     )
+    parser.add_argument(
+        "--skip-ollama", action="store_true",
+        help="Con check-config, no comprueba Ollama (el lanzador lo inicia y comprueba despues).",
+    )
     parser.add_argument("--start", help="YYYY-MM-DD")
     parser.add_argument("--end", help="YYYY-MM-DD, exclusivo")
     parser.add_argument("--month", help="YYYY-MM")
@@ -1143,6 +1093,8 @@ def main() -> None:
         parser.error("--mailbox solo se permite con login.")
     if args.read_only and args.command not in {"pilot", "scan"}:
         parser.error("--read-only solo se permite con pilot o scan.")
+    if args.skip_ollama and args.command != "check-config":
+        parser.error("--skip-ollama solo se permite con check-config.")
     if args.lan and args.command != "serve":
         parser.error("--lan solo se permite con serve.")
     data_dir = args.data_dir.expanduser().resolve()

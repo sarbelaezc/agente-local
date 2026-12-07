@@ -3,7 +3,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet(
-        "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup",
+        "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup", "invoices-check-config",
         "owner-account", "payroll-deduction", "merge-category",
         "devices", "lan-firewall"
     )]
@@ -191,9 +191,9 @@ if (-not (Test-Path -LiteralPath $python)) {
 # One log per execution in each feature's local data folder; Python keeps the last 10.
 # "login -Mailbox facturas" signs in to the invoice mailbox; the name is reserved for it.
 $invoiceLogin = $Command -eq "login" -and $Mailbox -eq "facturas"
-if ($Command -in @("invoices", "invoices-cleanup") -or $invoiceLogin) {
+if ($Command -in @("invoices", "invoices-cleanup", "invoices-check-config") -or $invoiceLogin) {
     $logDir = Join-Path $localData "MailInvoiceAgent\logs"
-    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -eq "invoices-cleanup") { "cleanup" } elseif ($Resume) { "resume" } else { "batch" }
+    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -eq "invoices-cleanup") { "cleanup" } elseif ($Command -eq "invoices-check-config") { "check-config" } elseif ($Resume) { "resume" } else { "batch" }
 } else {
     $logDir = Join-Path $DataDir "logs"
     $logCommand = $Command
@@ -221,9 +221,15 @@ try {
     if ($invoiceLogin) {
         # Opens Microsoft's page in the system browser; the agent never sees the password.
         if (-not (Test-Path -LiteralPath (Join-Path $root "config\settings.yaml") -PathType Leaf)) {
-            throw "Falta config\settings.yaml con invoices.graph_client_id."
+            throw "Falta config\settings.yaml. Ejecuta invoices-check-config para ver que falta."
         }
         & $python -u -m mail_invoices.main --config "config\settings.yaml" --login --log-file $script:logFile
+        exit $LASTEXITCODE
+    }
+
+    if ($Command -eq "invoices-check-config") {
+        # Says what is missing, in order; no mailbox, no Ollama start, nothing written.
+        & $python -u -m mail_invoices.main --config "config\settings.yaml" --check-config --log-file $script:logFile
         exit $LASTEXITCODE
     }
 
@@ -245,7 +251,7 @@ try {
         $config = Join-Path $root "config\settings.yaml"
         if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
             Copy-Item (Join-Path $root "config\settings.example.yaml") $config
-            throw "Se creo config\settings.yaml. Configura invoices.graph_client_id, el libro e invoices.ollama y repite."
+            throw "Se creo config\settings.yaml. Ejecuta invoices-check-config para ver que falta y repite."
         }
         $endpoint = & $python -c (
             "import sys; from pathlib import Path; from mail_invoices.settings import load_settings; " +
@@ -287,8 +293,9 @@ try {
     }
     if ($Command -eq "import") {
         if ($Red) { Assert-PanelOnNetwork }
-        # Its confirmation stays in the run log; a failure still reaches the terminal.
-        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile | Out-Null
+        # Its confirmation stays in the run log; a failure still reaches the terminal. Ollama is
+        # started and checked below, so the gate must not require it to be running already.
+        & $python -m monthly_close.main check-config --skip-ollama --data-dir $DataDir --log-file $script:logFile | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Configuracion no validada; no se inicia la importacion." }
     }
     if ($needsOllama) {

@@ -414,7 +414,7 @@ RUNTIME = {
 
 @pytest.mark.parametrize("content,error", [
     (None, "Copia config"),
-    ("[]", "Configuracion de ejecucion invalida"),
+    ("[]", "Configuración de ejecución inválida"),
     (json.dumps({**RUNTIME, "ollama_model": " "}), "Configura ollama_model"),
 ])
 def test_an_invalid_runtime_configuration_stops(tmp_path, content, error):
@@ -538,11 +538,28 @@ def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, cap
     monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))
     app.run(command(configured_dir, "pilot", read_only=True))
     assert piloted == [True]
+    monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
     app.run(command(configured_dir, "check-config"))
     assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
     (configured_dir / "runtime.json").write_text(json.dumps({**RUNTIME, "folder_scan_verified": False}), encoding="utf-8")
-    with pytest.raises(ValueError, match="recorrido de carpetas verificado"):
+    with pytest.raises(SystemExit) as stopped:
         app.run(command(configured_dir, "check-config"))
+    assert stopped.value.code == 1
+    assert "folder_scan_verified" in capsys.readouterr().err
+
+
+def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured_dir, monkeypatch, capsys):
+    def unreachable(url, model):
+        return None
+
+    monkeypatch.setattr(app, "ollama_has_model", unreachable)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        app.run(command(configured_dir, "check-config"))
+    assert "Ollama activo" in capsys.readouterr().err
+    app.run(command(configured_dir, "check-config", skip_ollama=True))
+    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
 
 
 def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir, monkeypatch, capsys):
@@ -588,7 +605,7 @@ def test_an_interrupted_command_exits_with_130(monkeypatch, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("settings,approved,start,end,error", [
-    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "no verificado"),
+    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "sin recorrido verificado.*folder_scan_verified"),
     (RUNTIME, False, date(2026, 1, 1), date(2026, 2, 1), "Aprueba primero los remitentes"),
     (RUNTIME, True, date(2026, 2, 1), date(2026, 2, 1), "anterior al fin"),
 ])

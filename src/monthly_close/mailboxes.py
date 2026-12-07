@@ -119,18 +119,37 @@ def load_mailboxes(settings: dict) -> list[Mailbox]:
     return boxes
 
 
-def primary_graph(boxes: list[Mailbox]) -> Mailbox:
-    """The first member's Outlook: the pilot and the card backfill read only this one."""
-    for box in boxes:
-        if box.provider == "graph" and box.owner == PRIMARY_OWNER:
+def primary_mailbox(boxes: list[Mailbox]) -> Mailbox:
+    """The first member's mailbox: their Outlook if they have one, else their first box in the list.
+
+    The pilot and the scan's identity of a run read this one by default.
+    """
+    own = [box for box in boxes if box.owner == PRIMARY_OWNER]
+    for box in own:
+        if box.provider == "graph":
             return box
-    raise ValueError(f"Falta el buzon de Outlook del primer titular (provider graph, owner {PRIMARY_OWNER}).")
+    if own:
+        return own[0]
+    raise ValueError("Falta un buzón del primer titular en mailboxes.")
+
+
+def has_graph(boxes: list[Mailbox]) -> bool:
+    """Whether any mailbox is read through Microsoft Graph (and so needs the Azure app)."""
+    return any(box.provider == "graph" for box in boxes)
 
 
 def find(boxes: list[Mailbox], name: str | None) -> Mailbox:
     if name is None:
-        return primary_graph(boxes)
+        return primary_mailbox(boxes)
     for box in boxes:
         if box.name == name:
             return box
     raise ValueError("Buzon no configurado: " + ", ".join(box.name for box in boxes) + ".")
+
+
+def unverified_mailboxes(boxes: list[Mailbox]) -> list[str]:
+    """Each mailbox that still lacks a verified read-only walk, with the key that confirms it."""
+    return [
+        f"{box.name} ({'folder_scan_verified' if box.provider == 'graph' else 'verified'})"
+        for box in boxes if not box.verified
+    ]

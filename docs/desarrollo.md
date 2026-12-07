@@ -28,6 +28,8 @@ src/
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes
     pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
+    gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
+                     de Gmail como parámetro
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
                      CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
                      en la red, sesión de un dispositivo emparejado
@@ -35,7 +37,12 @@ src/
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
     pairing.html     página de emparejamiento
+    diagnosis.py     formato de «qué falta» (Falta…, Siguiente paso…, sección de la
+                     guía) y comprobación de Ollama local
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
+    diagnosis.py     qué falta para el cierre, en orden y sin contactar un buzón
+    runtime_config.py  lectura de runtime.json, el hogar y la base; los usan el comando
+                     principal y el diagnóstico, sin que este importe a aquel
     invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
                      aportes por corregir, sin tocar la base
     store.py         base local (close.sqlite3): esquema y migraciones, avisos,
@@ -52,7 +59,7 @@ tests/
   shared/  monthly_close/  mail_invoices/
 scripts/
   agente-local.ps1          lanzador único
-  bootstrap.ps1             prepara .venv
+  bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
   register-monthly-close.ps1  instala o quita la tarea programada
 config/            solo plantillas; lo personal lo ignora Git
 .local/            datos y configuración locales, ignorados por Git
@@ -63,11 +70,14 @@ Módulos de facturas (`src/mail_invoices/`):
 | Módulo | Responsabilidad |
 |---|---|
 | `main.py` | Argumentos, registro de la ejecución y reporte de errores |
+| `diagnosis.py` | Qué falta para las facturas (`--check-config`), en orden y sin contactar el buzón |
 | `batch_workflow.py`, `batch_state.py` | Ejecución recuperable de lotes y sus estados |
 | `batch_review.py` | Qué muestra el panel y las reglas de aprobación, sin interfaz |
 | `review_server.py`, `review.html` | Panel web local de revisión |
 | `batch_cleanup.py` | Limpieza de estados de lotes |
+| `mailbox.py` | Protocolo del buzón de facturas, y apertura e inicio de sesión según `invoices.provider` |
 | `graph_mailbox.py` | Buzón por Graph: carpetas, candidatos, adjuntos, mover y verificar, sesión |
+| `gmail_mailbox.py` | Buzón por Gmail (etiquetas como carpetas), su cliente con lista cerrada (lecturas y mover un correo aprobado) y su sesión |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
@@ -96,7 +106,8 @@ va en `src/shared/`.
   prueba: ninguna lee ni escribe `.local`.
 - Las pruebas del panel usan Chromium con Playwright (lo instala
   `bootstrap.ps1`). Las del lanzador ejecutan PowerShell con un Python y un Ollama
-  simulados.
+  simulados. `tests/shared/test_bootstrap.py` ejecuta `bootstrap.ps1 -SkipInstall` en una
+  copia temporal con un Ollama inalcanzable.
 - Datos sintéticos del cierre: `tests/monthly_close/builders.py` construye un
   movimiento de aviso (`movement`), una línea de extracto (`statement_line`) y las
   respuestas del paso 0 (`settings`); cada prueba indica solo los campos que le

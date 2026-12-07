@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from monthly_close import gmail_client
+from shared import gmail_auth
 from monthly_close import main as app
 from shared import run_log
 from monthly_close.domain import Preferences
@@ -250,7 +251,7 @@ def fake_google(monkeypatch, outcome, address="persona@example.test"):
         def close(self):
             pass
 
-    monkeypatch.setattr(gmail_client, "_google", lambda: (None, None, (Exception, Exception), (Flow, Timeout)))
+    monkeypatch.setattr(gmail_auth, "_google", lambda: (None, None, (Exception, Exception), (Flow, Timeout)))
     monkeypatch.setattr(gmail_client, "GmailClient", Client)
     return Flow
 
@@ -422,7 +423,7 @@ def saved_session(tmp_path, monkeypatch, credentials=None, unreadable=False):
     path = tmp_path / "gmail_token_titular2.json"
     path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(
-        gmail_client, "_google", lambda: (Loader, lambda: "request", (RevokedError, OfflineError), (None, None)),
+        gmail_auth, "_google", lambda: (Loader, lambda: "request", (RevokedError, OfflineError), (None, None)),
     )
     return path
 

@@ -571,6 +571,8 @@ def test_runtime_defaults_to_personal_accounts_and_needs_no_source_key(tmp_path)
 
 @pytest.mark.parametrize("updates,message", [
     ({"graph_client_id": "x"}, "graph_client_id"),
+    ({"graph_client_id": "00000000-0000-0000-0000-000000000000"},
+     r"Configura graph_client_id con el Application \(client\) ID de tu app de Azure\."),
     ({"graph_client_id": None}, "graph_client_id"),
     ({"graph_authority": "organizations"}, "graph_authority"),
     ({"source": "otra"}, "source"),
@@ -701,13 +703,13 @@ def test_a_saved_session_is_loaded_and_an_unchanged_one_is_not_rewritten(tmp_pat
     assert cache_path.read_text(encoding="utf-8") == "{}"
 
 
-def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch):
+def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch, tmp_path):
     from monthly_close import gmail_client
 
     assert gmail_client._rate_limited(httpx.Response(403, text="no json")) is False
     monkeypatch.setitem(sys.modules, "google_auth_oauthlib.flow", None)
     with pytest.raises(GmailError, match="google-auth-oauthlib"):
-        gmail_client._google()
+        gmail_client.silent_token(tmp_path / "sin-sesion.json")
 
 
 # ---------------------------------------------------------------- every unexpected Graph answer stops

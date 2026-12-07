@@ -1,17 +1,18 @@
-# Facturas electrónicas de Hotmail
+# Facturas electrónicas de Hotmail o Gmail
 
-Encuentra en la Bandeja de entrada de Hotmail los correos con facturas, extrae sus
+Encuentra en la Bandeja de entrada de Hotmail o Gmail los correos con facturas, extrae sus
 datos, te los muestra en un panel local para que los revises y, solo con tu
 aprobación, registra cada factura en tu Excel y mueve el correo a su carpeta.
 
 Para instalar y configurar, ver
-[configuracion.md](configuracion.md#7-facturas-settingsyaml).
+[configuracion.md](configuracion.md#8-facturas-settingsyaml).
 
 - [Cómo funciona](#cómo-funciona)
 - Tareas:
   - [Procesar un lote](#procesar-un-lote)
   - [Retomar un lote](#retomar-un-lote)
   - [Corregir un correo bloqueado](#corregir-un-correo-bloqueado)
+  - [Comprobar la configuración](#comprobar-la-configuración)
   - [Limpiar lotes](#limpiar-lotes)
   - [Consultas de solo lectura](#consultas-de-solo-lectura)
 - Referencia:
@@ -124,6 +125,23 @@ cambió después de aprobarlo.
    validar todo antes de registrar y mover; nunca modifica en silencio filas
    existentes.
 
+## Comprobar la configuración
+
+```powershell
+.\scripts\agente-local.ps1 invoices-check-config
+```
+
+Imprime una sola línea con lo primero que falta y el siguiente paso, con la
+sección de [configuracion.md](configuracion.md) que lo explica, y termina con
+código 1; si no falta nada, lo dice y termina con código 0. El orden es:
+`config\settings.yaml` (ausente o inválido), el `graph_client_id` de la app de
+Azure o el archivo de cliente de Google, la sesión del buzón de facturas
+(`login -Mailbox facturas`), el libro de Excel, Ollama y su modelo y, solo si
+`invoices.ocr` está en la configuración, el ejecutable de Tesseract.
+
+Solo mira archivos locales y el Ollama local: no contacta el buzón, no inicia
+Ollama y no escribe datos: solo deja su registro de ejecución.
+
 ## Limpiar lotes
 
 ```powershell
@@ -183,9 +201,9 @@ Se abre en el navegador en `http://127.0.0.1:<puerto libre>/` y se cierra al
 terminar, con el mismo estilo del panel del cierre mensual y tema claro u oscuro.
 Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)).
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)).
 Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Santi (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+ejemplo «Ana (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
 si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas
@@ -313,6 +331,34 @@ eso existen estos estados y la verificación de cada paso.
 
 ## Acceso al buzón
 
+El buzón de facturas puede ser Microsoft (`invoices.provider: graph`, por defecto)
+o Gmail (`invoices.provider: gmail`). Cada proveedor pide un solo permiso y se
+limita en código a las mismas operaciones:
+
+| Proveedor | Permiso | Sesión local | Destino del token |
+|---|---|---|---|
+| `graph` | `Mail.ReadWrite` | `graph_token_cache.bin` | `graph.microsoft.com` |
+| `gmail` | `gmail.modify` | `gmail_token.json` | `gmail.googleapis.com` |
+
+Con `gmail` no se usa `graph_client_id`; el cliente OAuth de escritorio se lee de
+`invoices.gmail_client_secrets` (por defecto
+`.local\MailInvoiceAgent\gmail_client_secret.json`). El cliente de Gmail
+(`gmail_mailbox.py`) solo envía `GET` bajo `/gmail/v1/users/me/` y una única
+escritura, `POST .../messages/{id}/modify` que agrega una etiqueta existente
+(`Label_<número>`) y quita `INBOX`, sin parámetros en la URL. Borrar, enviar,
+mover a la papelera, marcar como leído o crear etiquetas se rechaza antes de
+salir del equipo.
+
+Con Gmail, las carpetas son etiquetas propias que ya existen: un nombre como
+`Facturas/Luz` es una sola etiqueta con ese nombre completo. Créalas tú en Gmail
+antes de usarlas; el agente nunca crea etiquetas y, si la etiqueta del destino no
+existe, se detiene antes de mover nada. Archivar un correo le agrega la etiqueta de
+destino y le quita `INBOX`, conservando sus demás etiquetas, y se verifica después.
+Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`. El
+inicio de sesión es el mismo comando, `login -Mailbox facturas`; con Gmail abre el
+navegador, comprueba que Google concedió solo `gmail.modify` y guarda
+`gmail_token.json` únicamente si pudo leer la cuenta.
+
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
 `POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
@@ -363,6 +409,10 @@ personales: no las subas a Git.
   carpetas distintas, sobre todo entre subcarpetas de Compras. Restringir la
   respuesta de Ollama a la lista de carpetas no cambió el resultado (el modelo
   nunca propuso una carpeta inexistente) y no se aplicó.
+
+**Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
+(`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento
+y verificación. Solo está cubierto por pruebas con respuestas simuladas.
 
 **Cubierto por pruebas** (`pytest tests\mail_invoices`): Graph simulado (lista de
 operaciones permitidas, reintentos, errores de carpetas, límite de mensajes

@@ -338,6 +338,11 @@ class Store(CreditLedgerMixin, StatementsMixin):
         finally:
             db.close()
 
+    def has_preferences(self) -> bool:
+        """Whether the step 0 answers were saved; it does not read them."""
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM settings WHERE id=1").fetchone() is not None
+
     def preferences(self) -> Preferences:
         with self.connect() as db:
             row = db.execute("SELECT value FROM settings WHERE id=1").fetchone()

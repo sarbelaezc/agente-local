@@ -380,7 +380,7 @@ class GraphSourceReader:
                     self.active_folder = folder.path
                     return candidate
         raise OutlookError(
-            f"No hay avisos de remitentes autorizados entre los {PILOT_WINDOW} mas recientes "
+            f"No hay avisos de remitentes autorizados entre los {PILOT_WINDOW} más recientes "
             "de cada carpeta. No se buscan ni abren mensajes fuera de esa lista."
         )
 

@@ -700,7 +700,9 @@ def test_scan_inbox_lists_candidates_without_opening_them(graph, monkeypatch, tm
     def session(settings):
         yield gm.GraphMailbox(graph)
 
-    monkeypatch.setattr(gm, "open_mailbox", session)
+    from mail_invoices import mailbox as provider_mailbox
+
+    monkeypatch.setattr(provider_mailbox, "open_mailbox", session)
     settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 1)
     assert workflow.scan_inbox(settings, 30) == 0
     listed = json.loads(capsys.readouterr().out)
@@ -782,7 +784,7 @@ def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
 
 def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
     graph.details["m1"]["folder"] = "id-salud"
-    with pytest.raises(LookupError, match="no coinciden; revisa Outlook"):
+    with pytest.raises(LookupError, match="no coinciden; revisa el buzón"):
         gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
 
 

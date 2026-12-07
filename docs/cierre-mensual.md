@@ -80,7 +80,7 @@ Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 
 ## Primer uso
 
-Con la [configuración](configuracion.md#4-cierre-mensual-runtimejson-y-paso-0)
+Con la [configuración](configuracion.md#6-cierre-mensual-runtimejson-y-paso-0)
 completa (paso 0, `runtime.json`, sesión y recorrido validado):
 
 1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
@@ -107,7 +107,7 @@ de sesión de Google y esperan 15 minutos antes de leer (ver
 [Buzones de Gmail](#buzones-de-gmail)).
 
 Con `import -Red` el panel que se abre al terminar queda también disponible para tus
-[dispositivos emparejados](configuracion.md#11-paneles-desde-otros-dispositivos-opcional);
+[dispositivos emparejados](configuracion.md#12-paneles-desde-otros-dispositivos-opcional);
 la dirección y los códigos aparecen en la ventana de terminal del panel. Si ya hay un
 panel abierto sin `-Red`, se detiene antes de importar. Si el equipo no está en una
 red privada, lo importado se conserva, el panel no se abre y el comando termina con
@@ -505,7 +505,7 @@ descuentos de nómina no tienen hora.
 
 ## Conciliar extractos
 
-Requiere `statements.json` ([configuración](configuracion.md#6-extractos-créditos-e-informes-de-invesbot-opcional)).
+Requiere `statements.json` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
 Se ejecuta con cada `scan` o `import` (sin `-ReadOnly`) y con la tarea programada,
 desde el 1 de enero del año en que empieza la lectura. No hay un comando aparte:
 para conciliar ahora, corre un `import`.
@@ -885,7 +885,7 @@ lista. Decisiones e importes no cambian; las sugerencias conservan su origen.
 
 ## Cierre y tarea programada
 
-La [tarea programada](configuracion.md#9-tarea-programada-del-cierre-opcional)
+La [tarea programada](configuracion.md#10-tarea-programada-del-cierre-opcional)
 corre el **día 2 de cada mes a las 22:00** y cierra el mes anterior, así ya llegaron
 los avisos de las compras de su último día. Si el equipo estaba apagado o sin tu
 sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
@@ -925,8 +925,10 @@ aprobar):
 .\scripts\agente-local.ps1 pilot             # además propone movimientos
 ```
 
-Toma el aviso autorizado más reciente entre los últimos mensajes de cada carpeta
-del Outlook del primer titular, sin recorrer el histórico. Repetirlo no duplica nada.
+Toma el aviso autorizado más reciente entre los últimos 50 mensajes del buzón
+principal, sin recorrer el histórico: cada carpeta del Outlook del primer titular o,
+si no tiene Outlook, los mensajes de sus remitentes aprobados en su Gmail (Spam y
+Papelera incluidos, solo lectura). Repetirlo no duplica nada.
 
 Si PowerShell no permite scripts, la entrada de Python equivalente es
 (requiere Ollama activo para los comandos que lo usan):
@@ -942,7 +944,7 @@ $env:PYTHONPATH = "src"
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
 equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
 desplazarte. Todo se muestra en la moneda del cierre (COP): las compras en
 dólares cuentan con la tasa que les pusiste al decidirlas, y las que aún no la
@@ -1108,6 +1110,31 @@ responde solo a sí mismo (Host, Origin y token por ejecución) y, con `-Red`, s
 dispositivos emparejados con su sesión vigente.
 
 ## Lectura de los buzones
+
+El **buzón principal** es el Outlook del primer titular si lo tiene; si no, el primer
+buzón de ese titular en `mailboxes`. Lo leen por defecto `pilot` y las comprobaciones;
+un `mailboxes` sin ningún buzón del primer titular se rechaza («Falta un buzón del
+primer titular en mailboxes.»).
+
+`graph_client_id` y `graph_authority` solo se exigen cuando algún buzón es de
+Outlook: un cierre solo con Gmail no necesita la app de Azure. Cada buzón se
+verifica con su propia clave: `verified` en Gmail y `folder_scan_verified` en
+Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
+
+`check-config` dice exactamente qué falta y qué hacer: imprime una sola línea
+`Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<sección>)` en el
+canal de errores y termina con código 1 (el lanzador lo trata como bloqueo antes de
+importar). Revisa, en este orden: `runtime.json`; `graph_client_id` (ausente o con el
+valor de la plantilla, si algún buzón es de Outlook); el archivo de cliente de Google
+de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <nombre>`);
+el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
+Ollama, que debe responder y tener el modelo. Solo mira archivos locales, la base y
+el Ollama local: no contacta ningún buzón. Sin faltantes, muestra el mensaje de
+éxito de siempre. La opción `--skip-ollama` omite esa última comprobación: el
+lanzador la usa antes de `import` (también con `-ReadOnly`) y
+`register-monthly-close.ps1` la usa al registrar la tarea, porque el lanzador
+inicia Ollama y comprueba el modelo después; así `import` funciona con Ollama
+apagado. `.\scripts\agente-local.ps1 check-config` sí lo comprueba.
 
 ### Outlook (Microsoft Graph)
 
@@ -1446,6 +1473,8 @@ archivos de la carpeta nunca se tocan.
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
+- Cierre solo con Gmail (sin Outlook para el primer titular, incluido `pilot`): verificado
+  solo con pruebas sintéticas; falta validarlo con datos reales.
 - Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
   ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
 - Pista de traslado entre titulares en un pendiente real: hoy no hay pendientes
