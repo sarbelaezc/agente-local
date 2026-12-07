@@ -242,6 +242,9 @@ pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas
    | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas, por ejemplo `Uber: [UBER]` o `La Tienda del Café: [LATIENDADELCAFE, LA TIENDA DEL CAFE]`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
    | `statement_senders`, `credit_ledgers` | Opcionales: extractos y registros de créditos; ver la [sección 7](#7-extractos-créditos-e-informes-de-invesbot-opcional) |
 
+   Una clave que no está en esta tabla (por ejemplo, una mal escrita) detiene el
+   cierre con un mensaje que lista las claves válidas, en lugar de ignorarse.
+
    El Outlook usa la app de `microsoft.client_id`, que solo se exige si algún
    buzón es de Outlook.
 

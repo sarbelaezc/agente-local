@@ -89,7 +89,7 @@ def load_settings(path: Path) -> MailSettings:
     if moved:
         raise ValueError("invoices no admite " + ", ".join(moved) + ": son comunes a las dos funcionalidades")
     ollama_url, ollama_model = ollama_settings(config)
-    raw = invoices_view(config)["invoices"]
+    raw = invoices_view(config)
     limit = int(raw.get("batch_limit", 20))
     if not 1 <= limit <= 50:
         raise ValueError("El límite del lote debe estar entre 1 y 50")

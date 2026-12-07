@@ -594,6 +594,14 @@ def test_an_import_ends_with_what_it_added_and_what_waits_in_the_panel(configure
     assert f"Detalle en el registro: {args.log_path}" in output
 
 
+
+@pytest.mark.parametrize("key", ["folder_scan_verifed", "graph_client_id"])
+def test_an_unknown_monthly_close_key_stops_instead_of_being_ignored(configured_dir, key):
+    update_close(**{key: True})
+    for read in (runtime_config.runtime, runtime_config.close_settings):
+        with pytest.raises(ValueError, match=f"monthly_close no admite {key}; las claves válidas son"):
+            read()
+
 def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, capsys):
     piloted = []
     monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))

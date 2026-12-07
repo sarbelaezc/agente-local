@@ -18,9 +18,26 @@ def has_azure_client_id(value: object) -> bool:
     return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and CLIENT_ID.fullmatch(value) is not None
 
 
+# Keys of the monthly_close section; a misspelled one stops instead of being ignored.
+CLOSE_KEYS = frozenset({
+    "max_messages", "folder_scan_verified", "mailboxes", "owners", "merchant_aliases",
+    "statement_senders", "credit_ledgers",
+})
+
+
+def close_view(config: dict) -> dict:
+    """The monthly close's view of a configuration, refusing keys it does not know."""
+    unknown = sorted(str(key) for key in set(config.get("monthly_close", {})) - CLOSE_KEYS)
+    if unknown:
+        raise ValueError(
+            f"monthly_close no admite {', '.join(unknown)}; las claves válidas son {', '.join(sorted(CLOSE_KEYS))}."
+        )
+    return runtime_view(config)
+
+
 def close_settings() -> dict:
-    """The monthly close's view of configuracion.yaml, without validating it yet."""
-    return runtime_view(load_config())
+    """The monthly close's view of configuracion.yaml, without validating its values yet."""
+    return close_view(load_config())
 
 
 def load_household() -> Household:
@@ -83,7 +100,7 @@ def open_store(data_dir: Path) -> Store:
 def runtime() -> dict:
     """The validated monthly close settings, with the shared Ollama and Azure app."""
     config = load_config()
-    raw = runtime_view(config)
+    raw = close_view(config)
     raw["ollama_url"], raw["ollama_model"] = ollama_settings(config)
     boxes = load_mailboxes(raw)
     primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail

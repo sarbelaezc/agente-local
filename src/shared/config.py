@@ -119,15 +119,12 @@ def ollama_settings(config: dict) -> tuple[str, str]:
 
 
 def runtime_view(config: dict) -> dict:
-    """The monthly close settings: its section plus the shared Ollama and Azure app."""
+    """The monthly close settings: its section plus the shared Azure app (Ollama: ollama_settings)."""
     section = {
         key: value for key, value in config.get("monthly_close", {}).items()
         if key not in (STATEMENT_SENDERS, CREDIT_LEDGERS)
     }
-    renamed = (
-        ("ollama", "url", "ollama_url"), ("ollama", "model", "ollama_model"),
-        ("microsoft", "client_id", "graph_client_id"), ("microsoft", "authority", "graph_authority"),
-    )
+    renamed = (("microsoft", "client_id", "graph_client_id"), ("microsoft", "authority", "graph_authority"))
     for name, key, target in renamed:
         if key in config.get(name, {}):
             section[target] = config[name][key]
@@ -149,18 +146,13 @@ def ledgers_view(config: dict) -> list | None:
     return config.get("monthly_close", {}).get(CREDIT_LEDGERS)
 
 
-def invoices_view(config: dict) -> dict | None:
-    """The invoice settings: its section plus the shared Ollama and Azure app; None without it."""
-    if "invoices" not in config:
-        return None
-    section = dict(config["invoices"])
+def invoices_view(config: dict) -> dict:
+    """The invoices section plus the shared Azure app (Ollama: ollama_settings)."""
+    section = dict(config.get("invoices", {}))
     for key, target in (("client_id", "graph_client_id"), ("authority", "graph_authority")):
         if key in config.get("microsoft", {}):
             section[target] = config["microsoft"][key]
-    view = {"invoices": section}
-    if "ollama" in config:
-        view["ollama"] = dict(config["ollama"])
-    return view
+    return section
 
 
 def main(argv: list[str] | None = None) -> int:

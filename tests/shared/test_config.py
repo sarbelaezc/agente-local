@@ -74,7 +74,6 @@ def test_each_feature_sees_its_section_with_the_shared_values():
     assert ollama_settings({}) == ("http://127.0.0.1:11434", "qwen2.5:7b")
     assert runtime_view(CONFIG) == {
         "max_messages": 5, "owners": [{"name": "Ana"}],
-        "ollama_url": "http://127.0.0.1:11434", "ollama_model": "modelo",
         "graph_client_id": "id-app", "graph_authority": "common",
     }
     assert statements_view(CONFIG, {"statement_passwords": {"titular1": "x"}}) == {
@@ -83,10 +82,8 @@ def test_each_feature_sees_its_section_with_the_shared_values():
     assert statements_view({"monthly_close": {}}, {}) is None
     assert ledgers_view(CONFIG) == [{"suffix": "1234"}] and ledgers_view({}) is None
     assert invoices_view(CONFIG) == {
-        "invoices": {"workbook": "libro.xlsx", "sheet": "Hoja1", "graph_client_id": "id-app", "graph_authority": "common"},
-        "ollama": CONFIG["ollama"],
+        "workbook": "libro.xlsx", "sheet": "Hoja1", "graph_client_id": "id-app", "graph_authority": "common",
     }
-    assert invoices_view({"ollama": {}}) is None
 
 
 def test_the_launcher_reads_the_ollama_url_and_model(capsys):
