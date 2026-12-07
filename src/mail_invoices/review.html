@@ -197,12 +197,23 @@
     function plural(count, one, many) { return `${count} ${count === 1 ? one : many}`; }
     function announce(text) { const box = $("status"); box.replaceChildren(el("p", "alert", text)); }
 
+    // The panel's JSON answer, or an Error with the server's reason. A device whose network
+    // session ended goes back to pairing; a network failure gets error.network.
     async function api(path, body) {
-      const response = await fetch(path, body === undefined ? {} : {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf },
-        body: JSON.stringify(body),
-      });
+      let response;
+      try {
+        response = await fetch(path, body === undefined ? {} : {
+          method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        const error = new Error("No hay conexión con el panel local. Revisa la terminal: si el panel se cerró, vuelve a ejecutar el lote");
+        error.network = true;
+        throw error;
+      }
       const data = await response.json().catch(() => ({ error: "Respuesta no válida del panel." }));
+      if (response.status === 401 || data.code === "pairing") { location.replace("/emparejar"); throw new Error(data.error || "Empareja este dispositivo."); }
+      if (data.code === "csrf") data.error = "Esta página es de una ejecución anterior del panel: recárgala";
       if (!response.ok) { const error = new Error(data.error || "No se pudo completar la acción."); error.data = data; throw error; }
       return data;
     }
@@ -486,8 +497,9 @@
       const key = input.dataset.key;
       if (!value) return setError(input, input.tagName === "SELECT" ? "Elige una carpeta existente." : "Completa este dato.");
       if (key === "issued" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return setError(input, "Usa una fecha válida.");
-      if (key === "amount" && !/\d/.test(value)) return setError(input, "Escribe el valor de la factura.");
-      if (key === "currency" && !/^[A-Za-z]{3}$/.test(value)) return setError(input, "Usa el código de 3 letras, por ejemplo COP.");
+      // The same rules the server applies, so an approval is not refused after the fact.
+      if (key === "amount" && parseMoney(value) === null) return setError(input, "No se reconoce el valor: usa números con un solo tipo de separador decimal.");
+      if (key === "currency" && value.toUpperCase() !== "COP") return setError(input, "Solo se registran facturas en COP.");
       return setError(input, "");
     }
 
@@ -512,11 +524,15 @@
         const select = card.querySelector("select");
         const problem = checkField(select);
         if (problem) problems.push({ ...problem, message: `${card.querySelector("h2").textContent}: ${problem.message}` });
-        const invoices = [...card.querySelectorAll(".invoice")].map((box) => {
+        const subject = card.querySelector("h2").textContent;
+        const blocks = card.querySelectorAll(".invoice");
+        const invoices = [...blocks].map((box, index) => {
           const values = {};
+          // With several emails and invoices, a bare field name does not say which one to fix.
+          const where = blocks.length > 1 ? `${subject} · Factura ${index + 1}` : subject;
           for (const input of box.querySelectorAll("input[data-key]")) {
             const issue = checkField(input);
-            if (issue) problems.push({ ...issue, message: `${input.labels[0].textContent}: ${issue.message}` });
+            if (issue) problems.push({ ...issue, message: `${where} · ${input.labels[0].textContent}: ${issue.message}` });
             values[input.dataset.key] = input.value.trim();
           }
           return values;
@@ -650,7 +666,12 @@
         state.view = { ...state.view, messages: view.messages, result: view.result };
         if (view.phase !== state.phase) { state.phase = view.phase; applyPhase(); }
         updateStates(view);
-      } catch (error) { if (state.phase === "executing") announce("Se perdió la conexión con el panel; revisa la terminal."); }
+        if (state.lost) { state.lost = false; announce("Se recuperó la conexión con el panel."); }
+      } catch (error) {
+        // In review the server closes the panel when it hears nothing for a while: say so
+        // now instead of when the person tries to approve.
+        if (error.network) { state.lost = true; announce(error.message + "."); }
+      }
       if (state.phase === "review") schedule(15000);
       else if (state.phase === "executing") schedule(1500);
     }
@@ -671,12 +692,27 @@
 
     $("approve").addEventListener("click", approve);
     $("close").addEventListener("click", closePanel);
+    // Apt: pending, with no warning, error or field to check against the PDF, and every
+    // field and the folder filled. Blocked emails and those with notes are chosen by hand.
+    function isReady(card, message) {
+      const box = card.querySelector(".choose");
+      if (!box || box.disabled || box.hidden || message.state !== "pending") return false;
+      if (message.warnings.length || message.errors.length || message.last_error) return false;
+      if (message.invoices.some((invoice) => invoice.requires_review || invoice.rejected_fields.length || invoice.model_error)) return false;
+      return [...card.querySelectorAll("select, input[data-key]")].every((input) => input.value.trim());
+    }
     $("select-ready").addEventListener("click", () => {
-      for (const card of document.querySelectorAll(".card[data-id]")) {
-        const box = card.querySelector(".choose");
-        if (box && !box.disabled && !box.hidden) { box.checked = true; card.classList.add("chosen"); }
+      let chosen = 0;
+      let left = 0;
+      for (const message of state.view.messages) {
+        const card = document.querySelector(`.card[data-id="${CSS.escape(message.id)}"]`);
+        const box = card && card.querySelector(".choose");
+        if (!box || box.disabled || box.hidden) continue;
+        if (isReady(card, message)) { box.checked = true; card.classList.add("chosen"); chosen += 1; }
+        else if (!box.checked) left += 1;
       }
       updateSummary();
+      announce(`${chosen ? `Se ${chosen === 1 ? "marcó" : "marcaron"} ${plural(chosen, "correo sin avisos", "correos sin avisos")}` : "Ningún correo está listo sin revisión"}${left ? `; ${plural(left, "correo con avisos o datos por completar queda", "correos con avisos o datos por completar quedan")} para marcar a mano` : ""}.`);
     });
     $("cards").addEventListener("change", (event) => {
       state.dirty = true;

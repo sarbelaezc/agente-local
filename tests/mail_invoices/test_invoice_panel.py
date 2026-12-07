@@ -5,6 +5,7 @@ Only synthetic workbooks, messages and PDFs in temporary folders are used.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -468,7 +469,8 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
         amount = cards.nth(0).get_by_label("Valor").first
         amount.fill("")
         page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
-        page.get_by_role("link", name="Valor: Completa este dato.").wait_for()
+        # With two invoices in the email, the error names the email and the invoice.
+        page.get_by_role("link", name="Factura m1 · Factura 1 · Valor: Completa este dato.").wait_for()
         assert amount.get_attribute("aria-invalid") == "true" and approvals == []
 
         amount.fill("119.000")
@@ -482,6 +484,69 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
         panel.finish({"summary": "1 archivado y verificado", "failed": False}, wait=False)
     finally:
         panel._closed.set()
+
+
+def test_an_invalid_invoice_is_named_in_the_refusal(book, journal):
+    with pytest.raises(ValueError) as refused:
+        br.approve_batch([message()], FOLDERS, journal, book, submission(
+            {"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2", currency="USD")]},
+        ))
+    assert str(refused.value).startswith("«Factura m1» · Factura 2: Solo se pueden guardar valores confirmados en COP")
+    assert journal.load() == []
+
+
+def test_select_ready_marks_only_clean_pending_emails(tmp_path, book, new_page):
+    messages = [
+        message("m1"),
+        message("m2", state="blocked", last_error="Excel abierto"),
+        message("m3", warnings=["El número de factura no aparece en el PDF"]),
+    ]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.get_by_role("button", name="Seleccionar correos aptos").click()
+        cards = page.locator("article.card")
+        assert [cards.nth(i).locator(".choose").is_checked() for i in range(3)] == [True, False, False]
+        page.get_by_text("Se marcó 1 correo sin avisos; 2 correos con avisos o datos por completar quedan para marcar a mano.").wait_for()
+        # A blocked email is still approved by choosing it explicitly.
+        assert cards.nth(1).locator(".choose").is_enabled()
+    finally:
+        panel._closed.set()
+
+
+def test_the_page_refuses_what_the_server_would_refuse_and_names_the_invoice(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    approvals = []
+    panel = started(view=lambda: br.refresh_view(view, messages), actions={"/api/approve": approvals.append}, pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        card = page.locator("article.card").first
+        card.locator(".choose").check()
+        card.get_by_label("Moneda").nth(1).fill("USD")
+        card.get_by_label("Valor").first.fill("1.2.3,4,5")
+        page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
+        page.get_by_role("link", name="Factura m1 · Factura 2 · Moneda: Solo se registran facturas en COP.").wait_for()
+        page.get_by_role("link", name=re.compile("^Factura m1 · Factura 1 · Valor: No se reconoce el valor")).wait_for()
+        assert approvals == []
+    finally:
+        panel._closed.set()
+
+
+def test_a_panel_that_stopped_during_review_is_announced_in_spanish(new_page):
+    panel = started()
+    page = new_page()
+    page.goto(panel.url)
+    page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+    panel.stop()
+    page.evaluate("poll()")
+    page.get_by_text("No hay conexión con el panel local", exact=False).wait_for()
+    assert page.get_by_text("Failed to fetch", exact=False).count() == 0
 
 
 def test_a_refused_close_is_visible_and_does_not_claim_cancellation(new_page):
