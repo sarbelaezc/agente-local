@@ -86,7 +86,7 @@ def test_gmail_client_allows_reads_and_the_single_move():
     ("POST", f"{GMAIL_ROOT}/messages/a/b/modify", MOVE),
     ("POST", f"{GMAIL_ROOT}/threads/x/modify", MOVE),
     ("POST", f"{GMAIL_ROOT}/messages/a%2Fb/modify", MOVE),
-    ("POST", GMAIL_ROOT + "/messages/x\..\..\threads\T/modify", MOVE),
+    ("POST", GMAIL_ROOT + r"/messages/x\..\..\threads\T/modify", MOVE),
     ("POST", f"{GMAIL_ROOT}/messages/a;x/modify", MOVE),
     ("post", MODIFY_URL, MOVE),
     ("Get", f"{GMAIL_ROOT}/messages", None),
