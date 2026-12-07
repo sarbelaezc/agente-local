@@ -584,9 +584,11 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
    abrir nada.
 2. En el otro dispositivo abre esa dirección. La primera vez, el navegador avisa
    que no conoce el certificado (ver abajo).
-3. Escribe un nombre para el dispositivo y pulsa **Pedir código**. El código
-   aparece **solo en la terminal del computador**, junto con el nombre y la
-   dirección del dispositivo que lo pidió. Escríbelo en el dispositivo y pulsa
+3. Escribe un nombre para el dispositivo y pulsa **Pedir código**. El nombre no
+   puede ser el de otro dispositivo con la sesión vigente en ese panel (sin
+   distinguir mayúsculas): usa otro, o revoca el anterior con `devices -Revoke`.
+   El código aparece **solo en la terminal del computador**, junto con el nombre y
+   la dirección del dispositivo que lo pidió. Escríbelo en el dispositivo y pulsa
    **Entrar**.
 
 El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
@@ -594,7 +596,8 @@ que lo pidió. Tras 5 códigos fallidos el emparejamiento se bloquea hasta reini
 el panel. Si aparece en la terminal una solicitud que no hiciste, no escribas el
 código y cierra el panel.
 
-La sesión del dispositivo dura 12 horas; después vuelve a pedir un código. Cada
+La sesión del dispositivo dura 12 horas; después el panel vuelve a la página de
+emparejamiento y pide un código nuevo, y el nombre queda libre. Cada
 panel tiene sus propios dispositivos: emparejarse con el cierre no da acceso a
 facturas.
 

@@ -132,6 +132,30 @@ def test_sessions_keep_only_a_hash_expire_and_can_be_revoked(tmp_path):
     assert registry.device_for(other) is None
 
 
+def test_a_name_in_use_is_refused_until_its_session_ends(tmp_path):
+    clock = Clock()
+    registry = DeviceRegistry(tmp_path / "dispositivos.json", clock)
+    first = registry.pair("Celular")
+    # A second device with the same name would log the first one out and share its audit name.
+    with pytest.raises(LanError, match="devices -Revoke"):
+        registry.pair("celular")
+    assert registry.device_for(first) == "Celular"
+    clock.now += SESSION_SECONDS + 1
+    second = registry.pair("Celular")
+    assert registry.device_for(second) == "Celular" and len(registry.devices()) == 1
+
+
+def test_a_taken_name_is_refused_before_a_code_is_shown(network_panel):
+    url, shown = network_panel
+    with _client(url) as client:
+        assert _pair(client, shown).status_code == 200
+    codes = len(shown)
+    with _client(url) as other:
+        answer = other.post("/api/pairing/request", json={"name": "Celular"})
+        assert answer.status_code == 400 and "Ya hay un dispositivo" in answer.json()["error"]
+    assert len(shown) == codes
+
+
 # ------------------------------------------------------------------ server
 
 

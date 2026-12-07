@@ -243,13 +243,22 @@ class DeviceRegistry:
                 return device.name
         return None
 
+    def check_name_free(self, name: str) -> None:
+        """Refuse a name an unexpired device already uses: it would take over that session,
+        and the audit could not tell the two devices apart."""
+        if any(device.name.casefold() == name.casefold() for device in self.active()):
+            raise LanError(
+                f"Ya hay un dispositivo emparejado con el nombre «{name}»: usa otro nombre, "
+                f"o revócalo en la terminal con devices -Revoke \"{name}\"."
+            )
+
     def pair(self, name: str) -> str:
-        """Register a device (replacing one with the same name) and return its session token."""
+        """Register a device under a free name and return its session token; expired ones are dropped."""
         token = secrets.token_urlsafe(32)
         now = self._clock()
         with self._lock:
-            kept = [device for device in self.active() if device.name != name]
-            self._save(kept + [Device(name, _token_hash(token), now, now + SESSION_SECONDS)])
+            self.check_name_free(name)
+            self._save(self.active() + [Device(name, _token_hash(token), now, now + SESSION_SECONDS)])
         return token
 
     def revoke(self, name: str | None) -> int:
