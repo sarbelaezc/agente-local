@@ -132,7 +132,7 @@ def test_full_pilot_persists_only_unapproved_proposals(pilot, monkeypatch):
     store, settings, tmp_path = pilot
     original_client = httpx.Client
     monkeypatch.setattr(
-        app.httpx, "Client",
+        httpx, "Client",
         lambda **kwargs: original_client(transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json={"models": [{"name": "local-test"}]}),
         )),
@@ -169,13 +169,13 @@ def test_missing_model_stops_before_opening_mail(pilot, monkeypatch):
     store, settings, tmp_path = pilot
     original_client = httpx.Client
     monkeypatch.setattr(
-        app.httpx, "Client",
+        httpx, "Client",
         lambda **kwargs: original_client(transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json={"models": []}),
         )),
     )
     monkeypatch.setattr(app, "open_source", lambda *args: pytest.fail("No debe abrirse el correo."))
-    with pytest.raises(app.LocalModelError, match="no esta instalado"):
+    with pytest.raises(app.LocalModelError, match="no está instalado"):
         app.run_pilot(store, tmp_path, settings, False)
 
 

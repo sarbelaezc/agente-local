@@ -467,6 +467,25 @@ def test_serve_opens_the_panel_even_without_a_valid_runtime(tmp_path, monkeypatc
     assert "Panel local: http://127.0.0.1:8766" in capsys.readouterr().out
 
 
+
+def test_serve_keeps_the_suggestions_when_only_another_section_is_wrong(configured_dir, monkeypatch):
+    update_close(max_messages="muchos")
+    served = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: served.append(model) or Server())
+    app.run(command(configured_dir, "serve"))
+    assert isinstance(served[0], app.OllamaJsonModel)
+
 def test_serve_gives_the_panel_the_merchant_names_of_the_configuration(configured_dir, monkeypatch):
     update_close(merchant_aliases={"Café X": ["cafe x", " CAFEX "]})
     given = []
@@ -756,6 +775,6 @@ def test_ollama_must_answer_with_the_configured_model(monkeypatch):
             raise answer
         return answer
     monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs))
-    for error in ("Se requiere Ollama activo", "no esta instalado"):
+    for error in ("Se requiere Ollama activo", "no está instalado"):
         with pytest.raises(app.LocalModelError, match=error):
             app.require_model(SCAN_SETTINGS)

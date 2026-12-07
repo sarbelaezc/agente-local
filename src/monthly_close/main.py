@@ -14,12 +14,10 @@ from pathlib import Path
 from typing import Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import httpx
-
 from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
-from shared.config import config_path, load_config, load_secrets, statements_view
+from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
 from shared.storage import data_root, synced_folder_warning
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
@@ -529,20 +527,12 @@ def _report(
 
 
 def require_model(settings: dict) -> None:
-    """Fail before opening Outlook if the configured Ollama endpoint lacks the model."""
-    try:
-        with httpx.Client(timeout=10, trust_env=False) as client:
-            response = client.get(settings["ollama_url"] + "/api/tags")
-            response.raise_for_status()
-        payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise LocalModelError("Se requiere Ollama activo en el endpoint configurado.") from exc
-    models = payload.get("models") if isinstance(payload, dict) else None
-    if not isinstance(models, list) or not any(
-        isinstance(model, dict) and model.get("name") == settings["ollama_model"]
-        for model in models
-    ):
-        raise LocalModelError("El modelo configurado no esta instalado en el endpoint de Ollama.")
+    """Fail before opening a mailbox if the configured Ollama endpoint lacks the model."""
+    found = ollama_has_model(settings["ollama_url"], settings["ollama_model"])
+    if found is None:
+        raise LocalModelError("Se requiere Ollama activo en el endpoint configurado.")
+    if not found:
+        raise LocalModelError("El modelo configurado no está instalado en el endpoint de Ollama.")
 
 
 def card_accounts(store: Store, owner: str, preferences: Preferences) -> dict[str, str]:
@@ -940,10 +930,9 @@ def run(args: argparse.Namespace) -> None:
         raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
     if args.command == "serve":
         try:
-            settings = runtime()
-            model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
+            model = OllamaJsonModel(*ollama_settings(load_config()))
         except (ValueError, OSError):
-            model = None  # Without a valid configuration the panel works, minus rule suggestions.
+            model = None  # Without a valid ollama section the panel works, minus rule suggestions.
         server = create_server(store, args.port, model, load_merchant_aliases())
         print(f"Panel local: http://127.0.0.1:{server.server_port}", flush=True)
         # The same handler, with its checks, on the private address for paired devices.

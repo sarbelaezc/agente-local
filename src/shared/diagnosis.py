@@ -24,6 +24,11 @@ class Missing:
         return f"Falta {self.what}. Siguiente paso: {self.next_step} (docs/configuracion.md#{self.anchor})"
 
 
+def model_name(name: str) -> str:
+    """Ollama lists a model pulled without a tag as name:latest."""
+    return name if ":" in name else f"{name}:latest"
+
+
 def ollama_has_model(url: str, model: str, http: httpx.Client | None = None) -> bool | None:
     """Whether the local Ollama lists the model; None when it does not answer.
 
@@ -43,4 +48,8 @@ def ollama_has_model(url: str, model: str, http: httpx.Client | None = None) -> 
     models = payload.get("models") if isinstance(payload, dict) else None
     if not isinstance(models, list):
         return False
-    return any(isinstance(item, dict) and item.get("name") == model for item in models)
+    wanted = model_name(model)
+    return any(
+        isinstance(item, dict) and isinstance(item.get("name"), str) and model_name(item["name"]) == wanted
+        for item in models
+    )

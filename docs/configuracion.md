@@ -96,6 +96,9 @@ Las dos funcionalidades comparten **una sola instancia** de Ollama en
 ollama pull qwen2.5:7b
 ```
 
+Un modelo sin etiqueta en `ollama.model` (por ejemplo `qwen2.5`) equivale a
+`qwen2.5:latest`, como lo nombra Ollama.
+
 No hace falta iniciar Ollama a mano. El lanzador reutiliza la instancia activa o,
 si no hay ninguna, la inicia y al terminar cierra solo la que abrió. Nunca
 descarga modelos. Usa el almacén de modelos predeterminado de Ollama; si defines

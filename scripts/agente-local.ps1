@@ -308,7 +308,10 @@ try {
         $endpoint, $model = Get-OllamaSettings
         $ollamaProcess = Start-SharedOllama $endpoint
         $models = Wait-OllamaModels $endpoint $ollamaProcess
-        if (-not ($models | Where-Object { $_.name -ceq $model })) {
+        # Ollama lists a model pulled without a tag as name:latest.
+        function Get-TaggedModel([string]$Name) { if ($Name -like "*:*") { $Name } else { "${Name}:latest" } }
+        $wanted = Get-TaggedModel $model
+        if (-not ($models | Where-Object { (Get-TaggedModel $_.name) -ceq $wanted })) {
             throw "El modelo configurado no esta instalado. No se descargara automaticamente."
         }
     }
