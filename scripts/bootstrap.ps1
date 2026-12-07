@@ -41,8 +41,11 @@ if (-not $SkipInstall) {
     & $pythonCommand[0] @pythonArguments -m venv .venv
     if ($LASTEXITCODE -ne 0) { throw "No se pudo crear .venv" }
     .venv\Scripts\python.exe -m pip install --upgrade pip
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar pip" }
     .venv\Scripts\python.exe -m pip install -e ".[dev]"
+    if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias" }
     .venv\Scripts\python.exe -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar Chromium para las pruebas del panel" }
 }
 
 # 3. Configuración inicial desde las plantillas, sin sobrescribir nada

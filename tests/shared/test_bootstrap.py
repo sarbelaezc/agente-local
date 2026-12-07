@@ -58,7 +58,9 @@ def test_bootstrap_never_overwrites_existing_configuration(tmp_path):
     assert "Ya existe" in result.stdout and "no se modifica" in result.stdout
 
 
-def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1"):
+def _run_with_stubs(
+    tmp_path: Path, stubs: dict[str, str], ollama_url: str = "http://127.0.0.1:1", install: bool = False,
+):
     powershell = shutil.which("powershell.exe")
     if not powershell:
         pytest.skip("Requires Windows PowerShell.")
@@ -77,10 +79,14 @@ def _run_with_stubs(tmp_path: Path, stubs: dict[str, str], ollama_url: str = "ht
     for name, body in stubs.items():
         (bin_dir / f"{name}.cmd").write_text("@echo off\r\n" + body + "\r\n", encoding="ascii")
     system32 = Path(os.environ["SystemRoot"]) / "System32"
+    if install:
+        # A python.exe of the new .venv that always fails: timeout.exe exits 1 on pip's arguments.
+        (root / ".venv" / "Scripts").mkdir(parents=True)
+        shutil.copy(system32 / "timeout.exe", root / ".venv" / "Scripts" / "python.exe")
     env = {**os.environ, "PATH": f"{bin_dir};{system32}", "AGENTE_LOCAL_DATA": str(tmp_path / "d")}
     return subprocess.run(
         [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-         str(root / "scripts" / "bootstrap.ps1"), "-SkipInstall"],
+         str(root / "scripts" / "bootstrap.ps1"), *([] if install else ["-SkipInstall"])],
         capture_output=True, text=True, env=env, timeout=120,
     )
 
@@ -93,6 +99,14 @@ def test_bootstrap_stderr_failing_pythons_give_friendly_message(tmp_path):
     assert result.returncode != 0
     assert "Falta Python 3.12 o posterior" in result.stderr + result.stdout
     assert "NativeCommandError" not in result.stderr
+
+
+def test_bootstrap_stops_when_installing_the_dependencies_fails(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": "echo 3.12"}, install=True)
+    assert result.returncode != 0
+    assert "No se pudo actualizar pip" in result.stderr + result.stdout
+    assert not (tmp_path / "d" / "configuracion.yaml").exists()
+    assert "Siguiente paso" not in result.stdout
 
 
 def test_bootstrap_falls_back_to_python_when_py_fails(tmp_path):
