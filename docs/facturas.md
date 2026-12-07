@@ -62,7 +62,9 @@ aprobación automática: cada lote necesita a una persona en el panel.
    `login -Mailbox facturas`.
 2. En el panel, revisa cada correo: corrige los campos con el PDF («Ver PDF») y
    confirma la carpeta. La casilla de cada correo empieza vacía y aprueba **todas**
-   sus facturas; «Seleccionar correos aptos» marca los que no tienen errores.
+   sus facturas. «Seleccionar correos aptos» marca solo los pendientes sin avisos,
+   errores ni campos por contrastar con el PDF, con todos los datos y la carpeta
+   completos; los bloqueados y los que tienen avisos se marcan a mano.
 3. Pulsa **«Aprobar y ejecutar»**. El panel muestra el avance de cada correo
    (registrado, archivado o con error) y el resultado.
 
@@ -227,9 +229,18 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Empresa.** Se sugiere del historial del Excel cuando todas las filas con esa
   razón social usan la misma empresa; si no, se usa la razón social. «Aprobado
   por» se precarga con `approver`.
-- **Validación.** Cada campo se valida al salir de él; al aprobar, un resumen de
-  errores enlaza a cada campo. El servidor vuelve a validar todo y guarda todas las
-  aprobaciones juntas antes de escribir o mover; si algo falla, no guarda ninguna.
+- **Validación.** Cada campo se valida al salir de él con las mismas reglas del
+  servidor: el valor debe leerse sin ambigüedad y la moneda debe ser COP. Al
+  aprobar, un resumen de errores enlaza a cada campo y nombra el correo y, si
+  tiene varias, la factura («Factura X · Factura 2 · Valor: …»). El servidor
+  vuelve a validar todo, nombra el correo y la factura que rechaza, y guarda todas
+  las aprobaciones juntas antes de escribir o mover; si algo falla, no guarda
+  ninguna.
+- **Conexión.** Si el panel deja de responder durante la revisión (por ejemplo,
+  porque terminó la espera de 90 segundos), la página lo dice en ese momento, sin
+  esperar a que intentes aprobar. Una página de una ejecución anterior pide
+  recargarse, y un dispositivo emparejado cuya sesión venció vuelve a la página de
+  emparejamiento.
 - **Duplicados históricos.** Si una factura coincide con una fila del Excel sin
   número, debes decidir: asociar el número a esa fila o agregarla como nueva.
   Si esa fila coincide en razón social y fecha pero su «Valor» no es un número,

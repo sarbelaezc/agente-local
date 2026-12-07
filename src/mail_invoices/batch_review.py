@@ -324,7 +324,11 @@ def approve_batch(
         for index, values in enumerate(fields):
             if not isinstance(values, dict):
                 raise ValueError("Factura invalida")
-            invoice = reviewed_invoice_from_fields({key: _text(values.get(key, ""), key) for key in FIELDS})
+            try:
+                invoice = reviewed_invoice_from_fields({key: _text(values.get(key, ""), key) for key in FIELDS})
+            except ValueError as error:
+                # A batch has many invoices: name the one to fix.
+                raise ValueError(f"«{message.subject[:80]}» · Factura {index + 1}: {error}") from error
             invoices.append(_resolve_legacy(workbook, f"{message.conversation}#{index}", invoice, choices, questions))
         staged.append(replace(
             message, folder=folder, invoices=invoices, approver=approver, approved_at=approved_at,

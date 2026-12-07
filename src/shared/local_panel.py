@@ -156,8 +156,22 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
             length = 0
         if 0 < length <= self.max_body and self.headers.get("Transfer-Encoding") is None:
             self.rfile.read(length)
-        self.json_response(403, {"error": "Solicitud local no autorizada."})
+        self.json_response(403, self.refusal(plain, device))
         return False
+
+    def refusal(self, plain: bool, device: str | None) -> dict:
+        """Why a POST was refused, with a code the page can act on when the fix is its own.
+
+        A well-formed request from this computer or a paired device that only lacks the
+        current token comes from a page opened before the panel restarted ("csrf"); one
+        from the network without a session needs pairing ("pairing"). Anything else gets
+        no detail.
+        """
+        if plain and self.lan is not None and device is None:
+            return {"error": "Empareja este dispositivo con el panel.", "code": "pairing"}
+        if plain and self.csrf:
+            return {"error": "La página quedó de una ejecución anterior del panel.", "code": "csrf"}
+        return {"error": "Solicitud local no autorizada."}
 
     def read_json(self) -> dict:
         """The request's JSON object, within the size limit; ValueError otherwise."""

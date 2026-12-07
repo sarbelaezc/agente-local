@@ -180,8 +180,9 @@ def test_an_unpaired_device_only_reaches_the_pairing_page(network_panel):
         assert ":" in client.get("/api/pairing/info").json()["fingerprint"]
         assert b"BEGIN CERTIFICATE" in client.get("/certificado-red-de-casa.crt").content
         assert client.get("/api/state").status_code == 401
-        # The CSRF token alone is not enough without a paired session.
-        assert client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN}).status_code == 403
+        # The CSRF token alone is not enough without a paired session; the page is told to pair.
+        refused = client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN})
+        assert refused.status_code == 403 and refused.json()["code"] == "pairing"
 
 
 def test_a_paired_device_gets_a_strict_session_and_its_name_is_audited(network_panel):
@@ -196,8 +197,10 @@ def test_a_paired_device_gets_a_strict_session_and_its_name_is_audited(network_p
         answer = client.post("/api/decision", json={"a": 1}, headers={"X-CSRF-Token": TOKEN})
         assert answer.json() == {"device": "Celular", "body": {"a": 1}}
         # The session does not replace the other checks.
-        assert client.post("/api/decision", json={}).status_code == 403
-        assert client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN, "Origin": url.replace("https", "http")}).status_code == 403
+        stale = client.post("/api/decision", json={})
+        assert stale.status_code == 403 and stale.json()["code"] == "csrf"
+        foreign = client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN, "Origin": url.replace("https", "http")})
+        assert foreign.status_code == 403 and "code" not in foreign.json()
         assert client.get("/api/state", headers={"Host": f"192.168.1.20:{url.rsplit(':', 1)[1]}"}).status_code == 403
 
 

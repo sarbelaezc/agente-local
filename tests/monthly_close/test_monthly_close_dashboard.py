@@ -1466,3 +1466,104 @@ def test_invesbot_plans_are_investments_with_their_figures(dashboard):
     assert "Invesbot Plan Ficticio" in older and "El informe cuenta" not in older, older
     page.locator("#tab-year").click()
     expect(page.locator("#investment-balances")).to_contain_text("Invesbot Plan Ficticio")
+
+
+# ---------------------------------------------------------------- failures the page explains
+
+
+def _decide_first_pending(page):
+    page.locator("#tab-decisions").click()
+    card = page.locator("#pending-list .decision-card").first
+    card.get_by_role("button", name="Gasto personal", exact=True).click()
+
+
+def test_a_page_from_an_earlier_run_reloads_its_token_and_asks_to_repeat(dashboard):
+    page, store, _, _ = dashboard
+    page.route("**/api/decision", lambda route: route.fulfill(status=403, json={
+        "error": "La página quedó de una ejecución anterior del panel.", "code": "csrf",
+    }))
+    with page.expect_response(lambda response: response.url.endswith("/api/state")):
+        _decide_first_pending(page)
+    expect(page.locator("#global-message")).to_contain_text("El panel se reinició")
+    assert "Nada cambió" not in page.locator("body").inner_text()
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] is None
+    # With the fresh token the same action goes through.
+    page.unroute("**/api/decision")
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")) as saved:
+        _decide_first_pending(page)
+    assert saved.value.status == 200
+
+
+def test_a_lost_connection_does_not_claim_the_change_was_or_was_not_saved(dashboard):
+    page, _, _, _ = dashboard
+    page.route("**/api/decision", lambda route: route.abort())
+    _decide_first_pending(page)
+    message = page.locator("#global-message")
+    expect(message).to_contain_text("no se sabe si el cambio se guardó")
+    assert "Failed to fetch" not in message.inner_text()
+    # The panel stays usable, with the last data it loaded.
+    assert page.locator("#dashboard-area").is_visible()
+
+
+def test_a_reload_that_fails_after_saving_keeps_the_view_and_says_it_was_saved(dashboard):
+    page, store, _, _ = dashboard
+    page.locator("#tab-decisions").click()
+    page.route("**/api/state", lambda route: route.fulfill(status=503, json={"error": "La base de datos local no respondió."}))
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")):
+        _decide_first_pending(page)
+    expect(page.locator("#global-message")).to_contain_text("Decisión guardada")
+    expect(page.locator("#load-error")).to_contain_text("La base de datos local no respondió")
+    assert page.locator("#dashboard-area").is_visible()
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] == "personal"
+
+
+def test_a_load_error_shows_the_server_reason(dashboard):
+    page, _, _, _ = dashboard
+    page.route("**/api/state", lambda route: route.fulfill(status=503, json={"error": "La base de datos local no respondió."}))
+    page.reload()
+    expect(page.locator("#load-error")).to_contain_text("La base de datos local no respondió")
+    assert "503" not in page.locator("#load-error").inner_text()
+
+
+def test_a_saved_decision_with_a_failed_reconciliation_is_reported_as_saved(dashboard, monkeypatch):
+    import sqlite3
+
+    page, store, _, _ = dashboard
+
+    def busy(today):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(store, "update_reconciled_coverage", busy)
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")):
+        _decide_first_pending(page)
+    message = page.locator("#global-message")
+    expect(message).to_contain_text("Decisión guardada")
+    expect(message).to_contain_text("No se pudo recalcular la cobertura")
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] == "personal"
+
+
+def test_pending_figures_use_the_same_units_and_keep_income_and_unrated_dollars_apart(dashboard):
+    page, store, month, _ = dashboard
+    store.import_message("salary", [{
+        "id": "salary", "message_id": "salary", "day": month + "-07", "merchant": "NOMINA EMPRESA",
+        "account": "Tarjeta A", "amount_minor": 850000000, "currency": "COP", "category": "Ingresos",
+        "kind": "income", "decision": None, "reason": "Ingreso por confirmar.",
+    }])
+    store.import_message("usd", [{
+        "id": "usd", "message_id": "usd", "day": month + "-08", "merchant": "AMAZON MKTPLACE",
+        "account": "Tarjeta A", "amount_minor": 1234, "currency": "USD", "category": "Compras",
+        "kind": "purchase", "decision": None, "reason": "Aviso USD.",
+    }])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    hero = page.locator("#month-metrics .metric.action")
+    texts = [(hero.locator("strong").inner_text(), hero.locator("small").inner_text())]
+    page.locator("#tab-decisions").click()
+    summary = page.locator("#decision-summary")
+    texts.append((summary.locator("strong").inner_text(), summary.locator("small").inner_text()))
+    for figure, text in texts:
+        # Three destinations, three movements; the salary is not spending.
+        assert figure == "3"
+        assert text.startswith("Destinos por decidir · 3 movimientos · "), text
+        assert re.search(r"500,02\sCOP en gastos que aún no suman", text), text
+        assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos por confirmar", text), text
+        assert "1 compra en USD sin tasa, que no suma" in text

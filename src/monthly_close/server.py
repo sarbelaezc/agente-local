@@ -15,6 +15,10 @@ from monthly_close.store import Store
 # Changes that can complete or reopen a month, so its reconciliation is checked again.
 # A change and the reconciliation after it are separate transactions: the page reloads to show what was kept.
 DATABASE_BUSY = "La base de datos local no respondió (otra ejecución puede estar usándola). Recarga el panel y vuelve a intentarlo."
+RECONCILE_FAILED = (
+    "No se pudo recalcular la cobertura de los meses (la base de datos local no respondió); "
+    "se recalcula con el próximo cambio o escaneo."
+)
 RECONCILE_AFTER = {"/api/decision", "/api/decision-group", "/api/failure/dismiss", "/api/card-series"}
 
 
@@ -129,17 +133,25 @@ def create_server(store: Store, port: int = 8766, model: CategoryModel | None = 
                 else:
                     self.json_response(404, {"error": "Ruta inexistente."})
                     return
-                if self.route in RECONCILE_AFTER:
-                    store.update_reconciled_coverage(
-                        datetime.now(ZoneInfo(store.preferences().timezone)).date(),
-                    )
             except (ValueError, TypeError, ZoneInfoNotFoundError, LocalModelError) as exc:
                 self.json_response(400, {"error": str(exc)})
                 return
             except sqlite3.Error:
                 self.json_response(503, {"error": DATABASE_BUSY})
                 return
+            if self.route in RECONCILE_AFTER and not reconcile():
+                # The change is already committed: say so, so the page does not report it as lost.
+                self.json_response(200, {"ok": True, "warning": RECONCILE_FAILED})
+                return
             self.json_response(200, {"ok": True})
+
+    def reconcile() -> bool:
+        """Check again which months a change completed or reopened; False when it could not."""
+        try:
+            store.update_reconciled_coverage(datetime.now(ZoneInfo(store.preferences().timezone)).date())
+        except (sqlite3.Error, ValueError, ZoneInfoNotFoundError):
+            return False
+        return True
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.timeout = 1
