@@ -913,7 +913,7 @@ def test_progress_keeps_a_message_that_is_no_longer_in_the_batch(tmp_path, book)
     {"approver": "Santi", "messages": [{"id": "m1", "folder": "Salud", "invoices": ["FE-1", "FE-2"]}]},
 ])
 def test_a_malformed_approval_saves_nothing(book, journal, raw):
-    with pytest.raises(ValueError, match="nvalid"):
+    with pytest.raises(ValueError, match="nválid"):
         br.approve_batch([message()], FOLDERS, journal, book, raw)
     assert journal.load() == []
 
@@ -925,8 +925,8 @@ def test_a_malformed_classification_review_saves_nothing(tmp_path):
     context = {"sender": "a@b.example", "subject": "Factura", "supplier": "P", "body": "", "invoices": []}
     report = {"folders": FOLDERS, "messages": [{"classification_context": context}]}
     for raw, error in (
-        ([], "Decisiones invalidas"), ({"confirmed": {}}, "Decisiones invalidas"),
-        ({"confirmed": [{"id": 0}]}, "Decisiones invalidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones invalidas"),
+        ([], "Decisiones inválidas"), ({"confirmed": {}}, "Decisiones inválidas"),
+        ({"confirmed": [{"id": 0}]}, "Decisiones inválidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones inválidas"),
         ({"confirmed": [{"id": "7"}]}, "Correo desconocido"),
     ):
         with pytest.raises(ValueError, match=error):

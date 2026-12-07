@@ -125,7 +125,7 @@ def test_scan_queues_invalid_evidence_continues_and_retries_without_losing_decis
     assert "1 aviso(s) sin extraer" in output
     assert "CUERPO_PRIVADO" not in output
     assert "Avisos sin extraer: 1" in store.summary("2026-02")
-    with pytest.raises(ValueError, match="pendientes de extraccion"):
+    with pytest.raises(ValueError, match="pendientes de extracción"):
         store.coverage("2026-02", "reviewed", "Revisado")
     row = state["transactions"][0]
     store.decide(row["id"], "family")

@@ -381,7 +381,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
 
     def scan_checkpoint(self, scope: str, item: str, status: str) -> None:
         if status not in {"pending", "complete"}:
-            raise ValueError("Estado de reanudacion invalido.")
+            raise ValueError("Estado de reanudación inválido.")
         with self.connect() as db:
             db.execute(
                 """INSERT INTO scan_progress VALUES (?,?,?)
@@ -408,7 +408,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             )
             db.execute(
                 """UPDATE coverage SET status='partial',
-                note='Hay avisos pendientes de extraccion; faltan movimientos por revisar.'
+                note='Hay avisos pendientes de extracción; faltan movimientos por revisar.'
                 WHERE month=?""", (day[:7],),
             )
             self._audit(db, "extraction-pending", message_id, field)
@@ -442,7 +442,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             if db.execute(
                 "DELETE FROM extraction_failures WHERE message_id=?", (message_id,),
             ).rowcount != 1:
-                raise ValueError("Aviso inexistente en la cola de revision.")
+                raise ValueError("Aviso inexistente en la cola de revisión.")
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
             self._audit(db, "extraction-dismissed-local-user", message_id, "no-movement")
 
@@ -465,7 +465,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
 
     def record_close(self, month: str) -> None:
         if not MONTH.fullmatch(month):
-            raise ValueError("Mes de cierre invalido.")
+            raise ValueError("Mes de cierre inválido.")
         with self.connect() as db:
             db.execute(
                 "INSERT INTO closes VALUES (?,?) ON CONFLICT(month) DO UPDATE SET closed_at=excluded.closed_at",
@@ -621,7 +621,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 )
                 db.execute(
                     """UPDATE coverage SET status='partial',
-                    note='Hay movimientos nuevos despues de la ultima revision o conciliacion.'
+                    note='Hay movimientos nuevos después de la última revisión o conciliación.'
                     WHERE month=? AND status IN ('reviewed','reconciled')""", (event["day"][:7],),
                 )
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
@@ -643,7 +643,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             raise ValueError("Una regla solo puede decidir Personal, Familiar o Ingreso.")
         allowed = INCOME_CATEGORIES if decision == "income" else self.preferences().categories
         if category not in allowed:
-            raise ValueError("Categoria no autorizada.")
+            raise ValueError("Categoría no autorizada.")
         with self.connect() as db:
             db.execute(
                 """INSERT INTO merchant_rules(pattern,category,decision) VALUES (?,?,?)
@@ -701,7 +701,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             saved = 0
             for event_id, item in suggestions.items():
                 if item.get("source") not in {"rule", "history", "ollama"} or item.get("category") not in allowed:
-                    raise ValueError("Sugerencia de categoria invalida.")
+                    raise ValueError("Sugerencia de categoría inválida.")
                 if db.execute("SELECT 1 FROM transactions WHERE id=?", (event_id,)).fetchone() is None:
                     continue
                 db.execute(
@@ -805,7 +805,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         audit: tuple[str, str] | None = None,
     ) -> None:
         if decision not in DECISIONS:
-            raise ValueError("Decision no reconocida.")
+            raise ValueError("Decisión no reconocida.")
         row = db.execute("SELECT * FROM transactions WHERE id=?", (event_id,)).fetchone()
         if row is None:
             raise ValueError("Movimiento inexistente.")
@@ -855,12 +855,12 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 )
             )
         ):
-            raise ValueError("Categoria no autorizada.")
+            raise ValueError("Categoría no autorizada.")
         if (
             decision in {"personal", "family"}
             and (category or row["category"]) in {"Inversiones", "Retiros de inversión"}
         ):
-            raise ValueError("Selecciona una categoria de gasto o la decision Inversion.")
+            raise ValueError("Selecciona una categoría de gasto o la decisión Inversión.")
         currency = row["currency"] if currency is None else currency
         if currency != row["currency"] and (
             not preferences or preferences.currency != "COP"
@@ -875,7 +875,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 if not isinstance(exchange_rate, str) or not re.fullmatch(
                     r"\d{1,8}(?:[.,]\d{1,6})?", exchange_rate,
                 ):
-                    raise ValueError("Tasa invalida: ingresa COP por USD, con hasta seis decimales.")
+                    raise ValueError("Tasa inválida: ingresa COP por USD, con hasta seis decimales.")
                 value = Decimal(exchange_rate.replace(",", "."))
                 if value <= 0:
                     raise ValueError("La tasa COP por USD debe ser positiva.")
@@ -937,7 +937,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         those without it keep their own rate, if they have one.
         """
         if category is not None and decision not in {"personal", "family"}:
-            raise ValueError("Solo Gasto personal o Familiar admiten una categoria para todo el destino.")
+            raise ValueError("Solo Gasto personal o Familiar admiten una categoría para todo el destino.")
         owner = owner_id(owner)
         group = clean_text(group, 200)
         rate = exchange_rate or None
@@ -975,7 +975,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         owner = owner_id(owner)
         group = clean_text(group, 200)
         if type(value) is not bool:
-            raise ValueError("Marca entre titulares invalida.")
+            raise ValueError("Marca entre titulares inválida.")
         with self.connect() as db:
             rows = self._group_rows(db, owner, group, pending_only=False)
             if not rows:

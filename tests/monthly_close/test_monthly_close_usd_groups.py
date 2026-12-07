@@ -46,7 +46,7 @@ def test_group_rate_is_validated_and_only_for_dollars(make_store):
     store = make_store()
     store.import_message("u1", [purchase("u1", 1000)])
     store.import_message("c1", [purchase("c1", 40000, currency="COP", merchant="TIENDA PESOS")])
-    with pytest.raises(ValueError, match="Tasa invalida"):
+    with pytest.raises(ValueError, match="Tasa inválida"):
         store.decide_group("titular1", rows(store)["u1"]["group"], "personal", exchange_rate="cuatro mil")
     with pytest.raises(ValueError, match="solo aplica"):
         store.decide_group("titular1", rows(store)["c1"]["group"], "personal", exchange_rate="4000")
