@@ -10,14 +10,18 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from builders import CARD_NOTICE, OWNERS, FakeExtractionModel
 from monthly_close import main as app
+from monthly_close import runtime_config
 from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_client import GmailSessionError
 from monthly_close.main import due_close_month, months
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.store import Store
+from shared.config import config_path
+from tests.local_config import update_close, write_close_settings
 
 
 def test_scan_resumes_failed_notice_without_rereading_completed_or_losing_decisions(
@@ -125,7 +129,7 @@ def test_scan_queues_invalid_evidence_continues_and_retries_without_losing_decis
     assert "1 aviso(s) sin extraer" in output
     assert "CUERPO_PRIVADO" not in output
     assert "Avisos sin extraer: 1" in store.summary("2026-02")
-    with pytest.raises(ValueError, match="pendientes de extraccion"):
+    with pytest.raises(ValueError, match="pendientes de extracción"):
         store.coverage("2026-02", "reviewed", "Revisado")
     row = state["transactions"][0]
     store.decide(row["id"], "family")
@@ -284,7 +288,7 @@ def test_scheduled_without_a_pending_close_does_not_read_runtime_or_the_mailbox(
             return datetime(2026, 3, 30, 22, tzinfo=tz)
 
     monkeypatch.setattr(app, "datetime", Clock)
-    monkeypatch.setattr(app, "runtime", lambda path: pytest.fail("No debe leer configuracion tecnica."))
+    monkeypatch.setattr(app, "runtime", lambda: pytest.fail("No debe leer configuracion tecnica."))
     app.run(Namespace(data_dir=tmp_path, command="scheduled"))
     assert not (tmp_path / "last-close.txt").exists()
 
@@ -300,7 +304,7 @@ def test_scheduled_close_persists_self_contained_summary(tmp_path, preferences, 
             return datetime(2028, 3, 2, 22, tzinfo=tz)
 
     monkeypatch.setattr(app, "datetime", Clock)
-    monkeypatch.setattr(app, "runtime", lambda path: {})
+    monkeypatch.setattr(app, "runtime", lambda: {})
     monkeypatch.setattr(app, "scan", lambda *args, **kwargs: scanned.append(args + (kwargs,)))
     monkeypatch.setattr(app, "run_complements", lambda *args: None)
     app.run(Namespace(data_dir=tmp_path, command="scheduled"))
@@ -328,7 +332,7 @@ def test_a_failed_scheduled_close_is_not_recorded_and_runs_again(tmp_path, prefe
         raise GmailSessionError("Nadie inicio sesion en Google a tiempo; la sesion sigue vencida.")
 
     monkeypatch.setattr(app, "datetime", Clock)
-    monkeypatch.setattr(app, "runtime", lambda path: {})
+    monkeypatch.setattr(app, "runtime", lambda: {})
     monkeypatch.setattr(app, "scan", expired)
     with pytest.raises(GmailSessionError):
         app.run(Namespace(data_dir=tmp_path, command="scheduled"))
@@ -413,15 +417,18 @@ RUNTIME = {
 
 
 @pytest.mark.parametrize("content,error", [
-    (None, "Copia config"),
-    ("[]", "Configuracion de ejecucion invalida"),
-    (json.dumps({**RUNTIME, "ollama_model": " "}), "Configura ollama_model"),
+    (None, "configuracion.example.yaml"),
+    ("[]", "debe ser una sección con claves"),
+    ("monthly_close: [1]", "monthly_close debe ser una sección con claves"),
+    ("otra: {}", "secciones desconocidas otra"),
+    (yaml.safe_dump({"ollama": {"model": " "}, "monthly_close": {}}), "ollama.model"),
 ])
-def test_an_invalid_runtime_configuration_stops(tmp_path, content, error):
+def test_an_invalid_configuration_stops(content, error):
     if content is not None:
-        (tmp_path / "runtime.json").write_text(content, encoding="utf-8")
+        config_path().parent.mkdir(parents=True, exist_ok=True)
+        config_path().write_text(content, encoding="utf-8")
     with pytest.raises(ValueError, match=error):
-        app.runtime(tmp_path)
+        app.runtime()
 
 
 def command(tmp_path, name, **options):
@@ -437,7 +444,7 @@ def command(tmp_path, name, **options):
 def configured_dir(tmp_path, preferences):
     Store(tmp_path / "close.sqlite3").configure(preferences.to_dict())
     household = [{"name": name} for name in OWNERS.values()]
-    (tmp_path / "runtime.json").write_text(json.dumps({**RUNTIME, "owners": household}), encoding="utf-8")
+    write_close_settings({**RUNTIME, "owners": household})
     return tmp_path
 
 
@@ -454,10 +461,45 @@ def test_serve_opens_the_panel_even_without_a_valid_runtime(tmp_path, monkeypatc
         def server_close(self):
             served.append("closed")
 
-    monkeypatch.setattr(app, "create_server", lambda store, port, model: served.append(model) or Server())
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: served.append(model) or Server())
     app.run(command(tmp_path, "serve"))
     assert served == [None, "serving", "closed"]
     assert "Panel local: http://127.0.0.1:8766" in capsys.readouterr().out
+
+
+def test_serve_gives_the_panel_the_merchant_names_of_the_configuration(configured_dir, monkeypatch):
+    update_close(merchant_aliases={"Café X": ["cafe x", " CAFEX "]})
+    given = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: given.append(aliases) or Server())
+    app.run(command(configured_dir, "serve"))
+    assert given == [{"Café X": ["CAFE X", "CAFEX"]}]
+
+
+@pytest.mark.parametrize("aliases", [
+    [], {"Café": "CAFE"}, {"Café": []}, {" ": ["CAFE"]}, {"Café": [""]}, {"Café": [7]},
+    {"Café": ["X" * 81]}, {"Café": ["CAFE"] * 21}, {f"N{index}": ["X"] for index in range(201)},
+])
+def test_invalid_merchant_names_stop_the_panel(aliases):
+    update_close(merchant_aliases=aliases)
+    with pytest.raises(ValueError, match="merchant_aliases"):
+        runtime_config.load_merchant_aliases()
+
+
+def test_without_merchant_names_the_ranking_keeps_the_notice_text():
+    assert runtime_config.load_merchant_aliases() == {}
+    write_close_settings(RUNTIME)
+    assert runtime_config.load_merchant_aliases() == {}
 
 
 def test_serve_with_the_network_also_stops_the_network_server(configured_dir, monkeypatch):
@@ -480,7 +522,7 @@ def test_serve_with_the_network_also_stops_the_network_server(configured_dir, mo
         def server_close(self):
             stopped.append("network-close")
 
-    monkeypatch.setattr(app, "create_server", lambda store, port, model: Server())
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: Server())
     monkeypatch.setattr(app, "LanAccess", lambda panel, announce: SimpleNamespace(serve=lambda handler: Network()))
     monkeypatch.setattr(app, "start_in_background", lambda server: stopped.append("started"))
     app.run(command(configured_dir, "serve", lan=True))
@@ -538,11 +580,28 @@ def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, cap
     monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))
     app.run(command(configured_dir, "pilot", read_only=True))
     assert piloted == [True]
+    monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
     app.run(command(configured_dir, "check-config"))
     assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
-    (configured_dir / "runtime.json").write_text(json.dumps({**RUNTIME, "folder_scan_verified": False}), encoding="utf-8")
-    with pytest.raises(ValueError, match="recorrido de carpetas verificado"):
+    write_close_settings({**RUNTIME, "folder_scan_verified": False})
+    with pytest.raises(SystemExit) as stopped:
         app.run(command(configured_dir, "check-config"))
+    assert stopped.value.code == 1
+    assert "folder_scan_verified" in capsys.readouterr().err
+
+
+def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured_dir, monkeypatch, capsys):
+    def unreachable(url, model):
+        return None
+
+    monkeypatch.setattr(app, "ollama_has_model", unreachable)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        app.run(command(configured_dir, "check-config"))
+    assert "Ollama activo" in capsys.readouterr().err
+    app.run(command(configured_dir, "check-config", skip_ollama=True))
+    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
 
 
 def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir, monkeypatch, capsys):
@@ -588,7 +647,7 @@ def test_an_interrupted_command_exits_with_130(monkeypatch, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("settings,approved,start,end,error", [
-    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "no verificado"),
+    ({**RUNTIME, "folder_scan_verified": False}, True, date(2026, 1, 1), date(2026, 2, 1), "sin recorrido verificado.*folder_scan_verified"),
     (RUNTIME, False, date(2026, 1, 1), date(2026, 2, 1), "Aprueba primero los remitentes"),
     (RUNTIME, True, date(2026, 2, 1), date(2026, 2, 1), "anterior al fin"),
 ])

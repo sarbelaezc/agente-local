@@ -5,6 +5,7 @@ Only synthetic workbooks, messages and PDFs in temporary folders are used.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -14,6 +15,7 @@ from decimal import Decimal
 import httpx
 import pytest
 from openpyxl import Workbook
+from playwright.sync_api import expect
 
 from mail_invoices import batch_review as br
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
@@ -208,7 +210,18 @@ def test_progress_and_result_follow_the_messages(tmp_path, book):
     messages[1].state, messages[1].last_error = "blocked", "Excel abierto"
     refreshed = br.refresh_view(view, messages)
     assert [m["state_text"] for m in refreshed["messages"]] == ["Archivado y verificado", "Bloqueado: requiere una nueva aprobación"]
-    assert br.batch_result(messages, True)["summary"] == "1 archivado y verificado; 1 pendiente o con error"
+    assert br.batch_result(messages, True)["summary"] == (
+        "1 archivado y verificado; 1 bloqueado, que requiere una nueva aprobación"
+    )
+
+
+def test_the_result_tells_each_outcome_apart():
+    states = ["moved", "approved", "registered", "blocked", "pending", "pending"]
+    messages = [message(f"m{index}", state=state) for index, state in enumerate(states)]
+    assert br.batch_result(messages, True)["summary"] == (
+        "1 archivado y verificado; 2 aprobados sin terminar, que se retoman con invoices -Resume; "
+        "1 bloqueado, que requiere una nueva aprobación; 2 sin seleccionar"
+    )
 
 
 def test_classification_saves_only_confirmed_examples(tmp_path):
@@ -468,11 +481,20 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
         amount = cards.nth(0).get_by_label("Valor").first
         amount.fill("")
         page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
-        page.get_by_role("link", name="Valor: Completa este dato.").wait_for()
+        # With two invoices in the email, the error names the email and the invoice.
+        page.get_by_role("link", name="Factura m1 · Factura 1 · Valor: Completa este dato.").wait_for()
         assert amount.get_attribute("aria-invalid") == "true" and approvals == []
 
         amount.fill("119.000")
         cards.nth(0).get_by_label("Carpeta destino").select_option("Hogar/Servicios")
+        # The confirmation says where each email goes and for how much; cancelling approves nothing.
+        asked = []
+        page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+        page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
+        page.wait_for_function("() => true")
+        assert "• Factura m1 → Hogar/Servicios · 2 facturas · $ 238.000 COP" in asked[0]
+        assert approvals == [] and journal.load() == []
+        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
         page.get_by_text("Ejecutando el lote").wait_for()
         assert approvals[0]["messages"][0]["folder"] == "Hogar/Servicios"
@@ -482,6 +504,158 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
         panel.finish({"summary": "1 archivado y verificado", "failed": False}, wait=False)
     finally:
         panel._closed.set()
+
+
+def test_an_invalid_invoice_is_named_in_the_refusal(book, journal):
+    with pytest.raises(ValueError) as refused:
+        br.approve_batch([message()], FOLDERS, journal, book, submission(
+            {"id": "m1", "folder": "Salud", "invoices": [fields("FE-1"), fields("FE-2", currency="USD")]},
+        ))
+    assert str(refused.value).startswith("«Factura m1» · Factura 2: Solo se pueden guardar valores confirmados en COP")
+    assert journal.load() == []
+
+
+def test_select_ready_marks_only_clean_pending_emails(tmp_path, book, new_page):
+    messages = [
+        message("m1"),
+        message("m2", state="blocked", last_error="Excel abierto"),
+        message("m3", warnings=["El número de factura no aparece en el PDF"]),
+    ]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.get_by_role("button", name="Seleccionar correos aptos").click()
+        cards = page.locator("article.card")
+        assert [cards.nth(i).locator(".choose").is_checked() for i in range(3)] == [True, False, False]
+        page.get_by_text("Se marcó 1 correo sin avisos; 2 correos con avisos o datos por completar quedan para marcar a mano.").wait_for()
+        # A blocked email is still approved by choosing it explicitly.
+        assert cards.nth(1).locator(".choose").is_enabled()
+    finally:
+        panel._closed.set()
+
+
+def test_the_page_refuses_what_the_server_would_refuse_and_names_the_invoice(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    approvals = []
+    panel = started(view=lambda: br.refresh_view(view, messages), actions={"/api/approve": approvals.append}, pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        card = page.locator("article.card").first
+        card.locator(".choose").check()
+        card.get_by_label("Moneda").nth(1).fill("USD")
+        card.get_by_label("Valor").first.fill("1.2.3,4,5")
+        page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
+        page.get_by_role("link", name="Factura m1 · Factura 2 · Moneda: Solo se registran facturas en COP.").wait_for()
+        page.get_by_role("link", name=re.compile("^Factura m1 · Factura 1 · Valor: No se reconoce el valor")).wait_for()
+        assert approvals == []
+    finally:
+        panel._closed.set()
+
+
+def test_the_error_that_stops_the_batch_shows_on_its_card_and_in_the_result(tmp_path, book, new_page):
+    messages = [message("m1"), message("m2")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        panel._decide(True)
+        messages[0].state = "moved"
+        messages[1].state, messages[1].last_error = "blocked", "Cierra el libro en Excel antes de aprobar un lote"
+        with panel._lock:
+            panel.phase = "done"
+            panel.result = br.batch_result(messages, True)
+        page.evaluate("poll()")
+        card = page.locator("article.card").nth(1)
+        expect(card.locator('[data-role="notes"]')).to_contain_text("Último error: Cierra el libro en Excel")
+        status = page.locator("#status")
+        expect(status).to_contain_text("1 bloqueado, que requiere una nueva aprobación")
+        link = status.get_by_role("link", name="Factura m2: Cierra el libro en Excel antes de aprobar un lote")
+        assert link.get_attribute("href") == "#t-m2"
+    finally:
+        panel.stop()
+
+
+def test_unsupported_model_fields_are_named_as_in_the_form(tmp_path, book, new_page):
+    item = ReviewItem(candidate("FE-1"), "Factura m1", rejected_model_fields=("amount", "issued"))
+    messages = [message("m1", numbers=("FE-1",), items=[item])]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.get_by_text("sin respaldo en el documento para: valor, fecha.", exact=False).wait_for()
+        assert "amount" not in page.locator("article.card").inner_text()
+    finally:
+        panel.stop()
+
+
+def test_closing_with_changes_asks_first(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.locator("article.card .choose").check()
+        asked = []
+        page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+        page.get_by_role("button", name="Cerrar sin ejecutar").click()
+        page.wait_for_function("() => true")
+        assert "Se descartan los cambios" in asked[0]
+        assert not panel._closed.is_set() and page.locator("#bar").is_visible()
+    finally:
+        panel.stop()
+
+
+def test_with_little_height_the_approval_bar_scrolls_with_the_page(tmp_path, book, new_page):
+    messages = [message("m1")]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page(viewport={"width": 640, "height": 360})
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        assert page.locator("#bar").evaluate("bar => getComputedStyle(bar).position") == "static"
+        page.set_viewport_size({"width": 640, "height": 800})
+        assert page.locator("#bar").evaluate("bar => getComputedStyle(bar).position") == "fixed"
+    finally:
+        panel.stop()
+
+
+def test_a_panel_that_stopped_during_review_is_announced_in_spanish(new_page):
+    panel = started()
+    page = new_page()
+    page.goto(panel.url)
+    page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+    panel.stop()
+    page.evaluate("poll()")
+    page.get_by_text("No hay conexión con el panel local", exact=False).wait_for()
+    assert page.get_by_text("Failed to fetch", exact=False).count() == 0
+
+
+def test_a_batch_that_cannot_load_hides_the_actions_and_says_nothing_was_done(new_page):
+    panel = started()
+    try:
+        page = new_page()
+        page.route("**/api/view", lambda route: route.fulfill(
+            status=500, content_type="application/json", body=json.dumps({"error": "Lote ilegible"}),
+        ))
+        page.goto(panel.url)
+        page.get_by_text("No se aprobó ni se movió nada", exact=False).wait_for()
+        assert page.locator("#bar").is_hidden() and page.locator("#select-ready").is_hidden()
+        assert not panel.approved
+    finally:
+        panel.stop()
 
 
 def test_a_refused_close_is_visible_and_does_not_claim_cancellation(new_page):
@@ -680,6 +854,7 @@ def test_review_texts_and_controls_are_readable_in_both_themes(tmp_path, book, n
 
 # ---------------------------------------------------------------- batch view and approval refusals
 
+
 def test_extraction_notices_are_shown_in_spanish():
     assert br.readable("El número del asunto no coincide con el del documento: FE-9").startswith(
         "El número del asunto no coincide con el del documento (FE-9)",
@@ -754,7 +929,7 @@ def test_progress_keeps_a_message_that_is_no_longer_in_the_batch(tmp_path, book)
     {"approver": "Santi", "messages": [{"id": "m1", "folder": "Salud", "invoices": ["FE-1", "FE-2"]}]},
 ])
 def test_a_malformed_approval_saves_nothing(book, journal, raw):
-    with pytest.raises(ValueError, match="nvalid"):
+    with pytest.raises(ValueError, match="nválid"):
         br.approve_batch([message()], FOLDERS, journal, book, raw)
     assert journal.load() == []
 
@@ -766,8 +941,8 @@ def test_a_malformed_classification_review_saves_nothing(tmp_path):
     context = {"sender": "a@b.example", "subject": "Factura", "supplier": "P", "body": "", "invoices": []}
     report = {"folders": FOLDERS, "messages": [{"classification_context": context}]}
     for raw, error in (
-        ([], "Decisiones invalidas"), ({"confirmed": {}}, "Decisiones invalidas"),
-        ({"confirmed": [{"id": 0}]}, "Decisiones invalidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones invalidas"),
+        ([], "Decisiones inválidas"), ({"confirmed": {}}, "Decisiones inválidas"),
+        ({"confirmed": [{"id": 0}]}, "Decisiones inválidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones inválidas"),
         ({"confirmed": [{"id": "7"}]}, "Correo desconocido"),
     ):
         with pytest.raises(ValueError, match=error):
@@ -782,6 +957,7 @@ def test_a_malformed_classification_review_saves_nothing(tmp_path):
 
 
 # ---------------------------------------------------------------- panel time limits and refusals
+
 
 class Ticking(Clock):
     """A clock that moves forward on every reading, so a waiting loop reaches its limit."""

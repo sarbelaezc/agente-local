@@ -190,6 +190,18 @@ def test_a_negative_retry_budget_stops_without_sending():
     assert http.requests == []
 
 
+@pytest.mark.parametrize("payload", [
+    None, {}, {"destinationId": ""}, {"destinationId": "  "}, {"destinationId": 7},
+    {"destinationId": "deleteditems"}, {"destinationId": "DeletedItems"}, {"destinationId": "junkemail"},
+    {"destinationId": "x", "extra": 1},
+])
+def test_a_move_to_a_system_folder_or_with_another_body_is_refused_before_sending(payload):
+    graph_client, http = client()
+    with pytest.raises(gm.MailboxError, match="carpeta del usuario"):
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", payload)
+    assert http.requests == []
+
+
 def test_reads_are_retried_but_an_ambiguous_move_is_not():
     graph_client, http = client(Response(503), Response(payload={"ok": True}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"ok": True}
@@ -700,7 +712,9 @@ def test_scan_inbox_lists_candidates_without_opening_them(graph, monkeypatch, tm
     def session(settings):
         yield gm.GraphMailbox(graph)
 
-    monkeypatch.setattr(gm, "open_mailbox", session)
+    from mail_invoices import mailbox as provider_mailbox
+
+    monkeypatch.setattr(provider_mailbox, "open_mailbox", session)
     settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 1)
     assert workflow.scan_inbox(settings, 30) == 0
     listed = json.loads(capsys.readouterr().out)
@@ -758,6 +772,7 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- remaining refusals of the mailbox
 
+
 def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbox, graph, tmp_path, monkeypatch):
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "name": "FE.pdf", "size": "10"}]
     with pytest.raises(gm.MailboxError, match="identificador o tamano"):
@@ -782,7 +797,7 @@ def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
 
 def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
     graph.details["m1"]["folder"] = "id-salud"
-    with pytest.raises(LookupError, match="no coinciden; revisa Outlook"):
+    with pytest.raises(LookupError, match="no coinciden; revisa el buzón"):
         gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
 
 

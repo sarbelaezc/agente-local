@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as day_time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote, urlparse
 
 import httpx
@@ -26,6 +27,9 @@ import httpx
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
 from shared.storage import data_root
+
+if TYPE_CHECKING:
+    from mail_invoices.mailbox import InvoiceMailbox
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Mail.ReadWrite"]
@@ -70,7 +74,7 @@ def validate_request(method: str, url: str) -> str:
     if (
         parsed.scheme != "https" or parsed.hostname != "graph.microsoft.com"
         or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/v1.0/me/") or _dot_segments(parsed.path)
+        or not parsed.path.startswith("/v1.0/me/") or has_dot_segments(parsed.path)
     ):
         raise MailboxError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     if method == "GET":
@@ -80,9 +84,17 @@ def validate_request(method: str, url: str) -> str:
     raise MailboxError("Operacion de Graph no permitida: el agente solo lee y mueve correos.")
 
 
-def _dot_segments(path: str) -> bool:
+def has_dot_segments(path: str) -> bool:
     """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
     return any(part in {".", ".."} for part in unquote(path).split("/"))
+
+
+def _is_user_folder_move(payload: dict | None) -> bool:
+    """A move body names one folder and never a system one such as deleteditems."""
+    if not isinstance(payload, dict) or set(payload) != {"destinationId"}:
+        return False
+    destination = payload["destinationId"]
+    return isinstance(destination, str) and bool(destination.strip()) and destination.casefold() not in WELL_KNOWN
 
 
 def _error_fields(response) -> tuple[str, str]:
@@ -94,7 +106,13 @@ def _error_fields(response) -> tuple[str, str]:
 
 
 class InvoiceGraphClient:
-    """Graph client with bounded retries and the read-and-move allow-list."""
+    """Graph client with bounded retries and the read-and-move allow-list.
+
+    Subclasses for another provider override the class attributes and `validate`."""
+
+    service = "Microsoft Graph"
+    short_name = "Graph"
+    headers: dict[str, str] = {"Prefer": PREFER}
 
     def __init__(
         self, token: Callable[[], str], http: httpx.Client | None = None,
@@ -108,10 +126,19 @@ class InvoiceGraphClient:
     def close(self) -> None:
         self._http.close()
 
-    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
+    def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_request(method, url)
+        if method == "POST" and not _is_user_folder_move(payload):
+            raise MailboxError("Operacion de Graph no permitida: solo se mueve a una carpeta del usuario.")
+
+    def _is_quota(self, response) -> bool:
+        """A throttling answer that is not a 429, rejected before acting."""
+        return False
+
+    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
+        self.validate(method, url, payload)
         for attempt in range(self._retries + 1):
-            headers = {"Authorization": "Bearer " + self._token(), "Prefer": PREFER}
+            headers = {"Authorization": "Bearer " + self._token(), **self.headers}
             try:
                 if method == "GET":
                     response = self._http.get(url, params=params, headers=headers)
@@ -122,20 +149,21 @@ class InvoiceGraphClient:
                 if method == "GET" and attempt < self._retries:
                     self._sleep(5.0 * (attempt + 1))
                     continue
-                raise MailboxError("No se pudo contactar con Microsoft Graph.") from exc
+                raise MailboxError(f"No se pudo contactar con {self.service}.") from exc
             # Throttling (429) rejects the request before acting, so even a move may wait.
             retry = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
+            retry = retry or self._is_quota(response)
             if retry and attempt < self._retries:
                 self._sleep(_retry_after(response))
                 continue
             if response.status_code not in (200, 201):
                 code, text = _error_fields(response)
                 raise MailboxError(
-                    f"Graph respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
+                    f"{self.short_name} respondio {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
                     status=response.status_code,
                 )
             return response
-        raise MailboxError("La cantidad de reintentos de Graph no puede ser negativa.")
+        raise MailboxError(f"La cantidad de reintentos de {self.short_name} no puede ser negativa.")
 
     def get_json(self, url: str, params: dict | None = None) -> dict:
         return self._json(self._send("GET", url, params))
@@ -146,14 +174,13 @@ class InvoiceGraphClient:
     def post_json(self, url: str, payload: dict) -> dict:
         return self._json(self._send("POST", url, payload=payload))
 
-    @staticmethod
-    def _json(response) -> dict:
+    def _json(self, response) -> dict:
         try:
             data = response.json()
         except ValueError as exc:
-            raise MailboxError("Graph devolvio una respuesta que no es JSON.") from exc
+            raise MailboxError(f"{self.short_name} devolvio una respuesta que no es JSON.") from exc
         if not isinstance(data, dict):
-            raise MailboxError("Graph devolvio una respuesta JSON inesperada.")
+            raise MailboxError(f"{self.short_name} devolvio una respuesta JSON inesperada.")
         return data
 
 
@@ -251,6 +278,7 @@ class MessageDetail:
     subject: str
     body: str
     folder_id: str
+    label_ids: frozenset[str] = frozenset()
 
     @property
     def body_digest(self) -> str:
@@ -357,7 +385,7 @@ class GraphMailbox:
                 identifier, name = raw.get("id"), raw.get("displayName")
                 children = raw.get("childFolderCount")
                 if not isinstance(identifier, str) or not isinstance(name, str) or not name.strip():
-                    raise LookupError("Carpeta de Outlook sin nombre reconocible")
+                    raise LookupError("Carpeta del buzón sin nombre reconocible")
                 if type(children) is not int or children < 0:
                     raise MailboxError("Cantidad de subcarpetas no verificable.")
                 if identifier in system or name.casefold() in SYSTEM_FOLDERS and not parent:
@@ -377,6 +405,9 @@ class GraphMailbox:
         if len(matches) != 1:
             raise LookupError(f"La carpeta de destino no existe o es ambigua: {path}")
         return matches[0]
+
+    def holds(self, detail: MessageDetail, folder: MailFolder) -> bool:
+        return detail.folder_id == folder.id
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
@@ -503,15 +534,15 @@ def open_mailbox(settings) -> Generator[GraphMailbox]:
 # ------------------------------------------------------------------ batch operations
 
 
-def discover_folders(mailbox: GraphMailbox) -> list[MailFolder]:
+def discover_folders(mailbox: InvoiceMailbox) -> list[MailFolder]:
     return mailbox.folders()
 
 
-def scan_candidates(mailbox: GraphMailbox, days: int, today: date) -> list[InboxCandidate]:
+def scan_candidates(mailbox: InvoiceMailbox, days: int, today: date) -> list[InboxCandidate]:
     return mailbox.candidates(days, today)
 
 
-def read_history(mailbox: GraphMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
+def read_history(mailbox: InvoiceMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
     if not 1 <= limit <= 5:
         raise ValueError("El límite del historial debe estar entre 1 y 5")
     if not authorized:
@@ -524,17 +555,17 @@ def _same_identity(detail: MessageDetail, message: dict) -> bool:
     return (detail.sender, detail.subject) == (message["sender"], message["subject"])
 
 
-def verify_destination(mailbox: GraphMailbox, message: dict, folder: str) -> None:
+def verify_destination(mailbox: InvoiceMailbox, message: dict, folder: str) -> None:
     """The approved message is in the approved folder, with the reviewed sender and subject."""
     destination = mailbox.folder(folder)
     detail = mailbox.message(message["conversation"])
-    if detail.folder_id != destination.id:
-        raise LookupError("No se pudo verificar el destino; revisa Outlook a mano")
+    if not mailbox.holds(detail, destination):
+        raise LookupError("No se pudo verificar el destino; revisa el buzón a mano")
     if not _same_identity(detail, message):
-        raise LookupError("Los datos del correo en el destino no coinciden; revisa Outlook a mano")
+        raise LookupError("Los datos del correo en el destino no coinciden; revisa el buzón a mano")
 
 
-def verify_unchanged(mailbox: GraphMailbox, message: dict) -> MessageDetail:
+def verify_unchanged(mailbox: InvoiceMailbox, message: dict) -> MessageDetail:
     """The message as it is now, only if it is still the reviewed one."""
     detail = mailbox.message(message["conversation"])
     if not _same_identity(detail, message):
@@ -545,7 +576,7 @@ def verify_unchanged(mailbox: GraphMailbox, message: dict) -> MessageDetail:
 
 
 def move_registered_message(
-    mailbox: GraphMailbox, message: dict, folder: str, *, approved: bool,
+    mailbox: InvoiceMailbox, message: dict, folder: str, *, approved: bool,
     before_move: Callable[[], None] | None = None,
 ) -> None:
     """Move one approved, registered message after checking it is still the reviewed one."""
@@ -560,6 +591,6 @@ def move_registered_message(
     message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
-        raise LookupError("Graph cambió la identidad del correo al moverlo; revisa Outlook a mano")
+        raise LookupError("El buzón cambió la identidad del correo al moverlo; revisa el buzón a mano")
     verify_destination(mailbox, message, folder)
     message["movement_status"] = "verified"

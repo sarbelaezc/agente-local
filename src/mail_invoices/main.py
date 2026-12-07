@@ -3,15 +3,15 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
-import traceback
 from pathlib import Path
 
 from mail_invoices import workflow
 from mail_invoices.graph_mailbox import MailboxError
 from mail_invoices.settings import load_settings
+from shared.config import config_path
 from shared.local_model import LocalModelError
-from shared.run_log import run_log
-from shared.storage import data_root
+from shared.run_log import report_stop, run_log
+from shared.storage import data_root, synced_folder_warning
 
 # Read-only diagnostics print invoice fields, senders or subjects: their log keeps
 # only progress, stops and the result, never that report.
@@ -35,14 +35,16 @@ def _command_name(args: argparse.Namespace) -> str:
         return "scan-inbox"
     if args.cleanup_batches:
         return "cleanup"
+    if args.check_config:
+        return "check-config"
     return "analyze-file"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Organizador de facturas de Hotmail con revision humana.")
     parser.add_argument(
-        "--config", type=Path, default=Path("config") / "settings.yaml",
-        help="Configuracion de facturas (por defecto config\\settings.yaml).",
+        "--config", type=Path,
+        help="Configuracion (por defecto configuracion.yaml en la carpeta de datos local).",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
@@ -51,7 +53,7 @@ def main() -> int:
     mode.add_argument(
         "--resume-invoice-batch", action="store_true", help="Retoma los lotes pendientes sin volver a leer el buzon.",
     )
-    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph).")
+    mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph o Gmail, segun invoices.provider).")
     mode.add_argument(
         "--classify-invoices", action="store_true",
         help="Simula la carpeta de cada candidato y la compara con el Excel; nunca mueve correos.",
@@ -63,6 +65,10 @@ def main() -> int:
     mode.add_argument(
         "--scan-inbox", action="store_true",
         help="Lista los candidatos de la bandeja de entrada (solo lectura, no abre ningun correo).",
+    )
+    mode.add_argument(
+        "--check-config", action="store_true",
+        help="Dice qué falta para usar las facturas, sin contactar el buzón ni escribir nada.",
     )
     mode.add_argument(
         "--cleanup-batches", action="store_true",
@@ -103,6 +109,7 @@ def main() -> int:
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",
     )
     args = parser.parse_args()
+    args.config = args.config or config_path()
     if not 1 <= args.days <= 365:
         parser.error("--days debe estar entre 1 y 365")
     if not 1 <= args.batch_size <= 20:
@@ -139,19 +146,26 @@ def _run_reporting(args: argparse.Namespace) -> int:
         print("Detenido por el usuario.", file=sys.stderr)
         return 130
     except (ValueError, OSError, LookupError, sqlite3.Error, MailboxError, LocalModelError) as exc:
-        print(f"Detenido: {exc}", file=sys.stderr)
-        frames = [
-            frame for frame in traceback.extract_tb(exc.__traceback__)
-            if Path(frame.filename).parent.name in {"mail_invoices", "shared"}
-        ]
-        for frame in frames[-2:]:
-            print(f"Punto de parada: {Path(frame.filename).name}:{frame.lineno}.", file=sys.stderr)
+        report_stop(exc, {"mail_invoices", "shared"})
         return 1
     print(f"Resultado: {'sin errores' if code == 0 else f'con pendientes o errores (codigo {code})'}.", file=sys.stderr)
     return code
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.check_config:
+        # Before load_settings: an incomplete configuration is the answer, not an error.
+        from mail_invoices.diagnosis import first_missing
+
+        warning = synced_folder_warning(data_root())
+        if warning:
+            print(warning, file=sys.stderr)
+        missing = first_missing(args.config)
+        if missing is not None:
+            print(missing.message, file=sys.stderr)
+            return 1
+        print("La configuración de facturas está completa.")
+        return 0
     settings = load_settings(args.config)
     if args.process_invoice_batch or args.resume_invoice_batch:
         from mail_invoices.batch_workflow import process_invoice_batch

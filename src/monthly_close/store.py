@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS owner_identity (
     owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
 );
 """
-# owner_identity: the key an owner had before runtime.json renamed it. Identifiers already
+# owner_identity: the key an owner had before monthly_close.owners renamed it. Identifiers already
 # stored (statement identities, register payments, file imports) were built with it, so new
 # ones keep using it and nothing is imported twice. Owner keys of every table change.
 OWNER_TABLES = (
@@ -120,6 +120,7 @@ SPECIAL_CATEGORIES = {
     "investment_withdrawal": "Retiros de inversión",
     "cash_withdrawal": "Retiro en efectivo",
 }
+INVESTMENT_CATEGORIES = {SPECIAL_CATEGORIES["investment"], SPECIAL_CATEGORIES["investment_withdrawal"]}
 
 # Movements brought once from a member's exported files, before their mailbox was read.
 # A notice matching exactly one of them completes it; matching several, it stays pending
@@ -249,7 +250,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             ):
                 if (row["owner"], row["identity_key"]) != (new, old):
                     raise ValueError(
-                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa owners en runtime.json."
+                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa monthly_close.owners en configuracion.yaml."
                     )
             if any(
                 db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (old,)).fetchone()
@@ -274,7 +275,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         })
         if unknown:
             raise ValueError(
-                "La base tiene titulares que runtime.json no declara (" + ", ".join(unknown)
+                "La base tiene titulares que monthly_close.owners no declara (" + ", ".join(unknown)
                 + "): declara owners con su previous_key."
             )
 
@@ -338,6 +339,11 @@ class Store(CreditLedgerMixin, StatementsMixin):
         finally:
             db.close()
 
+    def has_preferences(self) -> bool:
+        """Whether the step 0 answers were saved; it does not read them."""
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM settings WHERE id=1").fetchone() is not None
+
     def preferences(self) -> Preferences:
         with self.connect() as db:
             row = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
@@ -376,7 +382,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
 
     def scan_checkpoint(self, scope: str, item: str, status: str) -> None:
         if status not in {"pending", "complete"}:
-            raise ValueError("Estado de reanudacion invalido.")
+            raise ValueError("Estado de reanudación inválido.")
         with self.connect() as db:
             db.execute(
                 """INSERT INTO scan_progress VALUES (?,?,?)
@@ -403,7 +409,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             )
             db.execute(
                 """UPDATE coverage SET status='partial',
-                note='Hay avisos pendientes de extraccion; faltan movimientos por revisar.'
+                note='Hay avisos pendientes de extracción; faltan movimientos por revisar.'
                 WHERE month=?""", (day[:7],),
             )
             self._audit(db, "extraction-pending", message_id, field)
@@ -437,7 +443,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             if db.execute(
                 "DELETE FROM extraction_failures WHERE message_id=?", (message_id,),
             ).rowcount != 1:
-                raise ValueError("Aviso inexistente en la cola de revision.")
+                raise ValueError("Aviso inexistente en la cola de revisión.")
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
             self._audit(db, "extraction-dismissed-local-user", message_id, "no-movement")
 
@@ -460,7 +466,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
 
     def record_close(self, month: str) -> None:
         if not MONTH.fullmatch(month):
-            raise ValueError("Mes de cierre invalido.")
+            raise ValueError("Mes de cierre inválido.")
         with self.connect() as db:
             db.execute(
                 "INSERT INTO closes VALUES (?,?) ON CONFLICT(month) DO UPDATE SET closed_at=excluded.closed_at",
@@ -616,7 +622,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 )
                 db.execute(
                     """UPDATE coverage SET status='partial',
-                    note='Hay movimientos nuevos despues de la ultima revision o conciliacion.'
+                    note='Hay movimientos nuevos después de la última revisión o conciliación.'
                     WHERE month=? AND status IN ('reviewed','reconciled')""", (event["day"][:7],),
                 )
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
@@ -638,7 +644,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             raise ValueError("Una regla solo puede decidir Personal, Familiar o Ingreso.")
         allowed = INCOME_CATEGORIES if decision == "income" else self.preferences().categories
         if category not in allowed:
-            raise ValueError("Categoria no autorizada.")
+            raise ValueError("Categoría no autorizada.")
         with self.connect() as db:
             db.execute(
                 """INSERT INTO merchant_rules(pattern,category,decision) VALUES (?,?,?)
@@ -689,14 +695,14 @@ class Store(CreditLedgerMixin, StatementsMixin):
         proposals are added or updated. Only sources and categories that a proposal can
         carry are stored, and only for movements that exist.
         """
-        allowed = set(self.preferences().categories) | {"Retiro en efectivo"}
+        allowed = set(self.preferences().categories) | {SPECIAL_CATEGORIES["cash_withdrawal"]}
         with self.connect() as db:
             if replace:
                 db.execute("DELETE FROM category_suggestions")
             saved = 0
             for event_id, item in suggestions.items():
                 if item.get("source") not in {"rule", "history", "ollama"} or item.get("category") not in allowed:
-                    raise ValueError("Sugerencia de categoria invalida.")
+                    raise ValueError("Sugerencia de categoría inválida.")
                 if db.execute("SELECT 1 FROM transactions WHERE id=?", (event_id,)).fetchone() is None:
                     continue
                 db.execute(
@@ -800,7 +806,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         audit: tuple[str, str] | None = None,
     ) -> None:
         if decision not in DECISIONS:
-            raise ValueError("Decision no reconocida.")
+            raise ValueError("Decisión no reconocida.")
         row = db.execute("SELECT * FROM transactions WHERE id=?", (event_id,)).fetchone()
         if row is None:
             raise ValueError("Movimiento inexistente.")
@@ -826,11 +832,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             "investment", "investment_withdrawal", "cash_withdrawal", "exclude",
         }:
             raise ValueError("Un aporte de inversion no cuenta como gasto personal ni familiar.")
-        special_categories = SPECIAL_CATEGORIES
-        if decision in special_categories:
+        if decision in SPECIAL_CATEGORIES:
             if preferences and row["account"] in preferences.excluded_accounts:
                 raise ValueError("Una cuenta excluida no se suma a inversiones propias.")
-            category = special_categories[decision]
+            category = SPECIAL_CATEGORIES[decision]
         if decision in {"personal", "cash_withdrawal"} and (
             row["kind"] == "own_transfer"
             or (preferences and row["account"] in preferences.excluded_accounts)
@@ -841,21 +846,21 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 category not in preferences.categories
                 and not (
                     decision in {"personal", "family", "exclude"}
-                    and category == "Retiro en efectivo"
+                    and category == SPECIAL_CATEGORIES["cash_withdrawal"]
                 )
                 and not (decision in {"income", "exclude"} and category in INCOME_CATEGORIES)
                 and not (
-                    decision in {*special_categories, "exclude"}
-                    and category in special_categories.values()
+                    decision in {*SPECIAL_CATEGORIES, "exclude"}
+                    and category in SPECIAL_CATEGORIES.values()
                 )
             )
         ):
-            raise ValueError("Categoria no autorizada.")
+            raise ValueError("Categoría no autorizada.")
         if (
             decision in {"personal", "family"}
-            and (category or row["category"]) in {"Inversiones", "Retiros de inversión"}
+            and (category or row["category"]) in INVESTMENT_CATEGORIES
         ):
-            raise ValueError("Selecciona una categoria de gasto o la decision Inversion.")
+            raise ValueError("Selecciona una categoría de gasto o la decisión Inversión.")
         currency = row["currency"] if currency is None else currency
         if currency != row["currency"] and (
             not preferences or preferences.currency != "COP"
@@ -870,7 +875,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 if not isinstance(exchange_rate, str) or not re.fullmatch(
                     r"\d{1,8}(?:[.,]\d{1,6})?", exchange_rate,
                 ):
-                    raise ValueError("Tasa invalida: ingresa COP por USD, con hasta seis decimales.")
+                    raise ValueError("Tasa inválida: ingresa COP por USD, con hasta seis decimales.")
                 value = Decimal(exchange_rate.replace(",", "."))
                 if value <= 0:
                     raise ValueError("La tasa COP por USD debe ser positiva.")
@@ -932,7 +937,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         those without it keep their own rate, if they have one.
         """
         if category is not None and decision not in {"personal", "family"}:
-            raise ValueError("Solo Gasto personal o Familiar admiten una categoria para todo el destino.")
+            raise ValueError("Solo Gasto personal o Familiar admiten una categoría para todo el destino.")
         owner = owner_id(owner)
         group = clean_text(group, 200)
         rate = exchange_rate or None
@@ -970,7 +975,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         owner = owner_id(owner)
         group = clean_text(group, 200)
         if type(value) is not bool:
-            raise ValueError("Marca entre titulares invalida.")
+            raise ValueError("Marca entre titulares inválida.")
         with self.connect() as db:
             rows = self._group_rows(db, owner, group, pending_only=False)
             if not rows:
@@ -1239,7 +1244,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             cash = sum(
                 row["amount_minor"] for row in selected
                 if row["decision"] in {"personal", "family", "cash_withdrawal"}
-                and row["category"] == "Retiro en efectivo"
+                and row["category"] == SPECIAL_CATEGORIES["cash_withdrawal"]
             )
             third = sum(
                 row["amount_minor"] for row in selected if row["decision"] == "third_party_payment"

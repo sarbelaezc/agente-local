@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
+import traceback
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -52,6 +53,23 @@ def detail(text: str) -> None:
         out._log.write(text + "\n")
     else:
         print(text)
+
+
+def console(text: str) -> None:
+    """Show a line on the terminal only: a secret such as a pairing code never reaches the log."""
+    err = sys.stderr
+    print(text, file=err._stream if isinstance(err, _Tee) else err, flush=True)
+
+
+def report_stop(exc: BaseException, packages: set[str]) -> None:
+    """Say why the run stopped and the last two of these packages' frames, without payloads."""
+    print(f"Detenido: {exc}", file=sys.stderr)
+    frames = [
+        frame for frame in traceback.extract_tb(exc.__traceback__)
+        if Path(frame.filename).parent.name in packages
+    ]
+    for frame in frames[-2:]:
+        print(f"Punto de parada: {Path(frame.filename).name}:{frame.lineno}.", file=sys.stderr)
 
 
 def new_log_path(data_dir: Path, command: str, now: datetime | None = None) -> Path:

@@ -707,6 +707,7 @@ def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
 
 # ---------------------------------------------------------------- persistence and orchestration limits
 
+
 def test_only_dates_and_decimals_are_persisted_as_text(stores):
     from mail_invoices import batch_state
 
@@ -906,3 +907,56 @@ def test_a_batch_run_drops_a_pending_message_moved_in_outlook(stores, monkeypatc
     monkeypatch.setattr(batch_workflow, "BatchReviewPanel", lambda *a, **kw: pytest.fail("Panel opened"))
     assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 0
     assert journal.load() == []
+
+
+class BatchGmail:
+    """Gmail client double behind the real allow-list; applies the one allowed move."""
+
+    def __init__(self):
+        self.labels = ["INBOX"]
+        self.posts = []
+
+    def get_json(self, url, params=None):
+        from mail_invoices.gmail_mailbox import validate_gmail_request
+        validate_gmail_request("GET", url, None)
+        if url.endswith("/labels"):
+            return {"labels": [{"id": "Label_7", "name": "Salud", "type": "user"}]}
+        headers = [{"name": "From", "value": "sender@example.invalid"}, {"name": "Subject", "value": "Factura TEST-1"}]
+        return {"id": "m1", "labelIds": list(self.labels), "payload": {"headers": headers, "mimeType": "application/pdf"}}
+
+    def post_json(self, url, payload):
+        from mail_invoices.gmail_mailbox import validate_gmail_request
+        validate_gmail_request("POST", url, payload)
+        self.posts.append(payload)
+        self.labels = [label for label in self.labels if label not in payload["removeLabelIds"]] + payload["addLabelIds"]
+        return {"id": "m1"}
+
+    def close(self):
+        pass
+
+
+def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeypatch, tmp_path):
+    from mail_invoices import gmail_mailbox, graph_mailbox, mailbox
+    from shared import gmail_auth
+
+    journal, workbook, decisions = stores
+    fake = BatchGmail()
+    monkeypatch.setattr(gmail_auth, "silent_token", lambda path, scope: lambda: "token")
+    monkeypatch.setattr(gmail_mailbox, "InvoiceGmailClient", lambda token: fake)
+    monkeypatch.setattr(batch_workflow, "discover_folders", graph_mailbox.discover_folders)
+    monkeypatch.setattr(batch_workflow, "verify_unchanged", graph_mailbox.verify_unchanged)
+    settings = MailSettings(
+        "x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json",
+    )
+    message = replace(approved(), conversation="m1")
+    journal.save([message])
+    with mailbox.open_mailbox(settings) as opened:
+        with pytest.raises(ValueError, match="registro verificado"):
+            graph_mailbox.move_registered_message(
+                opened, {"conversation": "m1", "sender": "sender@example.invalid", "subject": "Factura TEST-1", "eligible": True},
+                "Salud", approved=False,
+            )
+        assert fake.posts == []
+        batch_workflow.execute_message(message, journal, workbook, decisions, opened)
+    assert fake.posts == [{"addLabelIds": ["Label_7"], "removeLabelIds": ["INBOX"]}]
+    assert journal.load()[0].state == "moved"

@@ -60,7 +60,8 @@ def test_dashboard_renders_without_scripts_from_untrusted_text(dashboard):
     assert page.locator("img").count() == 0
     assert page.locator("script[src], link[rel=stylesheet]").count() == 0
     text = page.locator("#month-metrics").inner_text()
-    assert re.search(r"\b1[.\s]?200,56", text), text
+    # Four-digit amounts are grouped like any other.
+    assert re.search(r"\b1\.200,56", text), text
     assert "300,01" in text
     assert "500,02" in text
 
@@ -73,7 +74,7 @@ def test_extraction_review_is_visible_across_currencies_and_renders_only_text(da
     )
     page.reload()
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
-    assert "1 aviso(s) sin extraer" in page.locator("#extraction-warning").inner_text()
+    assert "1 aviso sin extraer" in page.locator("#extraction-warning").inner_text()
     page.locator("#tab-decisions").click()
     review = page.locator("#extraction-review")
     assert review.is_visible()
@@ -523,7 +524,6 @@ def test_owner_switch_and_tabs_stay_at_the_top_while_scrolling(dashboard):
     for locator in (page.locator("#owner-switch"), page.locator(".tabs")):
         box = locator.bounding_box()
         assert box is not None and 0 <= box["y"] < 140
-
 
 
 def test_amounts_are_always_in_the_close_currency_without_a_currency_selector(dashboard):
@@ -1466,3 +1466,148 @@ def test_invesbot_plans_are_investments_with_their_figures(dashboard):
     assert "Invesbot Plan Ficticio" in older and "El informe cuenta" not in older, older
     page.locator("#tab-year").click()
     expect(page.locator("#investment-balances")).to_contain_text("Invesbot Plan Ficticio")
+
+
+# ---------------------------------------------------------------- failures the page explains
+
+
+def _decide_first_pending(page):
+    page.locator("#tab-decisions").click()
+    card = page.locator("#pending-list .decision-card").first
+    card.get_by_role("button", name="Gasto personal", exact=True).click()
+
+
+def test_a_page_from_an_earlier_run_reloads_its_token_and_asks_to_repeat(dashboard):
+    page, store, _, _ = dashboard
+    page.route("**/api/decision", lambda route: route.fulfill(status=403, json={
+        "error": "La página quedó de una ejecución anterior del panel.", "code": "csrf",
+    }))
+    with page.expect_response(lambda response: response.url.endswith("/api/state")):
+        _decide_first_pending(page)
+    expect(page.locator("#global-message")).to_contain_text("El panel se reinició")
+    assert "Nada cambió" not in page.locator("body").inner_text()
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] is None
+    # With the fresh token the same action goes through.
+    page.unroute("**/api/decision")
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")) as saved:
+        _decide_first_pending(page)
+    assert saved.value.status == 200
+
+
+def test_a_lost_connection_does_not_claim_the_change_was_or_was_not_saved(dashboard):
+    page, _, _, _ = dashboard
+    page.route("**/api/decision", lambda route: route.abort())
+    _decide_first_pending(page)
+    message = page.locator("#global-message")
+    expect(message).to_contain_text("no se sabe si el cambio se guardó")
+    assert "Failed to fetch" not in message.inner_text()
+    # The panel stays usable, with the last data it loaded.
+    assert page.locator("#dashboard-area").is_visible()
+
+
+def test_a_reload_that_fails_after_saving_keeps_the_view_and_says_it_was_saved(dashboard):
+    page, store, _, _ = dashboard
+    page.locator("#tab-decisions").click()
+    page.route("**/api/state", lambda route: route.fulfill(status=503, json={"error": "La base de datos local no respondió."}))
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")):
+        _decide_first_pending(page)
+    expect(page.locator("#global-message")).to_contain_text("Decisión guardada")
+    expect(page.locator("#load-error")).to_contain_text("La base de datos local no respondió")
+    assert page.locator("#dashboard-area").is_visible()
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] == "personal"
+
+
+def test_a_load_error_shows_the_server_reason(dashboard):
+    page, _, _, _ = dashboard
+    page.route("**/api/state", lambda route: route.fulfill(status=503, json={"error": "La base de datos local no respondió."}))
+    page.reload()
+    expect(page.locator("#load-error")).to_contain_text("La base de datos local no respondió")
+    assert "503" not in page.locator("#load-error").inner_text()
+
+
+def test_a_saved_decision_with_a_failed_reconciliation_is_reported_as_saved(dashboard, monkeypatch):
+    import sqlite3
+
+    page, store, _, _ = dashboard
+
+    def busy(today):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(store, "update_reconciled_coverage", busy)
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")):
+        _decide_first_pending(page)
+    message = page.locator("#global-message")
+    expect(message).to_contain_text("Decisión guardada")
+    expect(message).to_contain_text("No se pudo recalcular la cobertura")
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["0"] == "personal"
+
+
+def test_pending_figures_use_the_same_units_and_keep_income_and_unrated_dollars_apart(dashboard):
+    page, store, month, _ = dashboard
+    store.import_message("salary", [{
+        "id": "salary", "message_id": "salary", "day": month + "-07", "merchant": "NOMINA EMPRESA",
+        "account": "Tarjeta A", "amount_minor": 850000000, "currency": "COP", "category": "Ingresos",
+        "kind": "income", "decision": None, "reason": "Ingreso por confirmar.",
+    }])
+    store.import_message("usd", [{
+        "id": "usd", "message_id": "usd", "day": month + "-08", "merchant": "AMAZON MKTPLACE",
+        "account": "Tarjeta A", "amount_minor": 1234, "currency": "USD", "category": "Compras",
+        "kind": "purchase", "decision": None, "reason": "Aviso USD.",
+    }])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    hero = page.locator("#month-metrics .metric.action")
+    texts = [(hero.locator("strong").inner_text(), hero.locator("small").inner_text())]
+    page.locator("#tab-decisions").click()
+    summary = page.locator("#decision-summary")
+    texts.append((summary.locator("strong").inner_text(), summary.locator("small").inner_text()))
+    for figure, text in texts:
+        # Three destinations, three movements; the salary is not spending.
+        assert figure == "3"
+        assert text.startswith("Destinos por decidir · 3 movimientos · "), text
+        assert re.search(r"500,02\sCOP en gastos que aún no suman", text), text
+        assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos por confirmar", text), text
+        assert "1 compra en USD sin tasa, que no suma" in text
+
+
+def test_a_month_with_open_items_is_marked_reviewed_only_on_purpose(dashboard):
+    page, store, month, _ = dashboard
+    store.record_extraction_failure(
+        "pendiente", "avisos@example.test", "Aviso sin extraer",
+        month + "-06T12:00:00-05:00", month + "-06", "dinero / banco", "merchant",
+    )
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#coverage-month").select_option(month)
+    # The notice in the queue leaves the month partial; the line says what is still open.
+    summary = page.locator("#coverage-summary")
+    expect(summary).to_contain_text("Cobertura: parcial")
+    expect(summary).to_contain_text("Falta: 1 movimiento por decidir y 1 aviso sin extraer")
+    page.locator("#coverage-note").fill("Revisado a mano")
+    # A notice still to extract blocks the review, as on the server.
+    page.get_by_role("button", name="Marcar revisado").click()
+    expect(page.locator("#global-message")).to_contain_text("tiene 1 aviso sin extraer: resuélvelos en Decisión")
+    store.dismiss_failure("pendiente")
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#coverage-month").select_option(month)
+    page.locator("#coverage-note").fill("Revisado a mano")
+    # A movement still to decide only asks first; cancelling saves nothing.
+    asked = []
+    page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+    page.get_by_role("button", name="Marcar revisado").click()
+    page.wait_for_function("() => true")
+    assert "aún tiene 1 movimiento por decidir. ¿Marcarlo revisado de todos modos?" in asked[0]
+    assert not any(row["status"] == "reviewed" for row in store.state()["coverage"])
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response(lambda response: response.url.endswith("/api/coverage")) as saved:
+        page.get_by_role("button", name="Marcar revisado").click()
+    assert saved.value.status == 200
+    assert [row["status"] for row in store.state()["coverage"] if row["month"] == month] == ["reviewed"]
+
+
+def test_with_little_height_the_tabs_scroll_with_the_page(dashboard):
+    page, _, _, _ = dashboard
+    nav = page.locator(".sticky-nav")
+    assert nav.evaluate("nav => getComputedStyle(nav).position") == "sticky"
+    page.set_viewport_size({"width": 640, "height": 360})
+    assert nav.evaluate("nav => getComputedStyle(nav).position") == "static"

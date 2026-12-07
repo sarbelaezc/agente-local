@@ -1,17 +1,18 @@
-# Facturas electrónicas de Hotmail
+# Facturas electrónicas de Hotmail o Gmail
 
-Encuentra en la Bandeja de entrada de Hotmail los correos con facturas, extrae sus
+Encuentra en la Bandeja de entrada de Hotmail o Gmail los correos con facturas, extrae sus
 datos, te los muestra en un panel local para que los revises y, solo con tu
 aprobación, registra cada factura en tu Excel y mueve el correo a su carpeta.
 
 Para instalar y configurar, ver
-[configuracion.md](configuracion.md#7-facturas-settingsyaml).
+[configuracion.md](configuracion.md#8-facturas-invoices).
 
 - [Cómo funciona](#cómo-funciona)
 - Tareas:
   - [Procesar un lote](#procesar-un-lote)
   - [Retomar un lote](#retomar-un-lote)
   - [Corregir un correo bloqueado](#corregir-un-correo-bloqueado)
+  - [Comprobar la configuración](#comprobar-la-configuración)
   - [Limpiar lotes](#limpiar-lotes)
   - [Consultas de solo lectura](#consultas-de-solo-lectura)
 - Referencia:
@@ -56,18 +57,26 @@ aprobación automática: cada lote necesita a una persona en el panel.
 ```
 
 1. El lanzador inicia Ollama si hace falta, prepara el lote y abre el panel en el
-   navegador. Si falta `config\settings.yaml`, lo crea desde la plantilla y se
-   detiene para que lo completes. Si la sesión venció, se detiene y pide
+   navegador. Si falta `configuracion.yaml` en la carpeta de datos, se detiene y
+   dice cómo crearlo. Si la sesión venció, se detiene y pide
    `login -Mailbox facturas`.
 2. En el panel, revisa cada correo: corrige los campos con el PDF («Ver PDF») y
    confirma la carpeta. La casilla de cada correo empieza vacía y aprueba **todas**
-   sus facturas; «Seleccionar correos aptos» marca los que no tienen errores.
-3. Pulsa **«Aprobar y ejecutar»**. El panel muestra el avance de cada correo
-   (registrado, archivado o con error) y el resultado.
+   sus facturas. «Seleccionar correos aptos» marca solo los pendientes sin avisos,
+   errores ni campos por contrastar con el PDF, con todos los datos y la carpeta
+   completos; los bloqueados y los que tienen avisos se marcan a mano.
+3. Pulsa **«Aprobar y ejecutar»**. Antes de guardar nada, el panel pide
+   confirmar la lista de lo que hará: cada correo con su carpeta, su número de
+   facturas y su total, y las aprobaciones anteriores que se retoman. Después
+   muestra el avance de cada correo (registrado, archivado o con error); el error
+   que detiene el lote aparece en la tarjeta de su correo. El resultado separa los
+   archivados, los aprobados sin terminar (se retoman con `invoices -Resume`), los
+   bloqueados y los que no seleccionaste, y enlaza cada correo con error.
 
 Antes de guardar la aprobación, «Cerrar sin ejecutar», o cerrar la pestaña,
 termina sin escribir el Excel ni mover correos; los pendientes se conservan para
-la próxima vez. Una aprobación guardada no se cancela al cerrar: el lote continúa.
+la próxima vez. Si hay cambios o correos seleccionados, «Cerrar sin ejecutar»
+pregunta antes de descartarlos. Una aprobación guardada no se cancela al cerrar: el lote continúa.
 El lote se detiene en el primer fallo y conserva las demás aprobaciones.
 Si la sesión o Microsoft Graph
 fallan mientras se prepara el lote, todo se detiene sin abrir el panel ni cambiar
@@ -83,7 +92,7 @@ moviéndose o bloqueado, ni toca el Excel o el buzón.
 
 Ollama tarda unos 3 a 10 segundos por correo; el límite de 20 es lo que conviene
 revisar de una vez. Sin PowerShell:
-`.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --process-invoice-batch --batch-size 10 --days 90`.
+`.\.venv\Scripts\python.exe -m mail_invoices.main --process-invoice-batch --batch-size 10 --days 90`.
 
 ## Retomar un lote
 
@@ -124,6 +133,23 @@ cambió después de aprobarlo.
    validar todo antes de registrar y mover; nunca modifica en silencio filas
    existentes.
 
+## Comprobar la configuración
+
+```powershell
+.\scripts\agente-local.ps1 invoices-check-config
+```
+
+Imprime una sola línea con lo primero que falta y el siguiente paso, con la
+sección de [configuracion.md](configuracion.md) que lo explica, y termina con
+código 1; si no falta nada, lo dice y termina con código 0. El orden es:
+`configuracion.yaml` (ausente o inválido), el `microsoft.client_id` de la app de
+Azure o el archivo de cliente de Google, la sesión del buzón de facturas
+(`login -Mailbox facturas`), el libro de Excel, Ollama y su modelo y, solo si
+`invoices.ocr` está en la configuración, el ejecutable de Tesseract.
+
+Solo mira archivos locales y el Ollama local: no contacta el buzón, no inicia
+Ollama y no escribe datos: solo deja su registro de ejecución.
+
 ## Limpiar lotes
 
 ```powershell
@@ -145,8 +171,10 @@ Borra de la base de estados (`invoice-batches.sqlite3`) solo esto:
   decisiones de carpetas.
 - Con `-Apply`, primero copia la base a
   `invoice-batches.sqlite3.backup-AAAAMMDD-HHMMSS`, borra exactamente lo previsto
-  (si no coincide, no aplica nada) y compacta el archivo. La copia conserva todo:
-  bórrala cuando compruebes el resultado.
+  (si no coincide, no aplica nada), compacta el archivo y comprueba su integridad y
+  el número de registros. Solo entonces borra esa copia y las que quedaran de
+  limpiezas anteriores, porque guardan lo que la limpieza quitó. Si algo falla, la
+  copia se conserva para restaurar la base y el comando se detiene.
 - El informe solo tiene cantidades y queda en el registro de la ejecución con quién
   la aprobó y cuándo. No corre mientras haya un lote en curso.
 - Si un correo archivado vuelve a la bandeja, se clasifica como nuevo; al
@@ -158,13 +186,13 @@ Estos modos no escriben el Excel ni mueven correos. Se ejecutan con Python:
 
 ```powershell
 # Lista los candidatos de la bandeja, sin abrirlos
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --scan-inbox --days 30
+.\.venv\Scripts\python.exe -m mail_invoices.main --scan-inbox --days 30
 
 # Extrae los datos de un archivo guardado en el equipo (XML, PDF o ZIP)
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --analyze-file C:\ruta\factura.pdf
+.\.venv\Scripts\python.exe -m mail_invoices.main --analyze-file C:\ruta\factura.pdf
 
 # Simula la clasificación de carpetas y compara con el Excel, sin escribirlo
-.\.venv\Scripts\python.exe -m mail_invoices.main --config config\settings.yaml --classify-invoices --days 30 --candidate-text NUMERO_FACTURA
+.\.venv\Scripts\python.exe -m mail_invoices.main --classify-invoices --days 30 --candidate-text NUMERO_FACTURA
 ```
 
 - `--analyze-file` muestra el método usado (`xml`, `pdf_text`, `ocr`), los campos
@@ -183,9 +211,9 @@ Se abre en el navegador en `http://127.0.0.1:<puerto libre>/` y se cierra al
 terminar, con el mismo estilo del panel del cierre mensual y tema claro u oscuro.
 Con `invoices -Red` también se puede revisar y aprobar desde tus dispositivos
 emparejados de la red de casa, en `https://<dirección del equipo>:8768/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)).
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)).
 Una aprobación desde otro dispositivo guarda el aprobador con el dispositivo, por
-ejemplo «Santi (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
+ejemplo «Ana (desde Celular)». Antes de aprobar, la revisión termina sin ejecutar
 si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **Cada correo es una tarjeta** con sus avisos, la carpeta destino y sus facturas
@@ -202,16 +230,27 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Cabecera y barra.** La cabecera muestra solo el nombre del Excel (la ruta
   completa aparece al pasar el cursor). «Seleccionar correos aptos» está encima de
   la lista; la barra fija de abajo deja «Aprobado por», «Cerrar sin ejecutar» y
-  «Aprobar y ejecutar», en una sola fila de botones en el móvil.
+  «Aprobar y ejecutar», en una sola fila de botones en el móvil. Con poca altura de
+  pantalla (menos de 500 px, por ejemplo con zoom o el celular en horizontal) la
+  barra deja de estar fija y queda al final de la página.
 - **Advertencias corregibles.** Los campos que Ollama no pudo respaldar y una
   diferencia entre el número del asunto y el del documento se muestran como
   advertencias: contrasta con el PDF y corrige antes de aprobar.
 - **Empresa.** Se sugiere del historial del Excel cuando todas las filas con esa
   razón social usan la misma empresa; si no, se usa la razón social. «Aprobado
   por» se precarga con `approver`.
-- **Validación.** Cada campo se valida al salir de él; al aprobar, un resumen de
-  errores enlaza a cada campo. El servidor vuelve a validar todo y guarda todas las
-  aprobaciones juntas antes de escribir o mover; si algo falla, no guarda ninguna.
+- **Validación.** Cada campo se valida al salir de él con las mismas reglas del
+  servidor: el valor debe leerse sin ambigüedad y la moneda debe ser COP. Al
+  aprobar, un resumen de errores enlaza a cada campo y nombra el correo y, si
+  tiene varias, la factura («Factura X · Factura 2 · Valor: …»). El servidor
+  vuelve a validar todo, nombra el correo y la factura que rechaza, y guarda todas
+  las aprobaciones juntas antes de escribir o mover; si algo falla, no guarda
+  ninguna.
+- **Conexión.** Si el panel deja de responder durante la revisión (por ejemplo,
+  porque terminó la espera de 90 segundos), la página lo dice en ese momento, sin
+  esperar a que intentes aprobar. Una página de una ejecución anterior pide
+  recargarse, y un dispositivo emparejado cuya sesión venció vuelve a la página de
+  emparejamiento.
 - **Duplicados históricos.** Si una factura coincide con una fila del Excel sin
   número, debes decidir: asociar el número a esa fila o agregarla como nueva.
   Si esa fila coincide en razón social y fecha pero su «Valor» no es un número,
@@ -313,6 +352,34 @@ eso existen estos estados y la verificación de cada paso.
 
 ## Acceso al buzón
 
+El buzón de facturas puede ser Microsoft (`invoices.provider: graph`, por defecto)
+o Gmail (`invoices.provider: gmail`). Cada proveedor pide un solo permiso y se
+limita en código a las mismas operaciones:
+
+| Proveedor | Permiso | Sesión local | Destino del token |
+|---|---|---|---|
+| `graph` | `Mail.ReadWrite` | `graph_token_cache.bin` | `graph.microsoft.com` |
+| `gmail` | `gmail.modify` | `gmail_token.json` | `gmail.googleapis.com` |
+
+Con `gmail` no se usa `microsoft.client_id`; el cliente OAuth de escritorio se lee de
+`invoices.gmail_client_secrets` (por defecto
+`.local\MailInvoiceAgent\gmail_client_secret.json`). El cliente de Gmail
+(`gmail_mailbox.py`) solo envía `GET` bajo `/gmail/v1/users/me/` y una única
+escritura, `POST .../messages/{id}/modify` que agrega una etiqueta existente
+(`Label_<número>`) y quita `INBOX`, sin parámetros en la URL. Borrar, enviar,
+mover a la papelera, marcar como leído o crear etiquetas se rechaza antes de
+salir del equipo.
+
+Con Gmail, las carpetas son etiquetas propias que ya existen: un nombre como
+`Facturas/Luz` es una sola etiqueta con ese nombre completo. Créalas tú en Gmail
+antes de usarlas; el agente nunca crea etiquetas y, si la etiqueta del destino no
+existe, se detiene antes de mover nada. Archivar un correo le agrega la etiqueta de
+destino y le quita `INBOX`, conservando sus demás etiquetas, y se verifica después.
+Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`. El
+inicio de sesión es el mismo comando, `login -Mailbox facturas`; con Gmail abre el
+navegador, comprueba que Google concedió solo `gmail.modify` y guarda
+`gmail_token.json` únicamente si pudo leer la cuenta.
+
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
 `POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
@@ -350,6 +417,8 @@ personales: no las subas a Git.
 
 **Verificado con datos reales**
 
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lotes completos supervisados en el buzón real: inicio de sesión, lectura,
   revisión en el panel, registro en el Excel y movimiento verificado.
 - Simulación de carpetas con el buzón real por Graph.
@@ -363,6 +432,10 @@ personales: no las subas a Git.
   carpetas distintas, sobre todo entre subcarpetas de Compras. Restringir la
   respuesta de Ollama a la lista de carpetas no cambió el resultado (el modelo
   nunca propuso una carpeta inexistente) y no se aplicó.
+
+**Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
+(`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento
+y verificación. Solo está cubierto por pruebas con respuestas simuladas.
 
 **Cubierto por pruebas** (`pytest tests\mail_invoices`): Graph simulado (lista de
 operaciones permitidas, reintentos, errores de carpetas, límite de mensajes

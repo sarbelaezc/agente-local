@@ -24,10 +24,18 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 ```text
 src/
   shared/          lo que usan ambas funcionalidades; no depende de ninguna
-    storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA)
+    storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA) y aviso si queda
+                     dentro de OneDrive mientras OneDrive está en ejecución
+    config.py        configuracion.yaml y secretos.yaml: lectura, secciones
+                     compartidas (ollama, microsoft) y la vista que lee cada
+                     funcionalidad; da al lanzador la URL y el modelo de Ollama
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
-    run_log.py       registro por ejecución, conserva los 10 más recientes
+    run_log.py       registro por ejecución, conserva los 10 más recientes; líneas
+                     solo para la terminal (el código de emparejamiento) y el
+                     «Punto de parada» de un error
     pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
+    gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
+                     de Gmail como parámetro
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
                      CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
                      en la red, sesión de un dispositivo emparejado
@@ -35,39 +43,58 @@ src/
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
     pairing.html     página de emparejamiento
-  monthly_close/   cierre mensual (Graph, Gmail, extractos, panel)
-    invesbot.py      informes de Invesbot: lectura de los PDF, cifras del período y
-                     aportes por corregir, sin tocar la base
-    store.py         base local (close.sqlite3): esquema y migraciones, avisos,
-                     reglas, decisiones, titulares y estado del panel; la clase
-                     Store reúne los dos módulos siguientes
-    store_credits.py   registros de pagos de créditos y nómina espejo
-    store_statements.py  extractos, informes de Invesbot, series de tarjetas y
-                     cobertura de cada mes
-    domain.py        reglas y tipos comunes (titulares, decisiones, preferencias,
-                     palabras del comercio)
-  mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel)
+    diagnosis.py     formato de «qué falta» (Falta…, Siguiente paso…, sección de la
+                     guía) y comprobación de Ollama local
+  monthly_close/   cierre mensual (Graph, Gmail, extractos, panel); ver la tabla
+  mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel); ver la tabla
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
+  local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
   shared/  monthly_close/  mail_invoices/
 scripts/
   agente-local.ps1          lanzador único
-  bootstrap.ps1             prepara .venv
+  bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
   register-monthly-close.ps1  instala o quita la tarea programada
 config/            solo plantillas; lo personal lo ignora Git
 .local/            datos y configuración locales, ignorados por Git
 ```
+
+Módulos del cierre mensual (`src/monthly_close/`):
+
+| Módulo | Responsabilidad |
+|---|---|
+| `main.py` | Argumentos, comandos, lectura de los buzones, registro de la ejecución y reporte de errores |
+| `diagnosis.py` | Qué falta para el cierre (`check-config`), en orden y sin contactar un buzón |
+| `runtime_config.py` | Lectura de la sección `monthly_close` (con `ollama` y `microsoft`), el hogar y la base; los usan el comando principal y el diagnóstico, sin que este importe a aquel |
+| `mailboxes.py` | Buzones de `monthly_close.mailboxes`: proveedor, sesión, titular y verificación del recorrido |
+| `outlook.py` | Tipos comunes de lectura (`Candidate`) y el error que detiene la lectura |
+| `graph_client.py`, `graph_reader.py` | Cliente de Graph con lista cerrada (solo `GET`), su sesión, y el recorrido de carpetas y avisos |
+| `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
+| `source_reader.py` | Del mensaje en bruto al aviso que se extrae, y la clave de avance de cada carpeta |
+| `extraction.py`, `destinations.py`, `model.py` | Extracción de movimientos con evidencia literal (lectores fijos y Ollama), destinos de las salidas y cliente JSON de Ollama |
+| `rule_suggestions.py` | Sugerencias de reglas y categorías con Ollama, filtradas a lo autorizado |
+| `statements.py` | Lectura, verificación y conciliación de los extractos en PDF |
+| `credit_ledger.py` | Excel de pagos de un crédito como evidencia complementaria |
+| `invesbot.py` | Informes de Invesbot: lectura de los PDF, cifras del período y aportes por corregir, sin tocar la base |
+| `store.py` | Base local (`close.sqlite3`): esquema y migraciones, avisos, reglas, decisiones, titulares y estado del panel; la clase `Store` reúne los dos módulos siguientes |
+| `store_credits.py` | Registros de pagos de créditos y nómina espejo |
+| `store_statements.py` | Extractos, informes de Invesbot, series de tarjetas y cobertura de cada mes |
+| `domain.py` | Reglas y tipos comunes (titulares, decisiones, preferencias, palabras del comercio) |
+| `server.py`, `dashboard.html` | Panel web local del cierre |
 
 Módulos de facturas (`src/mail_invoices/`):
 
 | Módulo | Responsabilidad |
 |---|---|
 | `main.py` | Argumentos, registro de la ejecución y reporte de errores |
+| `diagnosis.py` | Qué falta para las facturas (`--check-config`), en orden y sin contactar el buzón |
 | `batch_workflow.py`, `batch_state.py` | Ejecución recuperable de lotes y sus estados |
 | `batch_review.py` | Qué muestra el panel y las reglas de aprobación, sin interfaz |
 | `review_server.py`, `review.html` | Panel web local de revisión |
 | `batch_cleanup.py` | Limpieza de estados de lotes |
+| `mailbox.py` | Protocolo del buzón de facturas, y apertura e inicio de sesión según `invoices.provider` |
 | `graph_mailbox.py` | Buzón por Graph: carpetas, candidatos, adjuntos, mover y verificar, sesión |
+| `gmail_mailbox.py` | Buzón por Gmail (etiquetas como carpetas), su cliente con lista cerrada (lecturas y mover un correo aprobado) y su sesión |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
@@ -94,9 +121,14 @@ va en `src/shared/`.
   buzones de Graph y Gmail simulados y libros de Excel temporales.
 - `tests/conftest.py` cambia `AGENTE_LOCAL_DATA` a una carpeta temporal en cada
   prueba: ninguna lee ni escribe `.local`.
+- `tests/local_config.py` escribe la configuración de una prueba en esa carpeta:
+  `write_close_settings(ajustes)` recibe los ajustes del cierre como los lee el
+  cierre (`ollama_url`, `graph_client_id`…) y los reparte en sus secciones;
+  `update_close(**claves)` y `write_secrets(...)` cambian solo su parte.
 - Las pruebas del panel usan Chromium con Playwright (lo instala
   `bootstrap.ps1`). Las del lanzador ejecutan PowerShell con un Python y un Ollama
-  simulados.
+  simulados. `tests/shared/test_bootstrap.py` ejecuta `bootstrap.ps1 -SkipInstall` en una
+  copia temporal con un Ollama inalcanzable.
 - Datos sintéticos del cierre: `tests/monthly_close/builders.py` construye un
   movimiento de aviso (`movement`), una línea de extracto (`statement_line`) y las
   respuestas del paso 0 (`settings`); cada prueba indica solo los campos que le
@@ -105,7 +137,7 @@ va en `src/shared/`.
   preferencias configuradas sin repetir la configuración.
 - Titulares del cierre: la fixture automática `two_owners` declara en cada prueba
   los dos titulares de `OWNERS` (`builders.py`), con claves `titular1` y `titular2`
-  y nombres genéricos, como lo haría `runtime.json`. Una prueba que necesite otro
+  y nombres genéricos, como lo haría `monthly_close.owners`. Una prueba que necesite otro
   hogar llama a `monthly_close.domain.configure_owners`. Usa siempre claves y
   nombres genéricos, nunca los de personas reales.
 - Las pruebas del cierre van por tema: `extraction` (leer avisos), `decisions`
@@ -116,7 +148,7 @@ va en `src/shared/`.
   - `new_page(**opciones)` (`tests/conftest.py`) abre una página en un contexto
     nuevo de un único Chromium por ejecución; lanzar uno por prueba costaba cerca
     de un segundo cada vez.
-  - `start_panel(store, model=None)` (`tests/monthly_close/conftest.py`) arranca el
+  - `start_panel(store, model=None, merchant_aliases=None)` (`tests/monthly_close/conftest.py`) arranca el
     panel del cierre y devuelve su URL; se detiene solo al terminar la prueba y su
     cierre no espera medio segundo.
   - Tras abrir o recargar el panel del cierre, espera

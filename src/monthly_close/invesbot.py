@@ -38,6 +38,7 @@ MONTH_NAMES = {number: name for name, number in MONTHS.items() if name != "sptie
 SAVINGS_TRANSFER = "TRASLADO A FONDO DE INVERSION"
 AMOUNT = re.compile(r"(-?)\s*\$\s*(-?)\s*(\d[\d.]*,\d{2})")
 
+
 class ReportError(ValueError):
     """A report that cannot be read exactly; it is reported, never guessed."""
 

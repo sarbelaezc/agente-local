@@ -60,7 +60,7 @@ def test_investment_decision_is_separate_persistent_and_reversible(tmp_path, pre
         assert db.execute(
             "SELECT value FROM audit WHERE action='decision-local-user'",
         ).fetchone()[0] == "investment"
-    with pytest.raises(ValueError, match="categoria de gasto"):
+    with pytest.raises(ValueError, match="categoría de gasto"):
         store.decide(row["id"], "personal")
     store.decide(row["id"], "personal", "Compras")
     assert "personal 1234.56; familiar 0.00; inversiones 0.00" in store.summary("2026-02")
@@ -93,7 +93,7 @@ def test_withdrawals_require_manual_decision_and_apply_correct_expense_totals(
             "SELECT value FROM audit WHERE action='decision-local-user'",
         ).fetchone()[0] == decision
     if decision == "investment_withdrawal":
-        with pytest.raises(ValueError, match="categoria de gasto"):
+        with pytest.raises(ValueError, match="categoría de gasto"):
             store.decide(row["id"], "personal")
     else:
         store.decide(row["id"], "personal")
@@ -350,7 +350,7 @@ def test_own_transfers_and_excluded_accounts_are_not_personal(tmp_path, preferen
         store.decide(events[0]["id"], "personal")
     store.decide(events[0]["id"], "family", "Otros gastos")
     assert store.state()["transactions"][0]["category"] == "Otros gastos"
-    with pytest.raises(ValueError, match="Categoria"):
+    with pytest.raises(ValueError, match="Categoría"):
         store.decide(events[0]["id"], "family", "Inventada")
 
 
@@ -364,6 +364,7 @@ def test_excluded_account_cannot_count_as_personal(tmp_path, preferences, mail):
 
 
 # ---------------------------------------------------------------- step-zero and amount validation
+
 
 @pytest.mark.parametrize("change,error", [
     ({"location": 5}, "Se esperaba texto"),
@@ -409,17 +410,17 @@ def decided_store(make_store):
 
 
 @pytest.mark.parametrize("call,error", [
-    (lambda s: s.scan_checkpoint("scan", "item", "otro"), "reanudacion invalido"),
+    (lambda s: s.scan_checkpoint("scan", "item", "otro"), "reanudación inválido"),
     (lambda s: s.delete_rule(999), "Regla inexistente"),
-    (lambda s: s.decide("a", "inventada"), "Decision no reconocida"),
+    (lambda s: s.decide("a", "inventada"), "Decisión no reconocida"),
     (lambda s: s.decide("a", "personal", exchange_rate="4000"), "solo aplica a movimientos USD"),
     (lambda s: s.decide("a", "personal", currency="EUR"), "corregir COP/USD"),
     (lambda s: s.decide_group("titular1", "com:nadie", "personal"), "sin movimientos por decidir"),
-    (lambda s: s.mark_between_owners("titular1", "com:TIENDA LUNA", "si"), "entre titulares invalida"),
+    (lambda s: s.mark_between_owners("titular1", "com:TIENDA LUNA", "si"), "entre titulares inválida"),
     (lambda s: s.mark_between_owners("titular1", "com:nadie", True), "Destino sin movimientos"),
     (lambda s: s.delete_group_rule("titular1", "com:nadie"), "Regla de destino inexistente"),
-    (lambda s: s.coverage("2026-13", "reviewed", "nota"), "Mes invalido"),
-    (lambda s: s.coverage("2026-10", "cerrado", "nota"), "Estado de cobertura invalido"),
+    (lambda s: s.coverage("2026-13", "reviewed", "nota"), "Mes inválido"),
+    (lambda s: s.coverage("2026-10", "cerrado", "nota"), "Estado de cobertura inválido"),
 ])
 def test_invalid_store_changes_are_refused_and_change_nothing(decided_store, call, error):
     before = decided_store.state()["transactions"]
@@ -476,7 +477,6 @@ def test_a_backup_copy_is_never_overwritten_and_a_locked_old_copy_is_kept(decide
     monkeypatch.setattr(Path, "unlink", unlink)
     decided_store._prune_backups()
     assert decided_store.path.with_name(f"{decided_store.path.name}.backup-20260101T000000000000Z").exists()
-
 
 
 def test_a_statement_duplicate_in_dollars_takes_its_twins_rate_and_a_decided_line_keeps_its_own(make_store):

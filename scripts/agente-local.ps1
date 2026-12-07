@@ -3,13 +3,13 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet(
-        "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup",
+        "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup", "invoices-check-config",
         "owner-account", "payroll-deduction", "merge-category",
         "devices", "lan-firewall"
     )]
     [string]$Command = "serve",
     [string]$DataDir,
-    # titular1, titular2… (as many as runtime.json declares) or hogar; Python checks it.
+    # titular1, titular2… (as many as monthly_close.owners declares) or hogar; Python checks it.
     [ValidatePattern("^(titular[1-9][0-9]?|hogar)$")]
     [string]$Owner,
     [ValidatePattern("^\d{4}$")]
@@ -184,6 +184,12 @@ if ($Command -eq "lan-firewall") {
     }
     exit 0
 }
+function Get-OllamaSettings {
+    # URL and model of the shared ollama section of configuracion.yaml; Python reads the YAML.
+    $lines = @(& $python -m shared.config ollama)
+    if ($LASTEXITCODE -ne 0 -or $lines.Count -ne 2) { throw "No se pudo leer la seccion ollama de configuracion.yaml." }
+    return @("$($lines[0])".Trim().TrimEnd("/"), "$($lines[1])".Trim())
+}
 $python = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) {
     throw "Falta .venv. Ejecuta scripts\bootstrap.ps1."
@@ -191,9 +197,9 @@ if (-not (Test-Path -LiteralPath $python)) {
 # One log per execution in each feature's local data folder; Python keeps the last 10.
 # "login -Mailbox facturas" signs in to the invoice mailbox; the name is reserved for it.
 $invoiceLogin = $Command -eq "login" -and $Mailbox -eq "facturas"
-if ($Command -in @("invoices", "invoices-cleanup") -or $invoiceLogin) {
+if ($Command -in @("invoices", "invoices-cleanup", "invoices-check-config") -or $invoiceLogin) {
     $logDir = Join-Path $localData "MailInvoiceAgent\logs"
-    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -eq "invoices-cleanup") { "cleanup" } elseif ($Resume) { "resume" } else { "batch" }
+    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -eq "invoices-cleanup") { "cleanup" } elseif ($Command -eq "invoices-check-config") { "check-config" } elseif ($Resume) { "resume" } else { "batch" }
 } else {
     $logDir = Join-Path $DataDir "logs"
     $logCommand = $Command
@@ -220,20 +226,20 @@ try {
 
     if ($invoiceLogin) {
         # Opens Microsoft's page in the system browser; the agent never sees the password.
-        if (-not (Test-Path -LiteralPath (Join-Path $root "config\settings.yaml") -PathType Leaf)) {
-            throw "Falta config\settings.yaml con invoices.graph_client_id."
-        }
-        & $python -u -m mail_invoices.main --config "config\settings.yaml" --login --log-file $script:logFile
+        & $python -u -m mail_invoices.main --login --log-file $script:logFile
+        exit $LASTEXITCODE
+    }
+
+    if ($Command -eq "invoices-check-config") {
+        # Says what is missing, in order; no mailbox, no Ollama start, nothing written.
+        & $python -u -m mail_invoices.main --check-config --log-file $script:logFile
         exit $LASTEXITCODE
     }
 
     if ($Command -eq "invoices-cleanup") {
         # Preview by default; -Apply backs up the database and deletes. No Ollama, no mailbox.
-        if (-not (Test-Path -LiteralPath (Join-Path $root "config\settings.yaml") -PathType Leaf)) {
-            throw "Falta config\settings.yaml."
-        }
         $cleanup = @(
-            "-u", "-m", "mail_invoices.main", "--config", "config\settings.yaml", "--cleanup-batches",
+            "-u", "-m", "mail_invoices.main", "--cleanup-batches",
             "--older-than-days", "$OlderThanDays", "--log-file", $script:logFile
         )
         if ($Apply) { $cleanup += "--apply" }
@@ -242,22 +248,12 @@ try {
     }
 
     if ($Command -eq "invoices") {
-        $config = Join-Path $root "config\settings.yaml"
-        if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
-            Copy-Item (Join-Path $root "config\settings.example.yaml") $config
-            throw "Se creo config\settings.yaml. Configura invoices.graph_client_id, el libro e invoices.ollama y repite."
-        }
-        $endpoint = & $python -c (
-            "import sys; from pathlib import Path; from mail_invoices.settings import load_settings; " +
-            "print(load_settings(Path(sys.argv[1])).ollama_url)"
-        ) $config
-        if ($LASTEXITCODE -ne 0 -or -not $endpoint) { throw "No se pudo leer config\settings.yaml." }
-        $endpoint = "$endpoint".Trim().TrimEnd("/")
+        $endpoint = (Get-OllamaSettings)[0]
         $ollamaProcess = Start-SharedOllama $endpoint
         Wait-OllamaModels $endpoint $ollamaProcess | Out-Null
         $mode = if ($Resume) { "--resume-invoice-batch" } else { "--process-invoice-batch" }
         $batch = @(
-            "-u", "-m", "mail_invoices.main", "--config", "config\settings.yaml", $mode,
+            "-u", "-m", "mail_invoices.main", $mode,
             "--batch-size", "$BatchSize", "--days", "$Days", "--log-file", $script:logFile
         )
         if ($Red) { $batch += "--lan" }
@@ -287,16 +283,16 @@ try {
     }
     if ($Command -eq "import") {
         if ($Red) { Assert-PanelOnNetwork }
-        # Its confirmation stays in the run log; a failure still reaches the terminal.
-        & $python -m monthly_close.main check-config --data-dir $DataDir --log-file $script:logFile | Out-Null
+        # Its confirmation stays in the run log; a failure still reaches the terminal. Ollama is
+        # started and checked below, so the gate must not require it to be running already.
+        & $python -m monthly_close.main check-config --skip-ollama --data-dir $DataDir --log-file $script:logFile | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Configuracion no validada; no se inicia la importacion." }
     }
     if ($needsOllama) {
-        $settings = Get-Content -LiteralPath (Join-Path $DataDir "runtime.json") -Raw | ConvertFrom-Json
-        $endpoint = $settings.ollama_url.TrimEnd("/")
+        $endpoint, $model = Get-OllamaSettings
         $ollamaProcess = Start-SharedOllama $endpoint
         $models = Wait-OllamaModels $endpoint $ollamaProcess
-        if (-not ($models | Where-Object { $_.name -ceq $settings.ollama_model })) {
+        if (-not ($models | Where-Object { $_.name -ceq $model })) {
             throw "El modelo configurado no esta instalado. No se descargara automaticamente."
         }
     }

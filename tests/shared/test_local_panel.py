@@ -82,7 +82,19 @@ def test_a_deeply_nested_body_is_refused_with_an_answer(echo):
 
 def test_a_panel_without_its_token_refuses_every_post(echo):
     url = echo(csrf="")
-    assert post(url, "{}", token="").status_code == 403
+    refused = post(url, "{}", token="")
+    assert refused.status_code == 403 and refused.json() == {"error": "Solicitud local no autorizada."}
+
+
+def test_only_a_well_formed_post_with_an_old_token_is_told_to_reload(echo):
+    url = echo()
+    stale = post(url, "{}", token="token-de-otra-ejecucion")
+    assert stale.status_code == 403 and stale.json()["code"] == "csrf"
+    # A request from another origin learns nothing beyond the refusal.
+    foreign = httpx.post(url + "/api/eco", content="{}", trust_env=False, headers={
+        "Origin": "http://evil.example", "X-CSRF-Token": "x", "Content-Type": "application/json",
+    })
+    assert foreign.status_code == 403 and foreign.json() == {"error": "Solicitud local no autorizada."}
 
 
 def _handler(server, headers):

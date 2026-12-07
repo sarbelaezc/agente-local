@@ -214,12 +214,24 @@ def refresh_view(view: dict, messages: list[BatchMessage]) -> dict:
 
 
 def batch_result(messages: list[BatchMessage], failed: bool) -> dict:
-    """What the panel says when the batch ends."""
-    moved = sum(message.state == "moved" for message in messages)
-    others = len(messages) - moved
-    summary = f"{moved} archivado{'s' if moved != 1 else ''} y verificado{'s' if moved != 1 else ''}"
-    if others:
-        summary += f"; {others} pendiente{'s' if others != 1 else ''} o con error"
+    """What the panel says when the batch ends: each outcome on its own, and how to go on."""
+    def count(states: set[str]) -> int:
+        return sum(message.state in states for message in messages)
+
+    moved, started, blocked, unchosen = (
+        count({"moved"}), count(EXECUTABLE), count({"blocked"}), count({"pending"}),
+    )
+    parts = [f"{moved} archivado{'s' if moved != 1 else ''} y verificado{'s' if moved != 1 else ''}"]
+    if started:
+        parts.append(
+            f"{started} aprobado{'s' if started != 1 else ''} sin terminar, que se retoma{'n' if started != 1 else ''} "
+            "con invoices -Resume"
+        )
+    if blocked:
+        parts.append(f"{blocked} bloqueado{'s' if blocked != 1 else ''}, que requiere{'n' if blocked != 1 else ''} una nueva aprobación")
+    if unchosen:
+        parts.append(f"{unchosen} sin seleccionar")
+    summary = "; ".join(parts)
     return {
         "summary": summary, "failed": failed,
         "messages": [
@@ -252,7 +264,7 @@ class LegacyDecisionRequired(ValueError):
 
 def _text(value: object, label: str, limit: int = 300) -> str:
     if not isinstance(value, str) or len(value) > limit:
-        raise ValueError(f"{label} invalido")
+        raise ValueError(f"{label} inválido")
     return value
 
 
@@ -287,7 +299,7 @@ def approve_batch(
     before any side effect, and the batch executes only after this returns.
     """
     if not isinstance(submission, dict):
-        raise ValueError("Aprobacion invalida")
+        raise ValueError("Aprobación inválida")
     approver = " ".join(_text(submission.get("approver", ""), "Aprobador", 100).split())
     # An approval from a paired device of the home network records which one.
     if approver and remote_device.get():
@@ -295,7 +307,7 @@ def approve_batch(
     chosen = submission.get("messages", [])
     choices = submission.get("legacy", {})
     if not isinstance(chosen, list) or not isinstance(choices, dict):
-        raise ValueError("Aprobacion invalida")
+        raise ValueError("Aprobación inválida")
     by_id = {message.conversation: message for message in messages}
     executable = [message for message in messages if message.state in EXECUTABLE]
     if not chosen and not executable:
@@ -306,7 +318,7 @@ def approve_batch(
     approved_at = datetime.now(timezone.utc).isoformat()
     for raw in chosen:
         if not isinstance(raw, dict):
-            raise ValueError("Aprobacion invalida")
+            raise ValueError("Aprobación inválida")
         identifier = raw.get("id")
         message = by_id.get(identifier) if isinstance(identifier, str) else None
         if message is None or message.conversation in seen:
@@ -323,8 +335,12 @@ def approve_batch(
         invoices = []
         for index, values in enumerate(fields):
             if not isinstance(values, dict):
-                raise ValueError("Factura invalida")
-            invoice = reviewed_invoice_from_fields({key: _text(values.get(key, ""), key) for key in FIELDS})
+                raise ValueError("Factura inválida")
+            try:
+                invoice = reviewed_invoice_from_fields({key: _text(values.get(key, ""), key) for key in FIELDS})
+            except ValueError as error:
+                # A batch has many invoices: name the one to fix.
+                raise ValueError(f"«{message.subject[:80]}» · Factura {index + 1}: {error}") from error
             invoices.append(_resolve_legacy(workbook, f"{message.conversation}#{index}", invoice, choices, questions))
         staged.append(replace(
             message, folder=folder, invoices=invoices, approver=approver, approved_at=approved_at,
@@ -339,7 +355,7 @@ def approve_batch(
         ))
     if questions:
         raise LegacyDecisionRequired(questions)
-    # All approvals persist atomically BEFORE any Excel or Outlook side effect.
+    # All approvals persist atomically BEFORE any Excel or mailbox side effect.
     if staged:
         journal.save(staged)
     updated = {message.conversation: message for message in staged}
@@ -378,12 +394,12 @@ def save_classification(
 ) -> int:
     """Keep only the destinations a person confirmed as examples; nothing is moved."""
     if not isinstance(submission, dict) or not isinstance(submission.get("confirmed"), list):
-        raise ValueError("Decisiones invalidas")
+        raise ValueError("Decisiones inválidas")
     approver = _text(submission.get("approver", ""), "Confirmado por", 100)
     examples, confirmed = [], []
     for raw in submission["confirmed"]:
         if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not raw["id"].isdigit():
-            raise ValueError("Decisiones invalidas")
+            raise ValueError("Decisiones inválidas")
         index = int(raw["id"])
         if not 0 <= index < len(report["messages"]):
             raise ValueError("Correo desconocido")

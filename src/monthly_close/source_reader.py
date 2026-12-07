@@ -23,6 +23,7 @@ def checkpoint_key(folder: object, candidate: Candidate, received: str | None) -
         sort_keys=True, ensure_ascii=False,
     ).encode()).hexdigest()
 
+
 MAX_SOURCE_CHARS = 2_000_000
 
 

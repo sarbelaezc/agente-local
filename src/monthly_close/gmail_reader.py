@@ -4,6 +4,7 @@ import base64
 import binascii
 from datetime import datetime, timedelta, timezone
 from email.utils import getaddresses
+from itertools import islice
 from typing import Callable, Iterator
 from urllib.parse import quote
 
@@ -17,6 +18,8 @@ DEFAULT_ORIGIN = "mail.google.com"
 FOLDER = ("Gmail",)
 HISTORY_KEY = "history"
 PAGE_SIZE = 500
+# Most recent messages of the approved senders the pilot looks at, as in the Outlook reader.
+PILOT_WINDOW = 50
 # Messages the person wrote are never notices from a bank.
 OWN_LABELS = {"SENT", "DRAFT"}
 # Gmail search dates are coarse; list one extra day and cut exactly on the received time.
@@ -76,6 +79,7 @@ class GmailSourceReader:
         self.approved_senders = [sender.lower() for sender in approved_senders]
         self.active_folder: tuple[str, ...] | None = FOLDER
         self._received: dict[str, str] = {}
+        self.pilot_window = PILOT_WINDOW
         # Told (checked, total) while message metadata is read, before any notice is visited.
         self.on_listed: Callable[[int, int], None] | None = None
 
@@ -270,6 +274,18 @@ class GmailSourceReader:
             if candidate is not None and candidate.sender == sender:
                 found.append(candidate)
         return found
+
+    def candidate(self) -> Candidate:
+        """Newest authorized notice among the latest messages of the approved senders (spam and trash included)."""
+        identifiers = list(islice(self._ids(self._query(None)), self.pilot_window))
+        for _stamp, message in sorted(self._candidates(identifiers, None), key=lambda item: item[0], reverse=True):
+            candidate = self._authorized(message)
+            if candidate is not None:
+                return candidate
+        raise OutlookError(
+            f"No hay avisos de remitentes autorizados entre los {self.pilot_window} más recientes "
+            "de Gmail. No se buscan ni abren mensajes fuera de esa lista."
+        )
 
     def checkpoint_key(self, candidate: Candidate) -> str:
         return checkpoint_key(self.active_folder, candidate, self._received.get(candidate.item_id))

@@ -17,11 +17,13 @@ from mail_invoices.classification import simulate_classification
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
 from mail_invoices.graph_mailbox import (
-    MailboxError, MessageChanged, discover_folders, move_registered_message, open_mailbox,
+    MailboxError, MessageChanged, discover_folders, move_registered_message,
     verify_destination, verify_unchanged,
 )
+from mail_invoices.mailbox import open_mailbox
 from mail_invoices.review_server import ReviewPanel
 from shared.lan_access import LanAccess
+from shared.run_log import console
 from mail_invoices.settings import MailSettings, is_excluded_sender
 from mail_invoices.workbook import InvoiceWorkbook, WorkbookError
 
@@ -106,7 +108,7 @@ def _active_messages(
 def _forget_pending_out_of_inbox(
     stored: dict[str, BatchMessage], seen: set[str], mailbox, journal: BatchStateStore,
 ) -> None:
-    """Drop saved pending messages that someone moved or deleted in Outlook.
+    """Drop saved pending messages that someone moved or deleted in the mailbox.
 
     The search returns only part of the inbox (a date range and a batch size), so a
     pending message it missed is looked up: it stays while it is still in the inbox.
@@ -225,7 +227,7 @@ def process_invoice_batch(
     if not 1 <= batch_size <= MAX_BATCH:
         raise ValueError(f"Los lotes controlados admiten entre 1 y {MAX_BATCH} correos")
     # Checked before the mailbox opens: a network that is not private stops the run here.
-    network = LanAccess("facturas", announce=progress) if lan else None
+    network = LanAccess("facturas", announce=console) if lan else None
     settings.attachments_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="invoice-batch-", dir=settings.attachments_dir) as run_dir:
         return _process_invoice_batch(
@@ -248,7 +250,7 @@ def _process_invoice_batch(
             progress("Sin correos pendientes para retomar; no se abre el buzón.")
             print(to_json({"messages": [], "message": "No hay correos pendientes"}))
             return 0
-        # One Graph session per run, always closed, including cancellation.
+        # One mailbox session per run, always closed, including cancellation.
         with open_mailbox(settings) as mailbox:
             if resume:
                 progress(f"Retomando {_plural(len(active), 'correo guardado', 'correos guardados')}.")

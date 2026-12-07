@@ -14,6 +14,7 @@ from mail_invoices.ocr import TesseractOcr
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
 
+
 def classify_invoices(
     settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
     candidate_text: str | None = None,
@@ -59,11 +60,14 @@ def review_classification(report: dict, store, approver: str) -> None:
 
 def login(settings: MailSettings) -> int:
     """Sign in to the invoice mailbox in the system browser; the agent never sees the password."""
-    from mail_invoices.graph_mailbox import interactive_login, token_cache_path
+    from mail_invoices import mailbox
 
-    account = interactive_login(settings.graph_client_id, settings.graph_authority, token_cache_path())
+    account = mailbox.login(settings)
+    service, permission = (
+        ("Gmail", "gmail.modify") if settings.provider == "gmail" else ("Microsoft", "Mail.ReadWrite")
+    )
     print(
-        f"Sesion de Microsoft para facturas guardada para {account}. Permiso: Mail.ReadWrite; "
+        f"Sesión de {service} para facturas guardada para {account}. Permiso: {permission}; "
         "el agente solo lee correos y mueve los aprobados.",
         flush=True,
     )
@@ -150,7 +154,8 @@ def scan_inbox(settings: MailSettings, days: int) -> int:
     """Read-only: lists invoice candidates from the inbox without opening messages."""
     from datetime import date
 
-    from mail_invoices.graph_mailbox import open_mailbox, scan_candidates
+    from mail_invoices.graph_mailbox import scan_candidates
+    from mail_invoices.mailbox import open_mailbox
 
     with open_mailbox(settings) as mailbox:
         candidates = scan_candidates(mailbox, days, date.today())

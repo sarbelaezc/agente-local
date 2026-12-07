@@ -14,6 +14,7 @@ from mail_invoices.review import (
 from mail_invoices.settings import load_settings
 from mail_invoices.workbook import InvoiceWorkbook
 
+
 def test_review_fields_are_converted_and_validated():
     invoice = reviewed_invoice_from_fields(review_fields())
     assert invoice.issued == date(2026, 10, 27)
@@ -105,10 +106,11 @@ def test_company_suggestions_use_only_unanimous_history(tmp_path):
 def test_approver_is_loaded_from_config(tmp_path):
     config = tmp_path / "config.yaml"
     config.write_text(
-        "graph_client_id: 11111111-2222-3333-4444-555555555555\n"
-        "workbook: book.xlsx\n"
-        "backup_dir: backups\n"
-        "approver: '  Persona   Aprobadora '\n",
+        "microsoft: {client_id: 11111111-2222-3333-4444-555555555555}\n"
+        "invoices:\n"
+        "  workbook: book.xlsx\n"
+        "  backup_dir: backups\n"
+        "  approver: '  Persona   Aprobadora '\n",
         encoding="utf-8",
     )
     assert load_settings(config).approver == "Persona Aprobadora"

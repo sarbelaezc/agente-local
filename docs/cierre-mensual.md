@@ -48,7 +48,7 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
 4. **Totales.** El panel suma solo lo decidido, con enteros en centésimas, nunca
    con aritmética del modelo.
 
-**Titulares.** El hogar tiene uno o más titulares, declarados en `runtime.json`
+**Titulares.** El hogar tiene uno o más titulares, declarados en `monthly_close.owners`
 (ver [titulares del hogar](configuracion.md#titulares-del-hogar)). Cada uno tiene
 una clave fija por su orden en la lista (`titular1`, `titular2`…) y el nombre que
 le pongas, que es el que muestra el panel. Cada movimiento pertenece a un titular:
@@ -75,13 +75,16 @@ que estén todos. Se confirma de dos formas:
 - **Conciliado** (automático): el agente lo marca cuando los extractos de todos
   los titulares cuadran. Ver [Conciliación automática del mes](#conciliación-automática-del-mes).
 - **Revisado** (manual): lo marcas tú en el panel, con una nota de conciliación.
+  La línea de cobertura dice qué falta en el mes («Falta: 2 movimientos por
+  decidir y 1 aviso sin extraer»). Con avisos sin extraer no se puede marcar; con
+  movimientos por decidir, el panel pregunta antes de marcarlo.
 
 Un movimiento nuevo en un mes conciliado o revisado lo devuelve a parcial.
 
 ## Primer uso
 
-Con la [configuración](configuracion.md#4-cierre-mensual-runtimejson-y-paso-0)
-completa (paso 0, `runtime.json`, sesión y recorrido validado):
+Con la [configuración](configuracion.md#6-cierre-mensual-monthly_close-y-paso-0)
+completa (paso 0, `configuracion.yaml`, sesión y recorrido validado):
 
 1. Aprueba en el panel las direcciones exactas de los avisos de tu banco. Una
    dirección con comodín (`*`) se rechaza.
@@ -107,7 +110,7 @@ de sesión de Google y esperan 15 minutos antes de leer (ver
 [Buzones de Gmail](#buzones-de-gmail)).
 
 Con `import -Red` el panel que se abre al terminar queda también disponible para tus
-[dispositivos emparejados](configuracion.md#11-paneles-desde-otros-dispositivos-opcional);
+[dispositivos emparejados](configuracion.md#12-paneles-desde-otros-dispositivos-opcional);
 la dirección y los códigos aparecen en la ventana de terminal del panel. Si ya hay un
 panel abierto sin `-Red`, se detiene antes de importar. Si el equipo no está en una
 red privada, lo importado se conserva, el panel no se abre y el comando termina con
@@ -142,8 +145,8 @@ error.
   guardar la posición del buzón. Un 403 por cualquier otro motivo, como falta de
   permisos, detiene la ejecución sin reintentar.
 - Al terminar de leer los avisos, cada `scan`, `import` o `scheduled` (sin
-  `-ReadOnly`) concilia los extractos si existe `statements.json` e importa los
-  registros de créditos si existe `credit_ledgers.json`. Un fallo en cualquier
+  `-ReadOnly`) concilia los extractos si están configurados (`statement_senders` o
+  `secretos.yaml`) e importa los registros de créditos si hay `credit_ledgers`. Un fallo en cualquier
   paso detiene todo.
 - **Resumen en la terminal.** Al terminar, la terminal muestra una línea por fuente
   (correo, extractos, créditos e Invesbot) y una línea final con los movimientos
@@ -180,8 +183,10 @@ la conciliación. Cada tarjeta muestra el número de movimientos, el rango de fe
 el total y una pista, con botones que deciden todos sus movimientos a la vez.
 «Decisiones anteriores» va del más reciente al más antiguo.
 
-- **Progreso.** Arriba, «Por decidir» muestra los destinos, los movimientos y el
-  importe pendientes del titular elegido en «Titular».
+- **Progreso.** Arriba, «Por decidir» muestra los destinos del titular elegido
+  en «Titular» y, debajo, los movimientos, el gasto que aún no suma, los
+  ingresos por confirmar (aparte: no son gasto) y las compras en USD sin tasa.
+  La ficha «Por decidir» de Mes y Año usa las mismas cifras y las mismas palabras.
 - **Siguiente tarjeta.** Al decidir un destino o un movimiento, el foco pasa a la
   tarjeta que ocupa ahora su lugar, para seguir con el teclado o sin desplazarte.
 - **Todo o nada.** Si un movimiento no pasa la validación (por ejemplo, una compra
@@ -252,7 +257,7 @@ El botón **Sugerir reglas** (en «Reglas por comercio») propone una categoría
 los comercios de compras pendientes que ninguna regla cubre (hasta 25,
 los más frecuentes primero). Usa el mismo historial y los mismos ejemplos que las
 [sugerencias de categoría](#sugerencias-de-categoría-para-pendientes). Requiere un
-`runtime.json` válido y Ollama activo.
+`configuracion.yaml` válido y Ollama activo.
 
 - Cada sugerencia aparece con el comercio (editable), la categoría y el tipo
   (Gasto personal o Familiar). **Aprobar regla** la guarda como una regla normal,
@@ -273,7 +278,7 @@ y decisiones anteriores, y lo demás queda en «Otros gastos»; la lectura lo av
 En **Decisión**, el botón **Volver a sugerir categorías** recalcula la sugerencia
 para todas las compras pendientes, por ejemplo después de crear reglas o decidir
 más movimientos, o para las que se importaron antes con «Otros gastos». Solo
-preselecciona, sin guardar. Requiere un `runtime.json` válido y Ollama activo.
+preselecciona, sin guardar. Requiere un `configuracion.yaml` válido y Ollama activo.
 
 - Primero, sin Ollama: si una de tus reglas por comercio coincide, se sugiere su
   categoría; si no, y ya decidiste ese mismo comercio como Gasto personal o
@@ -474,7 +479,7 @@ local):
   «Parece un traslado con <titular>…» cuando otro titular tiene un movimiento del
   mismo valor y moneda, con hasta 3 días de diferencia y en sentido contrario (uno
   sale y el otro llega). Lo que llega debe ser un abono a una tarjeta o nombrar al
-  titular que envía por el nombre de `runtime.json`: un ingreso del mismo valor
+  titular que envía por su nombre en `monthly_close.owners`: un ingreso del mismo valor
   pagado por un tercero (un fondo, una aseguradora) no cuenta. Solo informa: no
   marca, no decide ni guarda nada; si es un traslado, pulsa «Entre titulares».
 - **La ficha «Entre titulares» de Hogar** suma cada traslado una sola vez.
@@ -505,7 +510,7 @@ descuentos de nómina no tienen hora.
 
 ## Conciliar extractos
 
-Requiere `statements.json` ([configuración](configuracion.md#6-extractos-créditos-e-informes-de-invesbot-opcional)).
+Requiere `monthly_close.statement_senders` y `secretos.yaml` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
 Se ejecuta con cada `scan` o `import` (sin `-ReadOnly`) y con la tarea programada,
 desde el 1 de enero del año en que empieza la lectura. No hay un comando aparte:
 para conciliar ahora, corre un `import`.
@@ -515,7 +520,7 @@ Fiducuenta, crédito de consumo e hipotecario):
 
 - Se buscan en **todos los buzones** configurados (Outlook por Graph y Gmail por
   la API de Gmail), solo en los correos de los
-  remitentes de `statements.json` y solo los adjuntos con nombre de extracto. En
+  remitentes de `statement_senders` y solo los adjuntos con nombre de extracto. En
   Gmail se piden solo los nombres y tamaños de las partes del correo, nunca su
   texto. Un correo de otro remitente detiene la ejecución. Cada PDF se descifra
   con la contraseña de su titular y se lee en memoria; no se guarda.
@@ -611,7 +616,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   importados de extractos que siguen pendientes (`statement-reclassify`).
 
 **Extractos de Protección** (agrega `afp_proteccion@proteccion.com` a
-`statements.json`; se abren con la misma contraseña del titular). No traen número
+`statement_senders`; se abren con la misma contraseña del titular). No traen número
 de producto, así que el buzón dice de quién es cada uno:
 
 | Producto | Correo | Adjunto | Frecuencia |
@@ -810,7 +815,7 @@ y a las futuras.
 
 **Pagos desde tu registro en Excel.** El extracto de un crédito solo muestra el
 último pago de cada periodo. Si llevas tus pagos en Excel (configurado en
-`credit_ledgers.json`), cada `scan` o `import` (sin `-ReadOnly`) y la tarea
+`monthly_close.credit_ledgers`), cada `scan` o `import` (sin `-ReadOnly`) y la tarea
 programada los importan después de conciliar los extractos. No hay un comando
 aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 
@@ -865,7 +870,7 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
 importa pendiente la cuota que muestra su extracto y su saldo aparece en
 «Créditos». Si después configuras su registro, el registro manda, como arriba.
 
-**Crédito saldado.** Puedes dejarlo en `credit_ledgers.json` o quitarlo, junto con
+**Crédito saldado.** Puedes dejarlo en `credit_ledgers` o quitarlo, junto con
 su Excel. Las cuotas que su registro ya importó se conservan con sus decisiones, y
 los extractos de los periodos que el registro cubrió (hasta su último pago
 importado) nunca vuelven a importar esas cuotas. Si llega un extracto de un periodo
@@ -885,7 +890,7 @@ lista. Decisiones e importes no cambian; las sugerencias conservan su origen.
 
 ## Cierre y tarea programada
 
-La [tarea programada](configuracion.md#9-tarea-programada-del-cierre-opcional)
+La [tarea programada](configuracion.md#10-tarea-programada-del-cierre-opcional)
 corre el **día 2 de cada mes a las 22:00** y cierra el mes anterior, así ya llegaron
 los avisos de las compras de su último día. Si el equipo estaba apagado o sin tu
 sesión de Windows, corre en cuanto lo enciendas e inicies sesión.
@@ -925,8 +930,10 @@ aprobar):
 .\scripts\agente-local.ps1 pilot             # además propone movimientos
 ```
 
-Toma el aviso autorizado más reciente entre los últimos mensajes de cada carpeta
-del Outlook del primer titular, sin recorrer el histórico. Repetirlo no duplica nada.
+Toma el aviso autorizado más reciente entre los últimos 50 mensajes del buzón
+principal, sin recorrer el histórico: cada carpeta del Outlook del primer titular o,
+si no tiene Outlook, los mensajes de sus remitentes aprobados en su Gmail (Spam y
+Papelera incluidos, solo lectura). Repetirlo no duplica nada.
 
 Si PowerShell no permite scripts, la entrada de Python equivalente es
 (requiere Ollama activo para los comandos que lo usan):
@@ -942,9 +949,10 @@ $env:PYTHONPATH = "src"
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
 equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
-[Paneles desde otros dispositivos](configuracion.md#11-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
+[Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
-desplazarte. Todo se muestra en la moneda del cierre (COP): las compras en
+desplazarte, salvo con poca altura de pantalla (zoom o celular en horizontal),
+donde se desplazan con la página para no tapar el contenido. Todo se muestra en la moneda del cierre (COP): las compras en
 dólares cuentan con la tasa que les pusiste al decidirlas, y las que aún no la
 tienen esperan en **Decisión**, sin sumar a los totales. No hay selector de
 moneda: una vista en USD solo mostraría esas compras sin tasa. La
@@ -957,8 +965,24 @@ navegador recuerda que lo cerraste, igual que el tema; en otro dispositivo, o
 con otra dirección, como la de `-Red`, aparece de nuevo hasta cerrarlo allí. El
 aviso del formulario de configuración inicial no se puede cerrar.
 
-Si la base de datos local no responde (por ejemplo, la usa otra ejecución), el
-panel muestra el error y pide recargar en vez de quedarse sin respuesta.
+Cuando algo falla, el panel dice qué pasó con el cambio:
+
+- **Base de datos ocupada** (por ejemplo, la usa otra ejecución): muestra el
+  motivo y pide recargar en vez de quedarse sin respuesta. Si un cambio no se
+  guardó, lo dice con el motivo del servidor.
+- **Cambio guardado sin conciliar.** Si la decisión se guardó pero no se pudo
+  recalcular la cobertura de los meses, el panel dice que se guardó y que la
+  cobertura se recalcula con el próximo cambio o escaneo.
+- **Vista sin actualizar.** Si un cambio se guardó pero no se pudo volver a
+  cargar la vista, el panel conserva lo que mostraba y avisa que puede estar
+  desactualizado.
+- **Sin conexión con el panel** (la terminal se cerró o se cortó la red): dice
+  que no se sabe si el cambio se guardó y que lo compruebes con «Actualizar».
+- **Panel reiniciado.** Una pestaña abierta antes de reiniciar el panel tiene el
+  token de la ejecución anterior: el primer cambio se rechaza, el panel carga el
+  token nuevo y pide repetir el cambio.
+- **Sesión de red vencida.** En un dispositivo emparejado, el panel vuelve a la
+  página de emparejamiento.
 
 Los cambios del panel se animan para que se vea qué pasó: una lista o un detalle
 se despliega desde su título y se pliega de vuelta en él; al abrir la lista de
@@ -977,8 +1001,10 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   **Ingresos** (con barra por tipo de ingreso cuando hay más de uno, también en
   Hogar), **Balance** (con una barra que dice qué parte del gasto cubren los
   ingresos: verde si el balance es a favor, roja si es en contra; el texto lo
-  dice igual) y **Por decidir** (lleva a Decisión; solo aparece si
-  queda algo pendiente, y sin ella las otras tres van en una fila). Debajo, en
+  dice igual) y **Por decidir** (cuenta destinos, como Decisión, con los
+  movimientos, el gasto, los ingresos por confirmar y las compras en USD sin tasa
+  debajo; lleva a Decisión; solo aparece si queda algo pendiente, y sin ella las
+  otras tres van en una fila). Debajo, en
   fichas pequeñas y solo si existen: primero lo que toca el gasto (retiro en
   efectivo, abonos de terceros) y luego lo que queda fuera (pagos a tarjetas,
   movimientos entre titulares, inversiones). Cada ficha lleva el nombre con la
@@ -996,7 +1022,10 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
   (tocar una categoría abre su detalle), acumulado, días de la semana, ingresos,
   pagos por tarjeta y comercios frecuentes. «Comercios frecuentes»
   agrupa variantes del mismo comercio (por ejemplo `UBER RIDES` y `UBER *TRIP`
-  como «Uber»); lo guardado conserva el texto del aviso. «Pagos por tarjeta»
+  como «Uber») con los nombres de `monthly_close.merchant_aliases` (ver
+  [configuración](configuracion.md#6-cierre-mensual-monthly_close-y-paso-0)), y
+  los pagos por Bold, Wompi o Mercado Pago bajo la pasarela con el comercio entre
+  paréntesis; lo guardado conserva el texto del aviso. «Pagos por tarjeta»
   nombra cada tarjeta por sus dígitos («Tarjeta *1234»), y los nombres que el
   aviso escribe en minúscula se muestran con mayúscula inicial.
 - **Medio de pago.** El encabezado de «Gasto por categoría» tiene el interruptor
@@ -1086,7 +1115,8 @@ visuales > Efectos de animación), el panel cambia sin animaciones.
 - Los botones, selectores y campos tienen al menos 44 px de alto para tocarlos
   sin errores, y los campos usan letra de 16 px para que el teléfono no acerque
   la vista al escribir.
-- El titular y las pestañas siguen visibles al desplazarte.
+- El titular y las pestañas siguen visibles al desplazarte, salvo con poca altura
+  de pantalla (menos de 500 px), donde se desplazan con la página.
 - Los botones de una decisión van en dos columnas; si sobra uno, ocupa la fila
   completa.
 - Las listas con barras muestran el nombre completo en su propia línea.
@@ -1108,6 +1138,31 @@ responde solo a sí mismo (Host, Origin y token por ejecución) y, con `-Red`, s
 dispositivos emparejados con su sesión vigente.
 
 ## Lectura de los buzones
+
+El **buzón principal** es el Outlook del primer titular si lo tiene; si no, el primer
+buzón de ese titular en `mailboxes`. Lo leen por defecto `pilot` y las comprobaciones;
+un `mailboxes` sin ningún buzón del primer titular se rechaza («Falta un buzón del
+primer titular en mailboxes.»).
+
+`microsoft.client_id` y `microsoft.authority` solo se exigen cuando algún buzón es de
+Outlook: un cierre solo con Gmail no necesita la app de Azure. Cada buzón se
+verifica con su propia clave: `verified` en Gmail y `folder_scan_verified` en
+Outlook; `scan`, `import` y `check-config` nombran los buzones que aún faltan.
+
+`check-config` dice exactamente qué falta y qué hacer: imprime una sola línea
+`Falta <qué>. Siguiente paso: <acción> (docs/configuracion.md#<sección>)` en el
+canal de errores y termina con código 1 (el lanzador lo trata como bloqueo antes de
+importar). Revisa, en este orden: `configuracion.yaml`; `microsoft.client_id` (ausente o con el
+valor de la plantilla, si algún buzón es de Outlook); el archivo de cliente de Google
+de cada buzón de Gmail; la sesión guardada de cada buzón (`login -Mailbox <nombre>`);
+el paso 0 y los remitentes aprobados; los buzones sin verificar, con su clave; y
+Ollama, que debe responder y tener el modelo. Solo mira archivos locales, la base y
+el Ollama local: no contacta ningún buzón. Sin faltantes, muestra el mensaje de
+éxito de siempre. La opción `--skip-ollama` omite esa última comprobación: el
+lanzador la usa antes de `import` (también con `-ReadOnly`) y
+`register-monthly-close.ps1` la usa al registrar la tarea, porque el lanzador
+inicia Ollama y comprueba el modelo después; así `import` funciona con Ollama
+apagado. `.\scripts\agente-local.ps1 check-config` sí lo comprueba.
 
 ### Outlook (Microsoft Graph)
 
@@ -1300,6 +1355,8 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
+  funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
   remitentes autorizados, totales coincidentes; importaciones de 2026 con Ollama.
 - Lectura incremental (2026-11-16): primera sincronización de Outlook y Gmail en
@@ -1440,12 +1497,14 @@ archivos de la carpeta nunca se tocan.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
-- Titulares declarados en `runtime.json` y migración de sus claves anteriores
+- Titulares declarados en `monthly_close.owners` y migración de sus claves anteriores
   (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.
 - Un `deltaLink` o un `historyId` caducados con datos reales.
+- Cierre solo con Gmail (sin Outlook para el primer titular, incluido `pilot`): verificado
+  solo con pruebas sintéticas; falta validarlo con datos reales.
 - Cierre el día 2 del mes siguiente: verificado solo con pruebas; la primera
   ejecución real será la del 2 de enero de 2027, que cierra 2026-12.
 - Pista de traslado entre titulares en un pendiente real: hoy no hay pendientes

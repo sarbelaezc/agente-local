@@ -12,8 +12,9 @@
     :root {
       color-scheme: light;
       --bg: #f6f5f2; --surf: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --mut: #68675f;
-      --line: #e6e5e0; --soft: #efeeea;
-      --acc: #2a78d6; --good: #1a7f4b; --warn: #8a5200; --bad: #b42318;
+      /* Text and pill colours keep at least 4.5:1 on their backgrounds, and field borders 3:1 (WCAG AA). */
+      --line: #e6e5e0; --soft: #efeeea; --field-border: #8a8984;
+      --acc: #1f63b5; --good: #146b3f; --warn: #8a5200; --bad: #b42318;
       --good-soft: color-mix(in srgb, var(--good) 13%, var(--surf));
       --warn-soft: color-mix(in srgb, #eda100 18%, var(--surf));
       --bad-soft: color-mix(in srgb, var(--bad) 11%, var(--surf));
@@ -26,8 +27,8 @@
       :root {
         color-scheme: dark;
         --bg: #121211; --surf: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --mut: #a3a29a;
-        --line: #2b2b29; --soft: #242422;
-        --acc: #3987e5; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84;
+        --line: #2b2b29; --soft: #242422; --field-border: #75746c;
+        --acc: #6aa5ee; --good: #4cc38a; --warn: #e0a13a; --bad: #ff8f84;
       }
     }
     * { box-sizing: border-box; }
@@ -56,6 +57,7 @@
     .alert.good { background: var(--good-soft); }
     .alert h2 { margin: 0 0 6px; font-size: 15px; }
     .alert ul { margin: 0; padding-left: 20px; }
+    .alert p { margin: 0 0 6px; }
     .alert a { color: inherit; font-weight: 600; }
 
     .card { margin: 0 0 12px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surf); }
@@ -81,7 +83,7 @@
     .field { display: grid; gap: 4px; min-width: 0; align-content: start; }
     .field label, .field .label { font-weight: 600; font-size: 13.5px; }
     .field input, .field select {
-      width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px;
+      width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--field-border); border-radius: 10px;
       background-color: var(--bg); color: var(--ink);
     }
     .field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--bad); background: var(--bad-soft); }
@@ -134,7 +136,13 @@
       .bar-actions .button { min-height: 44px; padding: 8px 12px; font-size: 13.5px; }
       .bar-actions .primary { font-size: 15px; }
     }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    /* With little height (zoom, a phone held sideways) a fixed bar would cover most of the
+       screen: it goes to the end of the page instead. */
+    @media (max-height: 500px) {
+      .bar { position: static; backdrop-filter: none; }
+      .shell { padding-bottom: 16px; }
+      html { scroll-padding-bottom: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -159,7 +167,7 @@
     <div id="cards"></div>
   </main>
 
-  <div class="bar" id="bar">
+  <aside class="bar" id="bar" aria-label="Aprobación del lote">
     <div class="bar-inner">
       <div>
         <p class="summary" id="summary">Ningún correo seleccionado</p>
@@ -175,7 +183,7 @@
         <button type="button" class="button primary" id="approve">Aprobar y ejecutar</button>
       </div>
     </div>
-  </div>
+  </aside>
 
   <script>
     "use strict";
@@ -197,12 +205,23 @@
     function plural(count, one, many) { return `${count} ${count === 1 ? one : many}`; }
     function announce(text) { const box = $("status"); box.replaceChildren(el("p", "alert", text)); }
 
+    // The panel's JSON answer, or an Error with the server's reason. A device whose network
+    // session ended goes back to pairing; a network failure gets error.network.
     async function api(path, body) {
-      const response = await fetch(path, body === undefined ? {} : {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf },
-        body: JSON.stringify(body),
-      });
+      let response;
+      try {
+        response = await fetch(path, body === undefined ? {} : {
+          method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        const error = new Error("No hay conexión con el panel local. Revisa la terminal: si el panel se cerró, vuelve a ejecutar el lote");
+        error.network = true;
+        throw error;
+      }
       const data = await response.json().catch(() => ({ error: "Respuesta no válida del panel." }));
+      if (response.status === 401 || data.code === "pairing") { location.replace("/emparejar"); throw new Error(data.error || "Empareja este dispositivo."); }
+      if (data.code === "csrf") data.error = "Esta página es de una ejecución anterior del panel: recárgala";
       if (!response.ok) { const error = new Error(data.error || "No se pudo completar la acción."); error.data = data; throw error; }
       return data;
     }
@@ -259,7 +278,11 @@
       head.append(tags);
       box.append(head);
       const warnings = [];
-      if (invoice.rejected_fields.length) warnings.push([`Ollama propuso valores sin respaldo en el documento para: ${invoice.rejected_fields.join(", ")}. Complétalos con el PDF.`, "warn"]);
+      if (invoice.rejected_fields.length) {
+        // The page names fields as the form does, never by their internal key.
+        const labels = invoice.rejected_fields.map((key) => (FIELDS.find(([name]) => name === key) || [key, key])[1].toLocaleLowerCase("es"));
+        warnings.push([`Ollama propuso valores sin respaldo en el documento para: ${labels.join(", ")}. Complétalos con el PDF.`, "warn"]);
+      }
       if (invoice.model_error) warnings.push([`Ollama no respondió: ${invoice.model_error}`, "warn"]);
       const extra = notes(warnings);
       if (extra) box.append(extra);
@@ -337,6 +360,21 @@
       return message.folder ? `Sugerida: ${message.folder} (${message.reason}).` : `Sin carpeta sugerida: ${message.reason}.`;
     }
 
+    // A card's notices for the message's current state; rebuilt on every check-in, so an
+    // error that stops the batch shows on its card and a solved one goes away.
+    function messageNotes(message, editable) {
+      const items = [];
+      if (message.state === "blocked") items.push(["Corrige el conflicto en Excel o en los datos. Seleccionarlo y ejecutar pide una nueva aprobación.", "warn"]);
+      for (const error of message.errors) items.push([error, "bad"]);
+      for (const warning of message.warnings) items.push([warning, "warn"]);
+      if (message.last_error) items.push([`Último error: ${message.last_error}`, "bad"]);
+      if (message.editable && !message.selectable) items.push(["No se puede aprobar mientras tenga errores de extracción. Revísalo en tu correo.", "bad"]);
+      if (message.reason && !editable) items.push([folderSuggestion(message), ""]);
+      const list = notes(items);
+      if (list) list.dataset.role = "notes";
+      return list;
+    }
+
     function batchCard(message) {
       const card = el("article", "card");
       card.dataset.id = message.id;
@@ -349,7 +387,11 @@
       // A message with extraction errors stays locked whatever the phase does to other controls.
       if (choose.disabled) choose.dataset.locked = "true";
       choose.setAttribute("aria-label", `Aprobar «${message.subject}» con sus ${plural(message.invoices.length, "factura", "facturas")}`);
-      choose.addEventListener("change", () => { card.classList.toggle("chosen", choose.checked); updateSummary(); });
+      choose.addEventListener("change", () => {
+        card.classList.toggle("chosen", choose.checked);
+        if (!choose.checked) clearErrors(card);
+        updateSummary();
+      });
       if (!message.editable) choose.hidden = true;
       const hit = el("label", "choose-hit");
       hit.append(choose);
@@ -366,15 +408,8 @@
       pill.hidden = message.state === "pending";
       head.append(hit, titles, pill);
       card.append(head);
-      const items = [];
-      if (message.state === "blocked") items.push(["Corrige el conflicto en Excel o en los datos. Seleccionarlo y ejecutar pide una nueva aprobación.", "warn"]);
-      for (const error of message.errors) items.push([error, "bad"]);
-      for (const warning of message.warnings) items.push([warning, "warn"]);
-      if (message.last_error) items.push([`Último error: ${message.last_error}`, "bad"]);
-      if (message.editable && !message.selectable) items.push(["No se puede aprobar mientras tenga errores de extracción. Revísalo en Outlook.", "bad"]);
-      if (message.reason && !editable) items.push([folderSuggestion(message), ""]);
-      const list = notes(items);
-      if (list) { list.dataset.role = "notes"; card.append(list); }
+      const list = messageNotes(message, editable);
+      if (list) card.append(list);
       if (editable) {
         const select = folderSelect(`d-${message.id}`.replace(/[^\w-]/g, "_"), state.view.folders, message.folder, false);
         select.addEventListener("blur", () => checkField(select));
@@ -486,8 +521,9 @@
       const key = input.dataset.key;
       if (!value) return setError(input, input.tagName === "SELECT" ? "Elige una carpeta existente." : "Completa este dato.");
       if (key === "issued" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return setError(input, "Usa una fecha válida.");
-      if (key === "amount" && !/\d/.test(value)) return setError(input, "Escribe el valor de la factura.");
-      if (key === "currency" && !/^[A-Za-z]{3}$/.test(value)) return setError(input, "Usa el código de 3 letras, por ejemplo COP.");
+      // The same rules the server applies, so an approval is not refused after the fact.
+      if (key === "amount" && parseMoney(value) === null) return setError(input, "No se reconoce el valor: usa números con un solo tipo de separador decimal.");
+      if (key === "currency" && value.toUpperCase() !== "COP") return setError(input, "Solo se registran facturas en COP.");
       return setError(input, "");
     }
 
@@ -512,11 +548,15 @@
         const select = card.querySelector("select");
         const problem = checkField(select);
         if (problem) problems.push({ ...problem, message: `${card.querySelector("h2").textContent}: ${problem.message}` });
-        const invoices = [...card.querySelectorAll(".invoice")].map((box) => {
+        const subject = card.querySelector("h2").textContent;
+        const blocks = card.querySelectorAll(".invoice");
+        const invoices = [...blocks].map((box, index) => {
           const values = {};
+          // With several emails and invoices, a bare field name does not say which one to fix.
+          const where = blocks.length > 1 ? `${subject} · Factura ${index + 1}` : subject;
           for (const input of box.querySelectorAll("input[data-key]")) {
             const issue = checkField(input);
-            if (issue) problems.push({ ...issue, message: `${input.labels[0].textContent}: ${issue.message}` });
+            if (issue) problems.push({ ...issue, message: `${where} · ${input.labels[0].textContent}: ${issue.message}` });
             values[input.dataset.key] = input.value.trim();
           }
           return values;
@@ -554,12 +594,27 @@
 
     // ---------------------------------------------------------------- actions
 
+    // The confirmation before running the batch: each chosen email with its folder and total.
+    function approvalPlan(payload) {
+      const lines = payload.messages.map((chosen) => {
+        const message = state.view.messages.find((m) => m.id === chosen.id);
+        const total = chosen.invoices.reduce((sum, invoice) => sum + Number(parseMoney(invoice.amount) || 0), 0);
+        const shown = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2, useGrouping: "always" }).format(total);
+        return `• ${message ? message.subject : chosen.id} → ${chosen.folder} · ${plural(chosen.invoices.length, "factura", "facturas")} · $ ${shown} COP`;
+      });
+      const resumed = executableCount();
+      if (resumed) lines.push(`• Se ${resumed === 1 ? "retoma" : "retoman"} ${plural(resumed, "aprobación anterior", "aprobaciones anteriores")}.`);
+      return `Se registrarán las facturas en Excel y se moverán los correos:\n\n${lines.join("\n")}\n\n¿Aprobar y ejecutar?`;
+    }
+
     async function approve() {
       if (state.busy || state.phase !== "review") return;
       if (state.view.mode !== "batch") return saveExamples();
       const { problems, payload } = collectBatch();
       if (problems.length) { showProblems(problems); return; }
       showProblems([]);
+      // Writing Excel and moving emails is not undone from the panel: say exactly what will happen.
+      if (!window.confirm(approvalPlan(payload))) return;
       state.busy = true;
       const label = $("approve").textContent;
       $("approve").textContent = "Aprobando…";
@@ -599,6 +654,9 @@
     }
 
     async function closePanel() {
+      // Closing before approving drops every edit and selection: ask first when there are any.
+      if (state.phase === "review" && state.view.mode === "batch" && (state.dirty || chosenCards().length)
+        && !window.confirm("¿Cerrar sin ejecutar? Se descartan los cambios y la selección; no se escribe el Excel ni se mueve ningún correo.")) return;
       const folders = {};
       for (const card of document.querySelectorAll(".card[data-id]")) { const select = card.querySelector("select"); if (select) folders[card.dataset.id] = select.value; }
       try { await api("/api/close", { folders }); }
@@ -612,9 +670,30 @@
         : "Panel cerrado sin ejecutar nada. Puedes cerrar esta pestaña."));
     }
 
+    // Under the result, each email that ended with an error, linked to its card.
+    function listFailures(results) {
+      const failed = results.filter((item) => item.error);
+      if (!failed.length) return;
+      const list = el("ul");
+      for (const item of failed) {
+        const message = state.view.messages.find((m) => m.id === item.id);
+        const title = document.querySelector(`.card[data-id="${CSS.escape(item.id)}"] h2`);
+        const text = `${message ? message.subject : "Correo"}: ${item.error}`;
+        const entry = el("li");
+        if (title) { const link = el("a", "", text); link.href = `#${title.id}`; entry.append(link); }
+        else entry.textContent = text;
+        list.append(entry);
+      }
+      const summary = $("status").firstElementChild;
+      const box = el("div", "alert bad");
+      box.append(el("p", "", summary ? summary.textContent : "Lote terminado."), list);
+      $("status").replaceChildren(box);
+    }
+
     function applyPhase() {
       const review = state.phase === "review";
       for (const control of document.querySelectorAll("#cards input, #cards select, #legacy input, #approver")) control.disabled = !review || control.dataset.locked === "true";
+      if (!review) { clearErrors(document); showProblems([]); }
       $("approve").hidden = !review;
       $("select-ready").hidden = !review || state.view.mode !== "batch";
       $("approver-field").hidden = !review;
@@ -626,6 +705,7 @@
         $("summary").textContent = result.summary || "Lote terminado";
         $("summary-detail").textContent = result.failed ? "El lote se detuvo en el primer error; las demás aprobaciones se retoman en la próxima ejecución." : "";
         announce(result.summary || "Lote terminado.");
+        listFailures(result.messages || []);
       }
       if (state.phase === "closed") {
         $("bar").hidden = true;
@@ -640,7 +720,17 @@
         const card = document.querySelector(`.card[data-id="${CSS.escape(message.id)}"]`);
         const pill = card && card.querySelector('[data-role="state"]');
         if (pill) { pill.textContent = message.state_text; pill.dataset.tone = TONE[message.state] || ""; pill.hidden = message.state === "pending"; }
+        if (!card || view.mode === "classification") continue;
+        const old = card.querySelector('[data-role="notes"]');
+        const fresh = messageNotes({ ...message }, message.editable && message.selectable && state.phase === "review");
+        if (old && fresh) old.replaceWith(fresh);
+        else if (old) old.remove();
+        else if (fresh) card.querySelector(".card-head").after(fresh);
       }
+    }
+    // Errors under fields that will not be sent, or after the review, only get in the way.
+    function clearErrors(scope) {
+      for (const input of scope.querySelectorAll('[aria-invalid="true"]')) setError(input, "");
     }
 
     async function poll() {
@@ -650,7 +740,12 @@
         state.view = { ...state.view, messages: view.messages, result: view.result };
         if (view.phase !== state.phase) { state.phase = view.phase; applyPhase(); }
         updateStates(view);
-      } catch (error) { if (state.phase === "executing") announce("Se perdió la conexión con el panel; revisa la terminal."); }
+        if (state.lost) { state.lost = false; announce("Se recuperó la conexión con el panel."); }
+      } catch (error) {
+        // In review the server closes the panel when it hears nothing for a while: say so
+        // now instead of when the person tries to approve.
+        if (error.network) { state.lost = true; announce(error.message + "."); }
+      }
       if (state.phase === "review") schedule(15000);
       else if (state.phase === "executing") schedule(1500);
     }
@@ -665,18 +760,37 @@
         render();
         schedule(15000);
       } catch (error) {
-        $("lede").textContent = `No se pudo cargar el lote: ${error.message}`;
+        // Without a view there is nothing to approve or close: hide the actions that need it.
+        $("bar").hidden = true;
+        $("select-ready").hidden = true;
+        $("lede").textContent = "No se pudo cargar el lote.";
+        announce(`No se pudo cargar el lote: ${error.message}. No se aprobó ni se movió nada.`);
       }
     }
 
     $("approve").addEventListener("click", approve);
     $("close").addEventListener("click", closePanel);
+    // Apt: pending, with no warning, error or field to check against the PDF, and every
+    // field and the folder filled. Blocked emails and those with notes are chosen by hand.
+    function isReady(card, message) {
+      const box = card.querySelector(".choose");
+      if (!box || box.disabled || box.hidden || message.state !== "pending") return false;
+      if (message.warnings.length || message.errors.length || message.last_error) return false;
+      if (message.invoices.some((invoice) => invoice.requires_review || invoice.rejected_fields.length || invoice.model_error)) return false;
+      return [...card.querySelectorAll("select, input[data-key]")].every((input) => input.value.trim());
+    }
     $("select-ready").addEventListener("click", () => {
-      for (const card of document.querySelectorAll(".card[data-id]")) {
-        const box = card.querySelector(".choose");
-        if (box && !box.disabled && !box.hidden) { box.checked = true; card.classList.add("chosen"); }
+      let chosen = 0;
+      let left = 0;
+      for (const message of state.view.messages) {
+        const card = document.querySelector(`.card[data-id="${CSS.escape(message.id)}"]`);
+        const box = card && card.querySelector(".choose");
+        if (!box || box.disabled || box.hidden) continue;
+        if (isReady(card, message)) { box.checked = true; card.classList.add("chosen"); chosen += 1; }
+        else if (!box.checked) left += 1;
       }
       updateSummary();
+      announce(`${chosen ? `Se ${chosen === 1 ? "marcó" : "marcaron"} ${plural(chosen, "correo sin avisos", "correos sin avisos")}` : "Ningún correo está listo sin revisión"}${left ? `; ${plural(left, "correo con avisos o datos por completar queda", "correos con avisos o datos por completar quedan")} para marcar a mano` : ""}.`);
     });
     $("cards").addEventListener("change", (event) => {
       state.dirty = true;
