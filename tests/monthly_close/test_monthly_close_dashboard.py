@@ -60,7 +60,8 @@ def test_dashboard_renders_without_scripts_from_untrusted_text(dashboard):
     assert page.locator("img").count() == 0
     assert page.locator("script[src], link[rel=stylesheet]").count() == 0
     text = page.locator("#month-metrics").inner_text()
-    assert re.search(r"\b1[.\s]?200,56", text), text
+    # Four-digit amounts are grouped like any other.
+    assert re.search(r"\b1\.200,56", text), text
     assert "300,01" in text
     assert "500,02" in text
 
@@ -73,7 +74,7 @@ def test_extraction_review_is_visible_across_currencies_and_renders_only_text(da
     )
     page.reload()
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
-    assert "1 aviso(s) sin extraer" in page.locator("#extraction-warning").inner_text()
+    assert "1 aviso sin extraer" in page.locator("#extraction-warning").inner_text()
     page.locator("#tab-decisions").click()
     review = page.locator("#extraction-review")
     assert review.is_visible()
@@ -1567,3 +1568,47 @@ def test_pending_figures_use_the_same_units_and_keep_income_and_unrated_dollars_
         assert re.search(r"500,02\sCOP en gastos que aún no suman", text), text
         assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos por confirmar", text), text
         assert "1 compra en USD sin tasa, que no suma" in text
+
+
+def test_a_month_with_open_items_is_marked_reviewed_only_on_purpose(dashboard):
+    page, store, month, _ = dashboard
+    store.record_extraction_failure(
+        "pendiente", "avisos@example.test", "Aviso sin extraer",
+        month + "-06T12:00:00-05:00", month + "-06", "dinero / banco", "merchant",
+    )
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#coverage-month").select_option(month)
+    # The notice in the queue leaves the month partial; the line says what is still open.
+    summary = page.locator("#coverage-summary")
+    expect(summary).to_contain_text("Cobertura: parcial")
+    expect(summary).to_contain_text("Falta: 1 movimiento por decidir y 1 aviso sin extraer")
+    page.locator("#coverage-note").fill("Revisado a mano")
+    # A notice still to extract blocks the review, as on the server.
+    page.get_by_role("button", name="Marcar revisado").click()
+    expect(page.locator("#global-message")).to_contain_text("tiene 1 aviso sin extraer: resuélvelos en Decisión")
+    store.dismiss_failure("pendiente")
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.locator("#coverage-month").select_option(month)
+    page.locator("#coverage-note").fill("Revisado a mano")
+    # A movement still to decide only asks first; cancelling saves nothing.
+    asked = []
+    page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+    page.get_by_role("button", name="Marcar revisado").click()
+    page.wait_for_function("() => true")
+    assert "aún tiene 1 movimiento por decidir. ¿Marcarlo revisado de todos modos?" in asked[0]
+    assert not any(row["status"] == "reviewed" for row in store.state()["coverage"])
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response(lambda response: response.url.endswith("/api/coverage")) as saved:
+        page.get_by_role("button", name="Marcar revisado").click()
+    assert saved.value.status == 200
+    assert [row["status"] for row in store.state()["coverage"] if row["month"] == month] == ["reviewed"]
+
+
+def test_with_little_height_the_tabs_scroll_with_the_page(dashboard):
+    page, _, _, _ = dashboard
+    nav = page.locator(".sticky-nav")
+    assert nav.evaluate("nav => getComputedStyle(nav).position") == "sticky"
+    page.set_viewport_size({"width": 640, "height": 360})
+    assert nav.evaluate("nav => getComputedStyle(nav).position") == "static"

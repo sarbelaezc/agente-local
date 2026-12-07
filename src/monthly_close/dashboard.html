@@ -442,6 +442,12 @@
       .bar-row .bar-name { grid-column: 1 / -1; white-space: normal; }
       button.detail-row { min-height: 44px; }
     }
+    /* With little height (zoom, a phone held sideways) the sticky tabs would cover most of
+       the screen: they scroll with the page instead. */
+    @media (max-height: 500px) {
+      .sticky-nav { position: static; }
+      html { scroll-padding-top: 16px; }
+    }
     @media (max-width: 390px) {
       .top-actions { gap: 5px; }
       .top-actions .button { font-size: 12px; }
@@ -831,7 +837,8 @@
       function formatMoney(minor, currency = state.currency) {
         const amount = Number.isSafeInteger(minor) ? minor / 100 : 0;
         try {
-          return new Intl.NumberFormat("es", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+          // "es" leaves 4-digit amounts ungrouped (1200,56): group always, as the invoice panel does.
+          return new Intl.NumberFormat("es", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" }).format(amount);
         } catch {
           return `${amount.toFixed(2)} ${currency || ""}`.trim();
         }
@@ -995,11 +1002,28 @@
         button.addEventListener("click", onClick);
         host.append(button);
       }
+      // What still keeps a month open, for every owner: movements to decide and notices the
+      // reader could not extract (those leave the month's coverage partial).
+      function monthOpenItems(month) {
+        const pending = safeArray(state.data && state.data.transactions).filter(tx => tx && tx.decision == null && monthOf(tx) === month).length;
+        const notices = safeArray(state.data && state.data.extraction_failures).filter(item => item && monthOf(item) === month).length;
+        return { pending, notices };
+      }
+      function openItemsText({ pending, notices }) {
+        const parts = [];
+        if (pending) parts.push(`${pending} ${pending === 1 ? "movimiento por decidir" : "movimientos por decidir"}`);
+        if (notices) parts.push(`${notices} ${notices === 1 ? "aviso sin extraer" : "avisos sin extraer"}`);
+        return parts.join(" y ");
+      }
       function updateCoverageSummary(month) {
         const coverage = safeArray(state.data && state.data.coverage).find(entry => entry && entry.month === month);
-        $("#coverage-summary").textContent = coverage
-          ? `Cobertura: ${coverage.status === "reviewed" ? "revisada manualmente" : coverage.status === "reconciled" ? "conciliada con los extractos" : coverage.status === "partial" ? "parcial" : "sin verificar"}${coverage.note ? ` · ${coverage.note}` : ""}`
-          : "Cobertura: sin verificar";
+        const open = monthOpenItems(month);
+        // A notice still in the queue leaves the month partial even before it has a coverage row.
+        const status = coverage && ["reviewed", "reconciled"].includes(coverage.status) ? coverage.status
+          : open.notices ? "partial" : coverage ? coverage.status : "";
+        const label = status === "reviewed" ? "revisada manualmente" : status === "reconciled" ? "conciliada con los extractos" : status === "partial" ? "parcial" : "sin verificar";
+        const pendingText = openItemsText(open);
+        $("#coverage-summary").textContent = `Cobertura: ${label}${coverage && coverage.note ? ` · ${coverage.note}` : ""}${pendingText ? ` · Falta: ${pendingText}` : ""}`;
       }
       function itemText(item) {
         const name = typeof item === "string" && item.trim() ? item.trim() : "Sin especificar";
@@ -1225,9 +1249,11 @@
       // Amount without the currency, for tables whose caption names it once.
       function formatAmount(minor) {
         const amount = Number.isSafeInteger(minor) ? minor / 100 : 0;
-        return new Intl.NumberFormat("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+        return new Intl.NumberFormat("es", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" }).format(amount);
       }
       const capitalize = text => text.charAt(0).toLocaleUpperCase("es") + text.slice(1);
+      // «1 movimiento», «2 movimientos»: never «movimiento(s)».
+      const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
       function makeMetric(label, value, note = "") {
         const box = el("div", "metric");
         box.append(el("span", "label", label), document.createTextNode(" "), el("strong", "", value));
@@ -1295,7 +1321,7 @@
             throw new Error("Reinicia el servidor del panel para ver los titulares del hogar");
           }
           if (!Array.isArray(data.extraction_failures)) {
-            throw new Error("Reinicia el servidor del panel para mostrar los avisos pendientes de extraccion");
+            throw new Error("Reinicia el servidor del panel para mostrar los avisos pendientes de extracción");
           }
           state.data = data;
           if (!quiet) showMessage("");
@@ -1513,7 +1539,7 @@
         $("#sender-warning").hidden = safeArray(data.config.approved_senders).length > 0;
         const failures = safeArray(data.extraction_failures);
         $("#extraction-warning").hidden = failures.length === 0;
-        $("#extraction-warning").textContent = `${failures.length} aviso(s) sin extraer: faltan movimientos en los totales. Revisa Decisión; la cobertura sigue parcial.`;
+        $("#extraction-warning").textContent = `${plural(failures.length, "aviso", "avisos")} sin extraer: faltan movimientos en los totales. Revisa Decisión; la cobertura sigue parcial.`;
         // Everything is shown in the close's currency: dollar movements count with the rate the
         // person set, and those still without one wait in Decisión.
         state.currency = typeof data.config.currency === "string" && data.config.currency ? data.config.currency : "COP";
@@ -2262,7 +2288,7 @@
               else state.openCategories.delete(openKey);
             });
             const pending = rows.filter(tx => tx.decision == null).length;
-            detail.append(el("summary", "", `${category} · ${totalOf(rows)} · ${rows.length} movimientos${pending ? ` · ${pending} por decidir` : ""}`));
+            detail.append(el("summary", "", `${category} · ${totalOf(rows)} · ${plural(rows.length, "movimiento", "movimientos")}${pending ? ` · ${pending} por decidir` : ""}`));
             const body = el("div", "detail-rows");
             rows.sort(byWhen).forEach(tx => {
               const row = el("button", "detail-row");
@@ -3548,7 +3574,7 @@
           const actions = el("div", "decision-actions");
           actions.style.marginTop = "10px";
           actions.append(approve, skip);
-          card.append(el("p", "hint", `${suggestion.count} compra(s) pendiente(s)`), fields, actions);
+          card.append(el("p", "hint", plural(suggestion.count, "compra pendiente", "compras pendientes")), fields, actions);
           host.append(card);
         });
       }
@@ -3571,7 +3597,7 @@
       $("#suggest-rules").addEventListener("click", () => askOllama("/api/rules/suggest", body => {
         ruleSuggestions = safeArray(body.suggestions).filter(item => item && typeof item.pattern === "string" && typeof item.category === "string");
         renderRuleSuggestions();
-        return ruleSuggestions.length ? `${ruleSuggestions.length} sugerencia(s) por revisar.`
+        return ruleSuggestions.length ? `${plural(ruleSuggestions.length, "sugerencia", "sugerencias")} por revisar.`
           : "No hay sugerencias: ya no quedan compras pendientes sin regla, o ni tu historial ni Ollama reconocieron sus comercios.";
       }));
 
@@ -3579,7 +3605,7 @@
         await loadState(true);  // the server saved them: the panel shows what it kept
         const values = Object.values(categorySuggestions);
         const own = values.filter(item => item.source !== "ollama").length;
-        return values.length ? `Categoría sugerida en ${values.length} compra(s) pendiente(s) (${own} por tus reglas o decisiones anteriores, ${values.length - own} por Ollama). Revísala y decide.`
+        return values.length ? `Categoría sugerida en ${plural(values.length, "compra pendiente", "compras pendientes")} (${own} por tus reglas o decisiones anteriores, ${values.length - own} por Ollama). Revísala y decide.`
           : "No hay sugerencias: no quedan compras pendientes o ni tu historial ni Ollama reconocieron los comercios.";
       }));
 
@@ -3815,6 +3841,14 @@
         event.preventDefault();
         const month = $("#coverage-month").value;
         if (!monthPattern.test(month)) { showMessage("Selecciona un mes válido.", "error"); return; }
+        // Unextracted notices block the review (the server refuses it too); movements still to
+        // decide only ask first, since a person may have checked them another way.
+        const open = monthOpenItems(month);
+        if (open.notices) {
+          showMessage(`${capitalize(monthLabel(month))} tiene ${plural(open.notices, "aviso sin extraer", "avisos sin extraer")}: resuélvelos en Decisión antes de marcarlo revisado.`, "error");
+          return;
+        }
+        if (open.pending && !window.confirm(`${capitalize(monthLabel(month))} aún tiene ${openItemsText(open)}. ¿Marcarlo revisado de todos modos?`)) return;
         const saved = await postJson("/api/coverage", { month, status: "reviewed", note: $("#coverage-note").value.trim() }, "Revisión manual registrada.");
         if (saved) $("#coverage-note").value = "";
       });
