@@ -1,0 +1,20 @@
+{
+  "preferences": {
+    "location": "Ciudad de prueba",
+    "timezone": "America/Bogota",
+    "currency": "COP",
+    "accounts": ["Tarjeta A", "Cuenta de ahorros"],
+    "excluded_accounts": [],
+    "transfer_label": "Familiar",
+    "ask_savings": true,
+    "ask_people": true,
+    "approved_senders": ["avisos@example.test"],
+    "categories": ["Compras", "Mercado", "Restaurantes", "Transporte", "Salud y farmacia", "Servicios", "Inversiones", "Otros gastos"],
+    "confidential_confirmed": true
+  },
+  "own_accounts": [],
+  "known_credits": [],
+  "card_accounts": {},
+  "other_cards": [],
+  "own_cards": []
+}

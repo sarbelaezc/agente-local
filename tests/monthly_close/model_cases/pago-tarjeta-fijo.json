@@ -1,0 +1,20 @@
+{
+  "id": "pago-tarjeta-fijo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Lector fijo: pago de tarjeta de crédito con la redacción fija del banco",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Pago de tarjeta",
+    "received": "2026-10-20T17:05:00Z",
+    "body": "Bancolombia: Pagaste $120,500 en la tarjeta de credito *4321 desde la cuenta *0222, el 20/10/2026 12:03. Dudas? Llamanos."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "Pago de tarjeta", "amount_minor": 12050000, "currency": "COP", "day": "2026-10-20", "kind": "card_payment", "category": "Pago de tarjeta", "account": "Desconocida"}
+    ]
+  }
+}
