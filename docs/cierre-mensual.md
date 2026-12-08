@@ -1413,6 +1413,13 @@ archivos de la carpeta nunca se tocan.
   100 %, tipo 95 %, categoría 82 %, cuenta 91 %; los 5 casos del lector fijo
   aprobados; idénticos en dos corridas; el aviso demasiado largo pasó a revisión
   como `length`.
+- Captura y evaluación de casos reales (2026-12-08): `import -SaveCases` sobre una
+  copia temporal de los datos, con los avisos de diciembre marcados como no
+  leídos, guardó 28 casos que llegaron a Ollama; la base real no cambió. Sin
+  confirmar, 13 aprobados: resultado, cantidad, monto, moneda, día, tipo y cuenta
+  100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
+  panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
+  la que propone el modelo, casi siempre «Compras».
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
@@ -1571,8 +1578,9 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
-- Captura con un `import -SaveCases` real y evaluación de casos reales: todavía no
-  se han ejercido.
+- Captura en un `import -SaveCases` sobre la carpeta de datos real, con avisos
+  nuevos: solo se ejerció sobre una copia. Casos reales confirmados: todavía
+  ninguno.
 
 **Limitaciones conocidas**
 
