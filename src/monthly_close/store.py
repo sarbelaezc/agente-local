@@ -735,10 +735,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             )]
 
     def confirmed_purchase_categories(self) -> list[dict]:
-        """Merchant and category of purchases a person (or their rule) decided as expense."""
+        """Merchant, category and message of purchases a person (or their rule) decided as expense."""
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                """SELECT merchant,category FROM transactions
+                """SELECT merchant,category,message_id FROM transactions
                 WHERE kind='purchase' AND decision IN ('personal','family') AND category IS NOT NULL""",
             )]
 

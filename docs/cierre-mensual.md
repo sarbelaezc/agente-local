@@ -42,6 +42,8 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
    se leen con reglas deterministas, sin el modelo. El resto lo interpreta Ollama
    local, y cada dato que propone (comercio, monto) debe aparecer literalmente en
    el aviso; si no, el aviso va a una cola de revisión en vez de inventarse algo.
+   Las compras reciben además una categoría sugerida con tus reglas, tus decisiones
+   anteriores y, si no bastan, Ollama (ver «Sugerencias de categoría para pendientes»).
 3. **Decisión.** Todo movimiento entra **pendiente**. Tú lo decides en el panel
    (o lo decide una regla que tú escribiste): gasto personal, familiar, ingreso,
    inversión, abono de tercero o no cuenta. Cada decisión queda auditada y una
@@ -269,12 +271,14 @@ los más frecuentes primero). Usa el mismo historial y los mismos ejemplos que l
 
 ### Sugerencias de categoría para pendientes
 
-Las compras que solo muestra un extracto llegan ya con una **categoría sugerida**:
-al conciliar extractos (en cada `scan` o `import`) se calcula como
+Las compras llegan ya con una **categoría sugerida**, tanto las de un aviso como
+las que solo muestra un extracto, con la misma cadena: al importar avisos y al
+conciliar extractos (en cada `scan` o `import`) se calcula como
 se explica abajo y la razón del movimiento dice su origen («Categoría sugerida por
 tus decisiones anteriores de este comercio; confírmala al decidir»). No decide nada:
 siguen pendientes. Si Ollama no responde, la importación sigue con solo tus reglas
-y decisiones anteriores, y lo demás queda en «Otros gastos»; la lectura lo avisa.
+y decisiones anteriores, y lo demás conserva la categoría que propuso la lectura
+del aviso (o «Otros gastos» en un extracto); la lectura lo avisa una vez por buzón.
 
 En **Decisión**, el botón **Volver a sugerir categorías** recalcula la sugerencia
 para todas las compras pendientes, por ejemplo después de crear reglas o decidir
@@ -976,10 +980,16 @@ existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
 que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
 panel ya no lo reemplaza.
 
+Las compras de los casos también pasan por la cadena de categorías (tus reglas,
+tus decisiones anteriores y Ollama con ejemplos), igual que al importar. Los
+casos reales usan tus reglas y decisiones guardadas, sin contar las del propio
+aviso del caso; los sintéticos no usan historial y la categoría la decide Ollama.
+Si Ollama falla al sugerir categorías, la evaluación se detiene.
+
 El informe separa tres grupos: sintéticos, reales confirmados y reales sin
 confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
 los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
-modelo), los casos que lee un lector fijo (aparte, no miden al modelo) y, por
+modelo), los casos que lee un lector fijo (aparte, no miden la extracción del modelo; si Ollama sugiere su categoría, cuentan como casos con modelo) y, por
 cada caso que falla, qué campo difiere, sin el cuerpo del aviso. Un caso que falla
 la validación cuenta como resultado `error` y la evaluación continúa; si Ollama
 falla, la evaluación se detiene.
@@ -1420,6 +1430,11 @@ archivos de la carpeta nunca se tocan.
   100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
   panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
   la que propone el modelo, casi siempre «Compras».
+- Categoría de las compras de avisos con tus reglas y decisiones (2026-12-08):
+  sobre los mismos 28 casos reales, con tu historial sin el propio aviso, la
+  categoría pasó de 46 % a 71 % y los aprobados de 13 a 20 (9 casos mejoraron y
+  2 empeoraron); el resto de campos no cambió. En los 27 sintéticos, que no
+  tienen historial, 20 aprobados y categoría 83 %, como antes.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de

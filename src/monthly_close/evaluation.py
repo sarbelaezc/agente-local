@@ -8,11 +8,13 @@ import time
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from monthly_close import extraction
 from monthly_close.extraction import EvidenceError, extract
 from monthly_close.model_cases import EVENT_FIELDS, Case, case_preferences
-from shared.local_model import JsonModel
+from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
+from shared.local_model import JsonModel, LocalModelError
 
 GROUP_LABELS = {
     "synthetic": "Sintéticos",
@@ -33,6 +35,10 @@ class RecordingModel:
     def complete_json(self, system: str, user: str) -> dict:
         self.calls += 1
         return self._model.complete_json(system, user)
+
+    def suggest_categories(self, merchants: list[str], categories: list[str], examples: list[dict] | None = None) -> dict:
+        self.calls += 1
+        return self._model.suggest_categories(merchants, categories, examples)
 
 
 @dataclass(frozen=True)
@@ -68,13 +74,14 @@ def with_panel_categories(case: Case, categories: dict[str, str]) -> Case:
     return replace(case, expected=replace(case.expected, events=events))
 
 
-def run_case(case: Case, model: JsonModel) -> CaseRun:
-    """Extract one case; a local model failure propagates and stops the whole evaluation."""
+def run_case(case: Case, model: JsonModel, history: CategoryHistory | None = None) -> CaseRun:
+    """Extract one case and categorize its purchases; a local model failure stops the whole evaluation."""
     recorder = RecordingModel(model)
     context = case.context
     try:
+        preferences = case_preferences(case)
         events = extract(
-            case.mail, case_preferences(case), recorder, own_accounts=context.own_accounts,
+            case.mail, preferences, recorder, own_accounts=context.own_accounts,
             known_credits=context.known_credits, card_accounts=context.card_accounts,
             other_cards=frozenset(context.other_cards), own_cards=frozenset(context.own_cards),
         )
@@ -82,6 +89,11 @@ def run_case(case: Case, model: JsonModel) -> CaseRun:
         return CaseRun("queued", exc.field, [], recorder.calls)
     except ValueError:
         return CaseRun("error", None, [], recorder.calls)
+    _, failed = propose_purchase_categories(
+        history or CategoryHistory.empty(preferences.categories), preferences.categories, recorder, events,
+    )
+    if failed:
+        raise LocalModelError("Ollama no respondio al sugerir categorias; evaluacion detenida.")
     reduced = [{name: event.get(name) for name in EVENT_FIELDS} for event in events]
     return CaseRun("events", None, reduced, recorder.calls)
 
@@ -134,9 +146,12 @@ def score(case: Case, run: CaseRun) -> CaseScore:
     )
 
 
-def evaluate(cases: list[Case], model: JsonModel, case_set: str, model_name: str) -> Report:
+def evaluate(
+    cases: list[Case], model: JsonModel, case_set: str, model_name: str,
+    history_for: Callable[[Case], CategoryHistory | None] = lambda case: None,
+) -> Report:
     started = time.monotonic()
-    scores = [score(case, run_case(case, model)) for case in cases]
+    scores = [score(case, run_case(case, model, history_for(case))) for case in cases]
     prompt_hash = hashlib.sha256(extraction.SYSTEM.encode("utf-8")).hexdigest()[:12]
     return Report(case_set, model_name, prompt_hash, scores, round(time.monotonic() - started, 1))
 
