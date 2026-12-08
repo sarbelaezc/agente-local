@@ -20,6 +20,8 @@ GROUP_LABELS = {
     "real-unconfirmed": "Reales sin confirmar",
 }
 
+CASE_SET_LABELS = {"sinteticos": "sintéticos", "reales": "reales", "todos": "todos"}
+
 
 class RecordingModel:
     """Wraps a model and counts how many times the extraction asked it."""
@@ -150,7 +152,12 @@ def accuracy(scores: list[CaseScore]) -> dict[str, float]:
 def save_report(directory: Path, report: Report, now: datetime) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{now:%Y%m%d-%H%M%S}-{report.case_set}.json"
-    path.write_text(json.dumps(asdict(report), ensure_ascii=False, indent=2), encoding="utf-8")
+    data = asdict(report)
+    data["accuracy"] = {
+        group: accuracy([item for item in report.scores if item.group == group])
+        for group in GROUP_LABELS if any(item.group == group for item in report.scores)
+    }
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 
@@ -192,14 +199,16 @@ def _comparison(report: Report, previous: dict) -> list[str]:
         f"  Anterior: modelo {previous.get('model')}, prompt {previous.get('prompt_hash')}",
         f"  Actual: modelo {report.model}, prompt {report.prompt_hash}",
     ]
-    for item in report.scores:
-        if item.case_id in before and before[item.case_id] != item.passed:
-            lines.append(f"  {item.case_id}: {'pasó a aprobar' if item.passed else 'pasó a fallar'}")
-    return lines
+    changes = [
+        f"  {item.case_id}: {'pasó a aprobar' if item.passed else 'pasó a fallar'}"
+        for item in report.scores if item.case_id in before and before[item.case_id] != item.passed
+    ]
+    return lines + (changes or ["  Sin cambios en los casos."])
 
 
 def format_report(report: Report, previous: dict | None) -> str:
-    lines = [f"Evaluación del conjunto {report.case_set} con {report.model} (prompt {report.prompt_hash}, {report.seconds} s)"]
+    label = CASE_SET_LABELS.get(report.case_set, report.case_set)
+    lines = [f"Evaluación del conjunto {label} con {report.model} (prompt {report.prompt_hash}, {report.seconds} s)"]
     for group in GROUP_LABELS:
         scores = [item for item in report.scores if item.group == group]
         if scores:

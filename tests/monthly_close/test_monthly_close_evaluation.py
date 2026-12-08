@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from datetime import datetime
 
@@ -112,6 +113,10 @@ def test_reports_compare_only_with_the_same_case_set(tmp_path):
     assert "m1" in text and "m2" in text and "compra-tarjeta: pasó a fallar" in text
     assert "compra-tarjeta: pasó a aprobar" in format_report(good, {**previous, "scores": [
         {"case_id": "compra-tarjeta", "passed": False}]})
+    assert "Sin cambios en los casos." in format_report(good, previous)
+    assert "conjunto sintéticos" in text and "Sin cambios" not in text
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["accuracy"]["synthetic"]["category"] == 1.0
 
 
 def test_the_report_never_prints_the_notice_body():
@@ -133,6 +138,22 @@ def test_panel_category_replaces_the_captured_one_when_the_row_exists():
     assert case.expected.events[0]["category"] == "Mercado"
 
 
+def test_a_confirmed_case_keeps_its_own_category(tmp_path, monkeypatch):
+    from builders import movement
+
+    from monthly_close import main as app
+    from monthly_close.store import Store
+
+    Store(tmp_path / "close.sqlite3").import_message("m-real-1", [movement("titular1:real-1", category="Hogar")])
+    for confirmed in (False, True):
+        _write_real_case(tmp_path, confirmed)
+        seen = []
+        monkeypatch.setattr(app, "evaluate", lambda cases, *args: seen.extend(cases) or evaluate(cases, *args))
+        _run_main(monkeypatch, tmp_path, "evaluate-model", "--cases", "real")
+        [case] = seen
+        assert case.expected.events[0]["category"] == ("Mercado" if confirmed else "Hogar")
+
+
 def _run_main(monkeypatch, tmp_path, *argv):
     from monthly_close import main as app
 
@@ -143,16 +164,16 @@ def _run_main(monkeypatch, tmp_path, *argv):
     app.main()
 
 
-def _write_real_case(tmp_path):
+def _write_real_case(tmp_path, confirmed=False):
     import json
 
     from monthly_close.model_cases import SYNTHETIC_DIR, real_dir
 
     data = json.loads((SYNTHETIC_DIR / "compra-tarjeta.json").read_text(encoding="utf-8"))
-    data.update(id="real-1", origin="real", confirmed=False)
+    data.update(id="real-1", origin="real", confirmed=confirmed)
     data["expected"]["events"][0]["id"] = "titular1:real-1"
     folder = real_dir(tmp_path)
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "real-1.json").write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -172,7 +193,6 @@ def test_evaluate_model_reports_and_saves_without_touching_the_close(tmp_path, m
     assert database.read_bytes() == before
     assert len(list(results_dir(tmp_path).glob("*-todos.json"))) == 1
     assert "Sintéticos" in out and "Reales sin confirmar" in out
-
 
 
 def test_evaluate_model_without_real_cases_reports_only_synthetic(tmp_path, monkeypatch, capsys):
