@@ -510,12 +510,12 @@ def test_gmail_the_reviewed_body_digest_is_stable_and_lets_the_move_through(box,
 
 def open_with_session(tmp_path, monkeypatch, token):
     """The real Gmail mailbox over scripted HTTP answers: the labels, then the message."""
-    from mail_invoices import graph_mailbox
+    from mail_invoices import mailbox
     scripted = FakeGmail()
     http = Http(Response(payload={"labels": scripted.labels}), Response(payload=scripted.messages["m1"]))
     monkeypatch.setattr(gmb, "gmail_token_path", lambda: tmp_path / "gmail_token.json")
     monkeypatch.setattr(gmail_auth, "silent_token", lambda path, scope: token)
-    monkeypatch.setattr(graph_mailbox.httpx, "Client", lambda **kwargs: http)
+    monkeypatch.setattr(mailbox.httpx, "Client", lambda **kwargs: http)
     return http
 
 

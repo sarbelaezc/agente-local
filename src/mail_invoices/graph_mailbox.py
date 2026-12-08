@@ -11,30 +11,26 @@ from __future__ import annotations
 
 import os
 import re
-import time
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-import httpx
-
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
 from mail_invoices.mailbox import (
-    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxError,
-    MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
+    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxApiClient,
+    MailboxError, MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
 )
 from shared.config import AZURE_AUTHORITIES, AZURE_CLIENT_ID
-from shared.mail_api import error_fields, has_dot_segments, retry_after
+from shared.mail_api import has_dot_segments
 from shared.storage import data_root
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Mail.ReadWrite"]
 # Immutable ids survive a move; text bodies read the same on every request.
 PREFER = 'IdType="ImmutableId", outlook.body-content-type="text"'
-RETRYABLE = {429, 500, 502, 503, 504}
 MOVE_PATH = re.compile(r"/v1\.0/me/messages/[^/]+/move")
 # Mailbox folders that never receive an invoice; well-known ids are checked too.
 WELL_KNOWN = ("inbox", "junkemail", "drafts", "sentitems", "deleteditems", "outbox", "conversationhistory")
@@ -75,85 +71,17 @@ def _is_user_folder_move(payload: dict | None) -> bool:
     return isinstance(destination, str) and FOLDER_ID.fullmatch(destination) is not None
 
 
-class InvoiceGraphClient:
-    """Graph client with bounded retries and the read-and-move allow-list.
-
-    Subclasses for another provider override the class attributes and `validate`."""
+class InvoiceGraphClient(MailboxApiClient):
+    """Graph client: reads under /v1.0/me/ and the move to a user folder, nothing else."""
 
     service = "Microsoft Graph"
     short_name = "Graph"
     headers: dict[str, str] = {"Prefer": PREFER}
 
-    def __init__(
-        self, token: Callable[[], str], http: httpx.Client | None = None,
-        sleep: Callable[[float], None] = time.sleep, retries: int = 3,
-    ) -> None:
-        self._token = token
-        self._http = http or httpx.Client(timeout=30, follow_redirects=False)
-        self._sleep = sleep
-        self._retries = retries
-
-    def close(self) -> None:
-        self._http.close()
-
     def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_request(method, url)
         if method == "POST" and not _is_user_folder_move(payload):
             raise MailboxError("Operación de Graph no permitida: solo se mueve a una carpeta del usuario.")
-
-    def _wait(self, method: str, response, attempt: int) -> float | None:
-        """Seconds to wait before repeating, or None when the answer is final.
-
-        Throttling (429) rejects the request before acting, so even a move may wait.
-        """
-        retryable = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
-        return retry_after(response) if retryable else None
-
-    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
-        self.validate(method, url, payload)
-        for attempt in range(self._retries + 1):
-            headers = {"Authorization": "Bearer " + self._token(), **self.headers}
-            try:
-                if method == "GET":
-                    response = self._http.get(url, params=params, headers=headers)
-                else:
-                    response = self._http.post(url, json=payload, headers=headers)
-            except httpx.HTTPError as exc:
-                # A read is safe to repeat; a move whose answer was lost is verified instead.
-                if method == "GET" and attempt < self._retries:
-                    self._sleep(5.0 * (attempt + 1))
-                    continue
-                raise MailboxError(f"No se pudo contactar con {self.service}.") from exc
-            wait = self._wait(method, response, attempt)
-            if wait is not None and attempt < self._retries:
-                self._sleep(wait)
-                continue
-            if response.status_code not in (200, 201):
-                code, text = error_fields(response)
-                raise MailboxError(
-                    f"{self.short_name} respondió {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
-                    status=response.status_code,
-                )
-            return response
-        raise MailboxError(f"La cantidad de reintentos de {self.short_name} no puede ser negativa.")
-
-    def get_json(self, url: str, params: dict | None = None) -> dict:
-        return self._json(self._send("GET", url, params))
-
-    def get_bytes(self, url: str) -> bytes:
-        return self._send("GET", url).content
-
-    def post_json(self, url: str, payload: dict) -> dict:
-        return self._json(self._send("POST", url, payload=payload))
-
-    def _json(self, response) -> dict:
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise MailboxError(f"{self.short_name} devolvió una respuesta que no es JSON.") from exc
-        if not isinstance(data, dict):
-            raise MailboxError(f"{self.short_name} devolvió una respuesta JSON inesperada.")
-        return data
 
 
 # ------------------------------------------------------------------ session

@@ -24,10 +24,9 @@ import httpx
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
-from mail_invoices.graph_mailbox import InvoiceGraphClient
 from mail_invoices.mailbox import (
-    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxError,
-    MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
+    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxApiClient,
+    MailboxError, MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
 )
 from shared import gmail_auth
 from shared.mail_api import (
@@ -71,7 +70,7 @@ def validate_gmail_request(method: str, url: str, payload: dict | None) -> None:
     raise MailboxError(NOT_ALLOWED)
 
 
-class InvoiceGmailClient(InvoiceGraphClient):
+class InvoiceGmailClient(MailboxApiClient):
     """Gmail client with bounded retries and the read-and-move allow-list."""
 
     service = "Gmail"

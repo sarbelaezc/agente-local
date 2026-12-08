@@ -3,6 +3,7 @@ and the batch operations (verify, move) that work the same over Graph and Gmail.
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -12,14 +13,19 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
+import httpx
+
 from mail_invoices.folders import FiledMessage
 from mail_invoices.settings import MailSettings
+from shared.mail_api import error_fields, retry_after
 
 BODY_LIMIT = 6000
 PAGE_SIZE = 100
 CANDIDATE_SCAN_LIMIT = 500
 INVOICE_TERMS = ("factura", "invoice", "recibo", "cfdi", "comprobante", "documento electronico")
 SUPPORTED_EXTENSIONS = {".pdf", ".xml", ".zip"}
+# Throttling and transient gateway failures; a read is safe to repeat.
+RETRYABLE = {429, 500, 502, 503, 504}
 
 
 class MailboxError(RuntimeError):
@@ -100,6 +106,87 @@ def safe_file_name(name: str, taken: set[str]) -> str:
     return candidate
 
 
+
+
+class MailboxApiClient:
+    """HTTP client of a mailbox API with bounded retries; each provider sets its allow-list.
+
+    Subclasses set ``service``, ``short_name`` and ``headers`` and implement ``validate``,
+    which must refuse every request that is not a read or the single allowed move.
+    """
+
+    service = ""
+    short_name = ""
+    headers: dict[str, str] = {}
+
+    def __init__(
+        self, token: Callable[[], str], http: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep, retries: int = 3,
+    ) -> None:
+        self._token = token
+        self._http = http or httpx.Client(timeout=30, follow_redirects=False)
+        self._sleep = sleep
+        self._retries = retries
+
+    def close(self) -> None:
+        self._http.close()
+
+    def validate(self, method: str, url: str, payload: dict | None) -> None:
+        raise NotImplementedError
+
+    def _wait(self, method: str, response, attempt: int) -> float | None:
+        """Seconds to wait before repeating, or None when the answer is final.
+
+        Throttling (429) rejects the request before acting, so even a move may wait.
+        """
+        retryable = response.status_code in RETRYABLE if method == "GET" else response.status_code == 429
+        return retry_after(response) if retryable else None
+
+    def _send(self, method: str, url: str, params: dict | None = None, payload: dict | None = None):
+        self.validate(method, url, payload)
+        for attempt in range(self._retries + 1):
+            headers = {"Authorization": "Bearer " + self._token(), **self.headers}
+            try:
+                if method == "GET":
+                    response = self._http.get(url, params=params, headers=headers)
+                else:
+                    response = self._http.post(url, json=payload, headers=headers)
+            except httpx.HTTPError as exc:
+                # A read is safe to repeat; a move whose answer was lost is verified instead.
+                if method == "GET" and attempt < self._retries:
+                    self._sleep(5.0 * (attempt + 1))
+                    continue
+                raise MailboxError(f"No se pudo contactar con {self.service}.") from exc
+            wait = self._wait(method, response, attempt)
+            if wait is not None and attempt < self._retries:
+                self._sleep(wait)
+                continue
+            if response.status_code not in (200, 201):
+                code, text = error_fields(response)
+                raise MailboxError(
+                    f"{self.short_name} respondió {response.status_code}" + (f" ({code}: {text[:200]})" if code or text else "."),
+                    status=response.status_code,
+                )
+            return response
+        raise MailboxError(f"La cantidad de reintentos de {self.short_name} no puede ser negativa.")
+
+    def get_json(self, url: str, params: dict | None = None) -> dict:
+        return self._json(self._send("GET", url, params))
+
+    def get_bytes(self, url: str) -> bytes:
+        return self._send("GET", url).content
+
+    def post_json(self, url: str, payload: dict) -> dict:
+        return self._json(self._send("POST", url, payload=payload))
+
+    def _json(self, response) -> dict:
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise MailboxError(f"{self.short_name} devolvió una respuesta que no es JSON.") from exc
+        if not isinstance(data, dict):
+            raise MailboxError(f"{self.short_name} devolvió una respuesta JSON inesperada.")
+        return data
 
 
 class InvoiceMailbox(Protocol):
