@@ -128,6 +128,38 @@ def test_a_cleanup_that_fails_keeps_its_copy_and_every_record(settings, stored):
     assert all(len(remaining(copy)) == 12 for copy in copies)
 
 
+def test_a_cleanup_whose_result_cannot_be_verified_keeps_its_copy(settings, stored, monkeypatch):
+    from mail_invoices import batch_cleanup
+
+    real_connect, opened = sqlite3.connect, []
+
+    class Damaged:
+        """The connection that checks the cleaned file reports it damaged."""
+
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, sql, *args):
+            if sql.startswith("PRAGMA integrity_check"):
+                return real_connect(":memory:").execute("SELECT 'dañada'")
+            return self.connection.execute(sql, *args)
+
+        def close(self):
+            self.connection.close()
+
+    def connect(path):
+        opened.append(path)
+        connection = real_connect(path)
+        return Damaged(connection) if len(opened) == 4 else connection  # source, copy, delete, check
+
+    monkeypatch.setattr(batch_cleanup.sqlite3, "connect", connect)
+    plan = CleanupPlan(archived=[(batch_scope(settings), "moved-old")])
+    with pytest.raises(ValueError, match="no quedó verificada.*se conserva la copia"):
+        apply_cleanup(stored, plan, NOW)
+    monkeypatch.undo()
+    assert len(cleanup_backups(stored)) == 1 and len(remaining(cleanup_backups(stored)[0])) == 12
+
+
 def test_zero_days_forgets_every_archived_message(settings, stored):
     cleanup_batches(settings, 0, apply=True, now=NOW)
     assert "moved-recent" not in remaining(stored)

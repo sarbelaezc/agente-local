@@ -391,7 +391,7 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
 
 def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "reconcile_statements", lambda *args, **kwargs: {
-        "statements": 152, "matched": 1915, "imported": 2, "duplicates": 0})
+        "statements": 152, "matched": 1915, "imported": 2, "duplicates": 3})
     monkeypatch.setattr(app, "import_credit_ledgers", lambda *args: [
         app.CreditImport("7736", 0, "Credito *7736: 26 pagos leidos; 0 nuevos."),
         app.CreditImport("9055", 0, "Credito *9055: 21 pagos leidos; 0 nuevos."),
@@ -413,6 +413,7 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
     assert screen.getvalue().splitlines() == [
         "Extractos: 152 leidos.",
         "Atencion: 2 movimientos solo estan en los extractos; quedan pendientes en Decision.",
+        "Atencion: 3 movimientos duplicados marcados No cuenta.",
         "Creditos *7736 y *9055: cuadran con el banco; sin cambios.",
         "Atencion: Credito *2366: 12 pagos leidos; 1 nuevos.",
         "Invesbot: 8 informes leidos; 1 aportes contados de nuevo.",

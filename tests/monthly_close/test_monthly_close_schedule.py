@@ -59,6 +59,30 @@ def test_a_detail_line_reaches_only_the_run_log(tmp_path, monkeypatch, capsys):
     assert "Sin registro abierto" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows console API")
+@pytest.mark.parametrize("has_console,enabled,expected", [(False, True, False), (True, True, True), (True, False, False)])
+def test_colors_are_turned_on_only_in_a_windows_console_that_accepts_them(monkeypatch, has_console, enabled, expected):
+    import ctypes
+    from types import SimpleNamespace
+
+    asked = []
+
+    class Kernel32:
+        def GetStdHandle(self, which):
+            return which
+
+        def GetConsoleMode(self, handle, mode):
+            return has_console
+
+        def SetConsoleMode(self, handle, mode):
+            asked.append(mode & 0x0004)
+            return enabled
+
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=Kernel32()))
+    assert app._ansi_ready.__wrapped__() is expected
+    assert asked == ([4] if has_console else [])
+
+
 def test_colors_show_on_a_console_but_never_reach_the_log(tmp_path, monkeypatch):
     class Console(io.StringIO):
         def isatty(self):

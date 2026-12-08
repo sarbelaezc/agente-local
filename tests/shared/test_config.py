@@ -94,3 +94,8 @@ def test_the_launcher_reads_the_ollama_url_and_model(capsys):
     config_path().unlink()
     assert config.main(["ollama"]) == 1
     assert "Detenido: Falta" in capsys.readouterr().err
+
+
+def test_an_empty_configuration_file_is_an_empty_configuration():
+    write(config_path(), "")
+    assert load_config() == {}

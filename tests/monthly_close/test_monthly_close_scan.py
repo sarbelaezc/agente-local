@@ -624,6 +624,21 @@ def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, cap
     assert "folder_scan_verified" in capsys.readouterr().err
 
 
+def test_an_owner_that_is_not_in_the_household_stops(configured_dir):
+    with pytest.raises(ValueError, match="--owner debe ser"):
+        app.run(command(configured_dir, "summary", owner="otra-persona"))
+
+
+def test_check_config_warns_first_when_the_data_folder_is_synced(configured_dir, monkeypatch, capsys):
+    monkeypatch.setattr(app, "synced_folder_warning", lambda folder: "Aviso: la carpeta de datos está en OneDrive.")
+    monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
+    app.run(command(configured_dir, "check-config"))
+    captured = capsys.readouterr()
+    assert captured.err.startswith("Aviso: la carpeta de datos está en OneDrive.")
+    assert "Paso 0, remitentes y configuración presentes" in captured.out
+
+
 def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured_dir, monkeypatch, capsys):
     def unreachable(url, model):
         return None
@@ -662,6 +677,7 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     (["scan", "--mailbox", "titular2"], "--mailbox"),
     (["summary", "--read-only"], "--read-only"),
     (["scan", "--lan"], "--lan"),
+    (["scan", "--skip-ollama"], "--skip-ollama"),
 ])
 def test_the_command_line_refuses_options_that_do_not_apply(monkeypatch, capsys, arguments, error):
     monkeypatch.setattr("sys.argv", ["monthly-close", *arguments])

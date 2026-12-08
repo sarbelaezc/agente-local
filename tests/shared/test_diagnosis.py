@@ -56,3 +56,8 @@ def test_ollama_has_model_never_contacts_a_non_local_address():
 
     with pytest.raises(ValueError, match="local"):
         ollama_has_model("http://example.test:11434", "m", client(forbidden))
+
+
+@pytest.mark.parametrize("payload", [{"models": "qwen2.5"}, ["qwen2.5"]])
+def test_an_unreadable_model_list_means_the_model_is_missing(payload):
+    assert ollama_has_model("http://127.0.0.1:11434", "qwen2.5", client(lambda request: httpx.Response(200, json=payload))) is False

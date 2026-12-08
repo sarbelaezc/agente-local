@@ -437,6 +437,22 @@ def test_pairing_and_revoking_leave_only_the_list_and_its_lock(tmp_path):
     assert sorted(item.name for item in tmp_path.iterdir()) == ["dispositivos.json", "dispositivos.json.lock"]
 
 
+def test_a_failed_replace_keeps_the_list_and_leaves_no_temporary_file(tmp_path, monkeypatch):
+    path = tmp_path / "dispositivos.json"
+    DeviceRegistry(path).pair("Tablet")
+    before = path.read_bytes()
+
+    def refuse(source, target):
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(lan_access.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        DeviceRegistry(path).pair("Celular")
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["dispositivos.json", "dispositivos.json.lock"]
+
+
 def test_the_device_list_lock_is_exclusive_across_handles(tmp_path):
     path = tmp_path / "dispositivos.json"
     entered = threading.Event()

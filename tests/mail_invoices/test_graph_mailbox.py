@@ -881,6 +881,20 @@ def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatc
     assert report["messages"][0]["errors"][0] == "FE-1.xml: supera los 10 MB"
 
 
+def test_the_base_client_without_an_allow_list_sends_nothing():
+    http = Http()
+    with pytest.raises(NotImplementedError):
+        mb.MailboxApiClient(lambda: "token", http=http).get_json(f"{ROOT}/me/mailFolders")
+    assert http.requests == []
+
+
+@pytest.mark.parametrize("answer", [{}, {"id": ""}, {"id": 7}])
+def test_an_inbox_without_a_readable_id_stops(graph, mailbox, answer):
+    graph.get_json = lambda url, params=None: answer
+    with pytest.raises(mb.MailboxError, match="sin identificador"):
+        mailbox.inbox_id()
+
+
 def test_the_folder_of_a_message_is_read_and_a_deleted_one_is_none(graph, mailbox):
     graph.details["m-moved"] = {"folder": "id-salud", "body": "", "subject": "Recibo"}
     assert mailbox.inbox_id() == "id-inbox"
