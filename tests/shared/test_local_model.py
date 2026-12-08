@@ -6,7 +6,9 @@ import httpx
 import pytest
 
 from shared import local_model
-from shared.local_model import MAX_RESPONSE_CHARS, LocalModelError, OllamaJsonModel, validate_local_url
+from shared.local_model import (
+    MAX_RESPONSE_CHARS, LocalModelError, OllamaJsonModel, PromptTooLongError, validate_local_url,
+)
 
 URL = "http://127.0.0.1:11434"
 
@@ -63,6 +65,8 @@ def test_a_json_object_answer_is_returned_and_the_request_has_no_tools(ollama):
     body = json.loads(request.content)
     assert body["model"] == "modelo-local" and body["format"] == "json" and body["stream"] is False
     assert body["options"]["temperature"] == 0
+    # Ollama must refuse a prompt that does not fit, never cut its instructions.
+    assert body["truncate"] is False and body["options"]["num_ctx"] == 8192
     assert [message["role"] for message in body["messages"]] == ["system", "user"]
     assert "tools" not in body
     # No proxy from the environment ever sees the text sent to the model.
@@ -89,6 +93,20 @@ def test_a_failed_or_malformed_http_answer_stops(ollama, response):
     ollama["handler"] = lambda request: response
     with pytest.raises(LocalModelError, match="request failed"):
         OllamaJsonModel(URL, "modelo").complete_json("s", "u")
+
+
+def test_a_prompt_longer_than_the_context_is_reported_apart(ollama):
+    refusal = {"error": "request (28927 tokens) exceeds the available context size (8192 tokens), try increasing it"}
+    ollama["handler"] = lambda request: httpx.Response(400, json=refusal)
+    with pytest.raises(PromptTooLongError, match="no cabe"):
+        OllamaJsonModel(URL, "modelo").complete_json("s", "u")
+
+
+def test_another_bad_request_is_a_plain_failure(ollama):
+    ollama["handler"] = lambda request: httpx.Response(400, json={"error": "invalid format"})
+    with pytest.raises(LocalModelError, match="request failed") as error:
+        OllamaJsonModel(URL, "modelo").complete_json("s", "u")
+    assert not isinstance(error.value, PromptTooLongError)
 
 
 @pytest.mark.parametrize("body", [

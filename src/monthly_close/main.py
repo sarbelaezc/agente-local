@@ -27,7 +27,7 @@ from monthly_close import statements as statements_module
 from monthly_close.domain import (
     EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, received_local,
 )
-from monthly_close.extraction import EvidenceError, extract, income_category
+from monthly_close.extraction import TOO_LONG, EvidenceError, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
 from monthly_close.runtime_config import load_merchant_aliases, open_store, runtime
@@ -448,8 +448,9 @@ def _walk(
                 )
                 failed_ids.add(mail.id)
                 detail(
-                    "Aviso pendiente de revision por evidencia no literal; "
-                    "sin importar movimientos: " + json.dumps({
+                    "Aviso pendiente de revision ("
+                    + ("no cabe en la ventana del modelo" if exc.field == TOO_LONG else "evidencia no literal")
+                    + "); sin importar movimientos: " + json.dumps({
                         "carpeta": folder, "remitente": mail.sender,
                         "asunto": mail.subject, "fecha": mail.received, "campo": exc.field,
                     }, ensure_ascii=True),

@@ -7,7 +7,9 @@ from typing import Any
 
 import httpx
 
-from shared.local_model import MAX_RESPONSE_CHARS, LocalModelError, validate_local_url
+from shared.local_model import (
+    MAX_RESPONSE_CHARS, LocalModelError, chat_settings, check_context, validate_local_url,
+)
 from monthly_close.domain import KINDS, notice_currency
 
 EVENT_PROPERTIES = {
@@ -107,9 +109,9 @@ class OllamaJsonModel:
                         {"role": "system", "content": system},
                         {"role": "user", "content": user},
                     ],
-                    "stream": False, "format": schema,
-                    "options": {"temperature": 0, "num_ctx": 8192},
+                    "format": schema, **chat_settings(),
                 })
+                check_context(response)
                 response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:

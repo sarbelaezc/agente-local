@@ -21,6 +21,7 @@ from monthly_close.main import due_close_month, months
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.store import Store
 from shared.config import config_path
+from shared.local_model import PromptTooLongError
 from tests.local_config import update_close, write_close_settings
 
 
@@ -149,6 +150,52 @@ def test_scan_queues_invalid_evidence_continues_and_retries_without_losing_decis
     assert next(t for t in store.state()["transactions"] if t["id"] == row["id"])["decision"] == "family"
     store.coverage("2026-02", "reviewed", "Revisado")
     assert store.state()["coverage"][0]["status"] == "reviewed"
+
+
+def test_scan_queues_a_notice_too_long_for_the_model_and_continues(
+    tmp_path, preferences, monkeypatch, capsys,
+):
+    store = Store(tmp_path / "too-long.sqlite3")
+    store.configure(preferences.to_dict())
+
+    class Reader:
+        active_folder = ("dinero",)
+        client = SimpleNamespace(on_wait=None)
+
+        def checkpoint_key(self, candidate):
+            return candidate.item_id
+
+        def read(self, candidate):
+            return Mail(candidate.item_id, preferences.approved_senders[0], "Aviso",
+                        "2026-02-15T12:00:00Z", "Tienda $ 1.234,56 CUERPO_PRIVADO")
+
+        def walk_folders(self, limit, visit):
+            for identity in ["long", "short"]:
+                visit(Candidate(identity, preferences.approved_senders[0], "Aviso"))
+            return []
+
+    class RefusingModel(FakeExtractionModel):
+        def complete_json(self, system, user):
+            raise PromptTooLongError()
+
+    def extraction(mail, prefs, model, *args, **kwargs):
+        return extract(mail, prefs, RefusingModel() if mail.id == "long" else FakeExtractionModel())
+
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(Reader()))
+    monkeypatch.setattr(app, "extract", extraction)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: [])
+    settings = {"folder_scan_verified": True,
+                "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
+    app.scan(store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
+    state = store.state()
+    assert [failure["field"] for failure in state["extraction_failures"]] == ["length"]
+    assert not store.seen("long")
+    assert store.seen("short") and len(state["transactions"]) == 1
+    output = capsys.readouterr().out
+    assert "1 aviso(s) sin extraer" in output
+    assert "CUERPO_PRIVADO" not in output
 
 
 def test_extraction_failure_invalidates_review_and_empty_import_resolves_queue(

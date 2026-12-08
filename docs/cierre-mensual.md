@@ -1290,6 +1290,11 @@ el comercio es el destinatario nombrado, no el banco.
   recibido se convierte en desconocido.
 - **Duplicados.** Dos movimientos indistinguibles en un mismo correo detienen el
   escaneo sin importar ese aviso.
+- **Avisos demasiado largos.** La ventana del modelo es de 8192 tokens, contando
+  las instrucciones. El agente le pide a Ollama que nunca recorte el texto: un
+  aviso que no cabe no se le envía cortado (Ollama lo rechaza) y va a la cola de
+  revisión con el motivo «El aviso es demasiado largo para el modelo local». El
+  escaneo sigue con los demás avisos.
 - El modelo no tiene terminal, disco, red ni herramientas; sus respuestas se
   validan y nunca se ejecutan.
 
