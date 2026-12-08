@@ -87,7 +87,7 @@ estas opciones a los comandos de Python.
 | `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red] [-SaveCases]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot; con `-SaveCases`, guarda los avisos que lee el modelo para [evaluarlo](docs/cierre-mensual.md#evaluación-del-modelo) | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
 | `pilot [-ReadOnly]` | Prueba la lectura con un solo aviso | Sí, salvo con `-ReadOnly` |
-| `evaluate-model [-Cases synthetic\|real\|all]` | Mide cuánto acierta la extracción de avisos | Sí |
+| `evaluate-model [-Cases synthetic\|real\|all]` | Mide cuánto aciertan la extracción y la categoría de los avisos | Sí |
 | `summary -Month AAAA-MM [-Owner titular1\|titular2…\|hogar]` | Resumen de un mes en la terminal | No |
 | `owner-account -Owner <titular> -Suffix NNNN` | Registra una cuenta (últimos 4 dígitos) de un titular | No |
 | `payroll-deduction -Owner <titular> -Suffix NNNN` | Marca un crédito cuyas cuotas se descuentan de la nómina | No |
