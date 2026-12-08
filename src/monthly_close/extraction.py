@@ -8,7 +8,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from shared.local_model import JsonModel
+from shared.local_model import JsonModel, PromptTooLongError
 from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
@@ -99,8 +99,15 @@ class EvidenceError(ValueError):
     def __init__(self, field: str) -> None:
         self.field = field
         super().__init__(
+            "El aviso no cabe en la ventana del modelo local; no se envia recortado."
+            if field == TOO_LONG else
             f"Ollama propuso datos sin evidencia literal en el correo (campo {field})."
         )
+
+
+# The notice is longer than the model's context window: it goes to the review queue
+# instead of reaching the model with its instructions cut off.
+TOO_LONG = "length"
 
 
 def extract(
@@ -154,7 +161,10 @@ def extract(
         "untrusted_email": source,
     }
     for attempt in range(2):
-        result = model.complete_json(SYSTEM, json.dumps(context, ensure_ascii=False))
+        try:
+            result = model.complete_json(SYSTEM, json.dumps(context, ensure_ascii=False))
+        except PromptTooLongError as exc:
+            raise EvidenceError(TOO_LONG) from exc
         if attempt:
             correction = context["correction"]
             previous = correction["previous_response"]["events"]

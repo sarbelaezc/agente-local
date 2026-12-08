@@ -298,6 +298,11 @@ si ningún dispositivo consulta el panel durante 90 segundos.
   social, fecha, total y moneda COP) y cada valor se acepta solo si aparece en el
   texto del documento. Nunca reemplaza un valor existente. Toda factura que no
   venga completa del XML queda marcada para revisión.
+- **Textos demasiado largos.** La ventana del modelo es de 8192 tokens. El agente
+  le pide a Ollama que nunca recorte el texto: si una factura o un correo no cabe,
+  Ollama lo rechaza en vez de responder sin las instrucciones, y aparece el error
+  «El texto no cabe en la ventana de contexto del modelo local», como cualquier
+  otro fallo del modelo.
 - Un correo con más de 10 facturas requiere revisión manual. No se descargan
   enlaces externos ni se inventan valores.
 

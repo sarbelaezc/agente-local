@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from shared.local_model import LocalModelError
+from shared.local_model import LocalModelError, PromptTooLongError
 from monthly_close.model import SCHEMA, OllamaJsonModel
 
 USER = json.dumps({
@@ -43,6 +43,18 @@ def test_model_requires_boolean_and_all_event_fields_without_proxy(monkeypatch):
     assert "enum" not in SCHEMA["properties"]["events"]["items"]["properties"]["amount_text"]
     assert "enum" not in SCHEMA["properties"]["events"]["items"]["properties"]["category"]
     assert "tools" not in seen[0]
+    # Ollama must refuse a prompt that does not fit, never cut its instructions.
+    assert seen[0]["truncate"] is False and seen[0]["options"]["num_ctx"] == 8192
+
+
+def test_a_prompt_longer_than_the_context_is_reported_apart(monkeypatch):
+    real_client = httpx.Client
+    refusal = {"error": "request (28927 tokens) exceeds the available context size (8192 tokens), try increasing it"}
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(400, json=refusal)), **kwargs,
+    ))
+    with pytest.raises(PromptTooLongError):
+        OllamaJsonModel("http://127.0.0.1:11434", "test").complete_json("system", USER)
 
 
 @pytest.mark.parametrize("source,amount", [
