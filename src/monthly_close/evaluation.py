@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -58,6 +58,12 @@ class Report:
     prompt_hash: str
     scores: list[CaseScore]
     seconds: float
+
+
+def with_panel_categories(case: Case, categories: dict[str, str]) -> Case:
+    """Replace each expected category by the one the panel stores for that movement, when it exists."""
+    events = [{**event, "category": categories.get(event.get("id"), event["category"])} for event in case.expected.events]
+    return replace(case, expected=replace(case.expected, events=events))
 
 
 def run_case(case: Case, model: JsonModel) -> CaseRun:

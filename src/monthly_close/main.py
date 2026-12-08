@@ -19,7 +19,9 @@ from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
 from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
 from shared.storage import data_root, synced_folder_warning
+from monthly_close.evaluation import RecordingModel
 from monthly_close.model import OllamaJsonModel
+from monthly_close.model_cases import EVENT_FIELDS, Case, CaseContext, Expected, real_dir, write_case
 from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close import credit_ledger
 from monthly_close import invesbot
@@ -247,7 +249,7 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
 def scan(
     store: Store, data_dir: Path, settings: dict, preferences: Preferences,
     start: date, end: date, read_only: bool = False, reprocess_empty: bool = False,
-    incremental: bool = False, relogin_minutes: int | None = None,
+    incremental: bool = False, relogin_minutes: int | None = None, capture_cases: bool = False,
 ) -> None:
     """Read every configured mailbox; incremental reads only what changed since last time.
 
@@ -279,7 +281,7 @@ def scan(
                 "Otras carpetas y avisos borrados no estan cubiertos.",
             )
     model = None if read_only else OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
-    mode = ScanMode(read_only, reprocess_empty, incremental)
+    mode = ScanMode(read_only, reprocess_empty, incremental, capture_cases)
     progress = Progress(start, end, oldest_first=incremental, mailboxes=len(boxes))
     reports: list[dict] = []
     for position, box in enumerate(boxes):
@@ -331,6 +333,7 @@ class ScanMode:
     read_only: bool
     reprocess_empty: bool
     incremental: bool
+    capture: bool = False
 
 
 def _scan_mailbox(
@@ -434,13 +437,25 @@ def _walk(
                 store.scan_checkpoint(scope, checkpoint, "complete")
                 return
             assert model is not None
+            context = CaseContext(
+                preferences.to_dict(), store.own_account_suffixes(box.owner), owner_ledgers(),
+                card_accounts(store, box.owner, preferences),
+                sorted(store.other_member_cards(box.owner)), sorted(store.own_cards(box.owner)),
+            )
+            recorder = RecordingModel(model) if mode.capture else None
+            outcome = Expected("error", None, [])
             try:
                 proposals = extract(
-                    mail, preferences, model, store.own_account_suffixes(box.owner), owner_ledgers(),
-                    card_accounts=card_accounts(store, box.owner, preferences),
-                    other_cards=store.other_member_cards(box.owner), own_cards=store.own_cards(box.owner),
+                    mail, preferences, recorder or model, context.own_accounts, context.known_credits,
+                    card_accounts=context.card_accounts,
+                    other_cards=frozenset(context.other_cards), own_cards=frozenset(context.own_cards),
                 )
+                outcome = Expected("events", None, [
+                    {**{name: proposal[name] for name in EVENT_FIELDS}, "id": proposal["id"]}
+                    for proposal in proposals
+                ])
             except EvidenceError as exc:
+                outcome = Expected("queued", exc.field, [])
                 folder = " / ".join(reader.active_folder or ())
                 store.record_extraction_failure(
                     mail.id, mail.sender, mail.subject, mail.received,
@@ -456,6 +471,12 @@ def _walk(
                     }, ensure_ascii=True),
                 )
                 return
+            finally:
+                # Also runs when extract fails hard, so the failure is kept as a case before it propagates.
+                if recorder is not None and recorder.calls:
+                    write_case(real_dir(data_dir), Case(
+                        mail.id, "real", False, "", box.owner, mail, context, outcome,
+                    ))
             store.import_message(mail.id, proposals, reprocess=reprocess_empty, owner=box.owner)
             received_ids.add(mail.id)
             store.scan_checkpoint(scope, checkpoint, "complete")
@@ -1028,7 +1049,7 @@ def run(args: argparse.Namespace) -> None:
     scan(
         store, data_dir, settings, preferences, start, end,
         read_only=args.read_only, reprocess_empty=args.reprocess_empty, incremental=incremental,
-        relogin_minutes=RELOGIN_MINUTES,
+        relogin_minutes=RELOGIN_MINUTES, capture_cases=getattr(args, "save_cases", False),
     )
     if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)
@@ -1083,7 +1104,13 @@ def main() -> None:
         "--reprocess-empty", action="store_true",
         help="Con scan, vuelve a leer los avisos ya procesados que no dejaron movimientos.",
     )
+    parser.add_argument(
+        "--save-cases", action="store_true",
+        help="Con scan, guarda en los datos locales los avisos que lee el modelo para evaluarlo despues.",
+    )
     args = parser.parse_args()
+    if args.save_cases and (args.command != "scan" or args.read_only):
+        parser.error("--save-cases solo se permite con scan, sin --read-only.")
     if args.reprocess_empty and (args.command != "scan" or args.read_only):
         parser.error("--reprocess-empty solo se permite con scan, sin --read-only.")
     if args.mailbox and args.command != "login":

@@ -118,3 +118,16 @@ def test_the_report_never_prints_the_notice_body():
     case = replace(PURCHASE, mail=replace(PURCHASE.mail, body=PURCHASE.mail.body + " CUERPO_PRIVADO"))
     report = evaluate([case], FakeModel(category="Compras"), "sinteticos", "m")
     assert "CUERPO_PRIVADO" not in format_report(report, None)
+
+
+def test_panel_category_replaces_the_captured_one_when_the_row_exists():
+    from monthly_close.evaluation import with_panel_categories
+
+    events = [
+        {**PURCHASE.expected.events[0], "id": "present", "category": "Mercado"},
+        {**PURCHASE.expected.events[0], "id": "absent", "category": "Mercado"},
+    ]
+    case = replace(PURCHASE, expected=Expected("events", None, events))
+    result = with_panel_categories(case, {"present": "Hogar", "other": "Ocio"})
+    assert [event["category"] for event in result.expected.events] == ["Hogar", "Mercado"]
+    assert case.expected.events[0]["category"] == "Mercado"

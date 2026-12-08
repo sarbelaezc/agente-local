@@ -1034,6 +1034,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
             self._audit(db, "category-merge-local-user", source, f"-> {target}: {len(moved)} movimientos, {rules} reglas")
         return {"movements": len(moved), "rules": rules}
 
+    def categories_of(self, ids: list[str]) -> dict[str, str]:
+        """The category each of these movements has now; ids that are not stored are left out."""
+        if not ids:
+            return {}
+        with self.connect() as db:
+            return {row["id"]: row["category"] for row in db.execute(
+                f"SELECT id, category FROM transactions WHERE id IN ({','.join('?' * len(ids))})", ids,
+            )}
+
     def own_account_suffixes(self, owner: str) -> list[str]:
         """Last four digits of the accounts registered as a member's own."""
         with self.connect() as db:

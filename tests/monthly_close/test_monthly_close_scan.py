@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from argparse import Namespace
 from contextlib import nullcontext
 from datetime import date, datetime
@@ -706,7 +707,7 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     app.run(command(configured_dir, "scan", start="2026-01-01", end="2026-02-01"))
     assert calls[0] == ((date(2026, 1, 1), date(2026, 2, 1)),
                         {"read_only": False, "reprocess_empty": False, "incremental": False,
-                         "relogin_minutes": app.RELOGIN_MINUTES})
+                         "relogin_minutes": app.RELOGIN_MINUTES, "capture_cases": False})
     assert calls[1] == "complements"
     assert "Importacion terminada: 0 movimientos nuevos; 0 por decidir; 0 avisos sin extraer." in capsys.readouterr().out
     calls.clear()
@@ -855,3 +856,105 @@ def test_ollama_must_answer_with_the_configured_model(monkeypatch):
     for error in ("Se requiere Ollama activo", "no está instalado"):
         with pytest.raises(app.LocalModelError, match=error):
             app.require_model(SCAN_SETTINGS)
+
+
+def _capture_scan(tmp_path, preferences, monkeypatch, bodies, models):
+    """A scan over notices by id, where each id's model answer comes from `models` (None: no model call)."""
+    store = Store(tmp_path / "capture.sqlite3")
+    store.configure(preferences.to_dict())
+    current = []
+
+    class Reader:
+        active_folder = ("dinero",)
+        client = SimpleNamespace(on_wait=None)
+
+        def checkpoint_key(self, candidate):
+            return candidate.item_id
+
+        def read(self, candidate):
+            return Mail(candidate.item_id, preferences.approved_senders[0], "Aviso",
+                        "2026-10-14T16:47:00Z", bodies[candidate.item_id])
+
+        def walk_folders(self, limit, visit):
+            for identity in bodies:
+                visit(Candidate(identity, preferences.approved_senders[0], "Aviso"))
+            return []
+
+    class Router:
+        def complete_json(self, system, user):
+            return models[current[-1]].complete_json(system, user)
+
+    def extraction(mail, prefs, model, *args, **kwargs):
+        current.append(mail.id)
+        return extract(mail, prefs, model, *args, **kwargs)
+
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(Reader()))
+    monkeypatch.setattr(app, "extract", extraction)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Router())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: [])
+    settings = {"folder_scan_verified": True,
+                "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
+    return store, (store, tmp_path, settings, preferences, date(2026, 10, 1), date(2026, 11, 1))
+
+
+def _three_notices():
+    bodies = {"fixed": CARD_NOTICE, "good": "Tienda $ 1.234,56", "bad": "Tienda $ 1.234,56"}
+    models = {"good": FakeExtractionModel(), "bad": FakeExtractionModel(merchant="Inventado")}
+    return bodies, models
+
+
+def _captured(tmp_path):
+    from monthly_close.model_cases import real_dir
+
+    return sorted(real_dir(tmp_path).glob("*.json")) if real_dir(tmp_path).exists() else []
+
+
+def test_scan_saves_cases_only_when_asked_and_only_for_the_model(tmp_path, preferences, monkeypatch):
+    from monthly_close.model_cases import load_cases, real_dir
+
+    bodies, models = _three_notices()
+    (tmp_path / "off").mkdir()
+    _, off_args = _capture_scan(tmp_path / "off", preferences, monkeypatch, bodies, models)
+    app.scan(*off_args)
+    assert not real_dir(tmp_path / "off").exists()
+    store, args = _capture_scan(tmp_path, preferences, monkeypatch, bodies, models)
+    app.scan(*args, capture_cases=True)
+    cases = {case.id: case for case in load_cases(real_dir(tmp_path))}
+    assert len(_captured(tmp_path)) == 2 and set(cases) == {"good", "bad"}
+    assert not any(case.confirmed or case.note for case in cases.values())
+    assert cases["bad"].expected.outcome == "queued" and cases["bad"].expected.field == "merchant"
+    good = cases["good"]
+    assert good.origin == "real" and good.expected.outcome == "events"
+    assert {"id", "merchant", "amount_minor", "currency", "day", "kind", "category", "account"} == set(good.expected.events[0])
+    assert good.context.preferences == preferences.to_dict()
+
+
+def test_a_captured_case_is_not_rewritten_on_a_later_scan(tmp_path, preferences, monkeypatch):
+    bodies, models = _three_notices()
+    store, args = _capture_scan(tmp_path, preferences, monkeypatch, bodies, models)
+    app.scan(*args, capture_cases=True)
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in _captured(tmp_path)}
+    app.scan(*args, capture_cases=True)
+    assert before == {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in _captured(tmp_path)}
+
+
+def test_a_hard_failure_is_captured_and_still_stops_the_scan(tmp_path, preferences, monkeypatch):
+    bodies = {"boom": "Tienda $ 1.234,56"}
+    store, args = _capture_scan(
+        tmp_path, preferences, monkeypatch, bodies, {"boom": FakeExtractionModel(account="Cuenta inexistente")},
+    )
+    with pytest.raises(ValueError):
+        app.scan(*args, capture_cases=True)
+    [path] = _captured(tmp_path)
+    assert json.loads(path.read_text(encoding="utf-8"))["expected"]["outcome"] == "error"
+
+
+@pytest.mark.parametrize("argv", [
+    ["pilot", "--save-cases"], ["scan", "--read-only", "--save-cases"], ["summary", "--save-cases"],
+])
+def test_save_cases_is_refused_outside_scan(argv, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["monthly_close", *argv])
+    with pytest.raises(SystemExit) as stop:
+        app.main()
+    assert stop.value.code == 2
