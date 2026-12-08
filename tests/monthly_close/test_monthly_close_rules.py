@@ -268,7 +268,8 @@ def test_malformed_model_answers_and_short_merchants_give_no_suggestion(store):
     assert rule_suggestions._ask(FakeCategoryModel("no es lista"), ["TIENDA"], [TRANSPORT], []) == {}
     answer = [{"merchant": 5, "category": TRANSPORT}, {"merchant": "TIENDA", "category": None}]
     assert rule_suggestions._ask(FakeCategoryModel(answer), ["TIENDA"], [TRANSPORT], []) == {}
-    assert rule_suggestions._categorize(store, None, {}, 5) == {}
+    history = rule_suggestions.CategoryHistory.empty([TRANSPORT])
+    assert rule_suggestions._categorize(history, [TRANSPORT], None, {}, 5) == {}
     assert rule_suggestions._group_by_merchant([{"id": "a", "merchant": "AB"}]) == {}
 
 
@@ -278,5 +279,47 @@ def test_past_decisions_outside_the_categories_or_without_words_teach_nothing(st
     store.import_message("m1", [movement("a", "***"), movement("b", "TIENDA LUNA")])
     store.decide("a", "personal", TRANSPORT)
     store.decide("b", "personal", TRANSPORT)
-    history = CategoryHistory(store, ["Otra categoria"])
+    history = CategoryHistory.from_store(store, ["Otra categoria"])
     assert history.exact == {}
+
+
+def test_history_can_leave_out_one_message_so_its_own_decision_teaches_nothing(store):
+    from monthly_close.rule_suggestions import CategoryHistory
+
+    store.import_message("m1", [movement("a", "TIENDA LUNA")])
+    store.decide("a", "personal", TRANSPORT)
+    assert CategoryHistory.from_store(store, [TRANSPORT]).known("TIENDA LUNA") == (TRANSPORT, "history")
+    assert CategoryHistory.from_store(store, [TRANSPORT], exclude_message="m-a").known("TIENDA LUNA") is None
+    assert CategoryHistory.empty([TRANSPORT]).known("TIENDA LUNA") is None
+
+
+def _purchase_event(event_id, merchant, kind="purchase"):
+    return {"id": event_id, "merchant": merchant, "kind": kind, "category": "Otros gastos", "reason": "aviso"}
+
+
+def test_propose_purchase_categories_asks_the_model_with_an_empty_history(store):
+    from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
+
+    model = FakeCategoryModel([{"merchant": "COMERCIO RARO", "category": TRANSPORT}])
+    events = [_purchase_event("n1", "COMERCIO RARO"), _purchase_event("n2", "COMERCIO RARO", "transfer")]
+    proposals, failed = propose_purchase_categories(CategoryHistory.empty([TRANSPORT]), [TRANSPORT], model, events)
+    assert not failed and proposals == {"n1": {"category": TRANSPORT, "source": "ollama"}}
+    assert events[0]["category"] == TRANSPORT
+    assert events[0]["reason"] == "aviso Categoría sugerida por Ollama; confírmala al decidir."
+    assert events[1]["category"] == "Otros gastos" and events[1]["reason"] == "aviso"
+
+
+def test_propose_purchase_categories_keeps_rules_and_history_when_the_model_fails(store):
+    from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
+    from shared.local_model import LocalModelError
+
+    class Down:
+        def suggest_categories(self, merchants, categories, examples=None):
+            raise LocalModelError("apagado")
+
+    store.add_rule("PEAJE", TRANSPORT, "family")
+    events = [_purchase_event("n1", "FLYPASS PEAJE"), _purchase_event("n2", "COMERCIO RARO")]
+    history = CategoryHistory.from_store(store, [TRANSPORT])
+    proposals, failed = propose_purchase_categories(history, [TRANSPORT], Down(), events)
+    assert failed and proposals == {"n1": {"category": TRANSPORT, "source": "rule"}}
+    assert events[1]["reason"] == "aviso"

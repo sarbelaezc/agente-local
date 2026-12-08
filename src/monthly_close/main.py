@@ -26,7 +26,7 @@ from monthly_close.model import OllamaJsonModel
 from monthly_close.model_cases import (
     EVENT_FIELDS, SYNTHETIC_DIR, Case, CaseContext, Expected, load_cases, real_dir, results_dir, write_case,
 )
-from monthly_close.rule_suggestions import propose_statement_categories
+from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
 from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
@@ -690,7 +690,10 @@ def reconcile_statements(
     proposals: dict[str, dict] = {}
     if any(event["kind"] == "purchase" for event in events):
         model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
-        proposals, model_failed = propose_statement_categories(store, model, events)
+        categories = store.preferences().categories
+        proposals, model_failed = propose_purchase_categories(
+            CategoryHistory.from_store(store, categories), categories, model, events,
+        )
         if model_failed:
             attention("Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores.")
     cards = [
