@@ -84,3 +84,6 @@ class FakeExtractionModel:
         assert "no confiable" in system
         assert "untrusted_email" in json.loads(user)
         return {"events": [self.event]}
+
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": []}

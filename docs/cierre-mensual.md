@@ -42,6 +42,8 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
    se leen con reglas deterministas, sin el modelo. El resto lo interpreta Ollama
    local, y cada dato que propone (comercio, monto) debe aparecer literalmente en
    el aviso; si no, el aviso va a una cola de revisión en vez de inventarse algo.
+   Las compras reciben además una categoría sugerida con tus reglas, tus decisiones
+   anteriores y, si no bastan, Ollama (ver «Sugerencias de categoría para pendientes»).
 3. **Decisión.** Todo movimiento entra **pendiente**. Tú lo decides en el panel
    (o lo decide una regla que tú escribiste): gasto personal, familiar, ingreso,
    inversión, abono de tercero o no cuenta. Cada decisión queda auditada y una
@@ -269,12 +271,14 @@ los más frecuentes primero). Usa el mismo historial y los mismos ejemplos que l
 
 ### Sugerencias de categoría para pendientes
 
-Las compras que solo muestra un extracto llegan ya con una **categoría sugerida**:
-al conciliar extractos (en cada `scan` o `import`) se calcula como
+Las compras llegan ya con una **categoría sugerida**, tanto las de un aviso como
+las que solo muestra un extracto, con la misma cadena: al importar avisos y al
+conciliar extractos (en cada `scan` o `import`) se calcula como
 se explica abajo y la razón del movimiento dice su origen («Categoría sugerida por
 tus decisiones anteriores de este comercio; confírmala al decidir»). No decide nada:
 siguen pendientes. Si Ollama no responde, la importación sigue con solo tus reglas
-y decisiones anteriores, y lo demás queda en «Otros gastos»; la lectura lo avisa.
+y decisiones anteriores, y lo demás conserva la categoría que propuso la lectura
+del aviso (o «Otros gastos» en un extracto); la lectura lo avisa una vez por buzón.
 
 En **Decisión**, el botón **Volver a sugerir categorías** recalcula la sugerencia
 para todas las compras pendientes, por ejemplo después de crear reglas o decidir

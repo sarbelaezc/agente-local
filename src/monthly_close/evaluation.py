@@ -34,6 +34,10 @@ class RecordingModel:
         self.calls += 1
         return self._model.complete_json(system, user)
 
+    def suggest_categories(self, merchants: list[str], categories: list[str], examples: list[dict] | None = None) -> dict:
+        self.calls += 1
+        return self._model.suggest_categories(merchants, categories, examples)
+
 
 @dataclass(frozen=True)
 class CaseRun:

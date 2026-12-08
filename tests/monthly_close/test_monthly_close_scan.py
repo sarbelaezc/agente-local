@@ -884,6 +884,9 @@ def _capture_scan(tmp_path, preferences, monkeypatch, bodies, models):
         def complete_json(self, system, user):
             return models[current[-1]].complete_json(system, user)
 
+        def suggest_categories(self, merchants, categories, examples=None):
+            return models[current[-1]].suggest_categories(merchants, categories, examples)
+
     def extraction(mail, prefs, model, *args, **kwargs):
         current.append(mail.id)
         return extract(mail, prefs, model, *args, **kwargs)
@@ -970,3 +973,79 @@ def test_save_cases_is_refused_outside_scan(argv, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         app.main()
     assert stop.value.code == 2
+
+
+def _notice_scan(tmp_path, preferences, monkeypatch, model, notices=("one",)):
+    """A scan over card notices for "Tienda" whose model answers extraction and categories."""
+    store = Store(tmp_path / "notices.sqlite3")
+    store.configure(preferences.to_dict())
+
+    class Reader:
+        active_folder = ("dinero",)
+        client = SimpleNamespace(on_wait=None)
+
+        def checkpoint_key(self, candidate):
+            return candidate.item_id
+
+        def read(self, candidate):
+            return Mail(candidate.item_id, preferences.approved_senders[0], "Aviso",
+                        "2026-02-15T12:00:00Z", "Tienda $ 1.234,56")
+
+        def walk_folders(self, limit, visit):
+            for identity in notices:
+                visit(Candidate(identity, preferences.approved_senders[0], "Aviso"))
+            return []
+
+    monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(Reader()))
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: model)
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: [])
+    settings = {"folder_scan_verified": True,
+                "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
+    return store, (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
+
+
+class CategorizingModel(FakeExtractionModel):
+    def __init__(self, answer=None, **updates):
+        super().__init__(**updates)
+        self.asked = []
+        self.answer = answer
+
+    def suggest_categories(self, merchants, categories, examples=None):
+        self.asked.append(merchants)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return {"suggestions": [{"merchant": m, "category": self.answer} for m in merchants]}
+
+
+def test_a_notice_purchase_takes_the_category_of_the_persons_rule(tmp_path, preferences, monkeypatch):
+    model = CategorizingModel("Vacaciones")
+    store, args = _notice_scan(tmp_path, preferences, monkeypatch, model)
+    store.add_rule("Tienda", "Transporte", "personal")
+    app.scan(*args)
+    [row] = store.state()["transactions"]
+    assert row["category"] == "Transporte" and row["decision"] == "personal"
+    assert model.asked == []
+
+
+def test_a_notice_purchase_without_rule_or_history_asks_the_model_for_its_category(
+    tmp_path, preferences, monkeypatch,
+):
+    model = CategorizingModel("Vacaciones")
+    store, args = _notice_scan(tmp_path, preferences, monkeypatch, model)
+    app.scan(*args)
+    state = store.state()
+    [row] = state["transactions"]
+    assert row["category"] == "Vacaciones" and "Ollama" in row["reason"] and row["decision"] is None
+    assert state["category_suggestions"] == {row["id"]: {"category": "Vacaciones", "source": "ollama"}}
+
+
+def test_an_ollama_failure_while_categorizing_notices_does_not_stop_the_import(
+    tmp_path, preferences, monkeypatch, capsys,
+):
+    model = CategorizingModel(app.LocalModelError("Ollama no responde"))
+    store, args = _notice_scan(tmp_path, preferences, monkeypatch, model, notices=("one", "two"))
+    app.scan(*args)
+    rows = store.state()["transactions"]
+    assert len(rows) == 2 and {row["category"] for row in rows} == {"Compras"}
+    assert capsys.readouterr().out.count("Ollama no respondio") == 1

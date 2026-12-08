@@ -795,6 +795,9 @@ class Model:
             "currency": "COP", "date_text": "", "category": "Compras", "kind": "purchase", "savings": False,
         }]}
 
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": []}
+
 
 def two_mailboxes(tmp_path, preferences, monkeypatch, gmail_verified: bool = True):
     outlook, gmail = DeltaGraph(), FakeGmail()

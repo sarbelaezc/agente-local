@@ -378,6 +378,12 @@ def _walk(
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
+    ollama_warned = False
+
+    @functools.cache
+    def category_history() -> CategoryHistory:
+        """What the person decided so far, read once, at the first notice the model reads."""
+        return CategoryHistory.from_store(store, preferences.categories)
 
     @functools.cache
     def owner_ledgers() -> list[dict]:
@@ -400,6 +406,7 @@ def _walk(
         reader.client.on_wait = wait
 
         def visit(candidate: Candidate) -> bool | None:
+            nonlocal ollama_warned
             if candidate.sender not in preferences.approved_senders:
                 raise OutlookError("La carpeta devolvio un remitente no autorizado. Detenido.")
             if read_only:
@@ -449,12 +456,22 @@ def _walk(
             recorder = RecordingModel(model) if mode.capture else None
             outcome = Expected("error", None, [])
             local_model_failed = False
+            extraction_calls = None
             try:
                 proposals = extract(
                     mail, preferences, recorder or model, context.own_accounts, context.known_credits,
                     card_accounts=context.card_accounts,
                     other_cards=frozenset(context.other_cards), own_cards=frozenset(context.own_cards),
                 )
+                extraction_calls = recorder.calls if recorder else 0
+                suggestions, categories_failed = propose_purchase_categories(
+                    category_history(), preferences.categories, recorder or model, proposals,
+                )
+                if categories_failed and not ollama_warned:
+                    ollama_warned = True
+                    attention(
+                        "Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores."
+                    )
                 outcome = Expected("events", None, [
                     {**{name: proposal[name] for name in EVENT_FIELDS}, "id": proposal["id"]}
                     for proposal in proposals
@@ -482,11 +499,16 @@ def _walk(
                 raise
             finally:
                 # Also runs when extract fails hard, so the failure is kept as a case before it propagates.
-                if recorder is not None and recorder.calls and not local_model_failed:
+                if recorder is not None and not local_model_failed and (
+                    recorder.calls if extraction_calls is None else extraction_calls
+                ):
                     write_case(real_dir(data_dir), Case(
                         mail.id, "real", False, "", box.owner, mail, context, outcome,
                     ))
             store.import_message(mail.id, proposals, reprocess=reprocess_empty, owner=box.owner)
+            if suggestions:
+                # Kept so the panel can say where each proposed category came from.
+                store.save_category_suggestions(suggestions, replace=False)
             received_ids.add(mail.id)
             store.scan_checkpoint(scope, checkpoint, "complete")
 
