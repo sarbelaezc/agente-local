@@ -3,7 +3,11 @@ from dataclasses import replace
 
 import pytest
 
-from monthly_close.model_cases import SYNTHETIC_DIR, CaseError, case_preferences, load_cases, write_case
+from monthly_close.evaluation import run_case, score
+from monthly_close.model_cases import (
+    OUTCOMES, SYNTHETIC_DIR, CaseError, Expected, case_preferences, load_cases, write_case,
+)
+from shared.local_model import CONTEXT_TOKENS
 
 
 def test_synthetic_cases_load_with_the_shared_context():
@@ -46,3 +50,50 @@ def test_a_broken_case_names_its_file_without_the_body(tmp_path, broken):
 
 def test_a_missing_folder_has_no_cases(tmp_path):
     assert load_cases(tmp_path / "no-existe") == []
+
+
+class RefusingModel:
+    def complete_json(self, system, user):
+        raise AssertionError("Un caso de lector fijo no debe llamar al modelo.")
+
+
+class EmptyModel:
+    def complete_json(self, system, user):
+        return {"events": []}
+
+
+def _synthetic() -> dict:
+    return {case.id: case for case in load_cases(SYNTHETIC_DIR)}
+
+
+def test_fixed_reader_cases_match_without_the_model():
+    fixed = [case for case in _synthetic().values() if case.note.startswith("Lector fijo:")]
+    assert len(fixed) >= 4
+    for case in fixed:
+        run = run_case(case, RefusingModel())
+        assert run.model_calls == 0
+        assert score(case, run).passed, case.id
+
+
+def test_the_other_cases_reach_the_model():
+    for case in _synthetic().values():
+        if not case.note.startswith("Lector fijo:"):
+            assert run_case(case, EmptyModel()).model_calls >= 1, case.id
+
+
+def test_synthetic_cases_cover_every_outcome():
+    cases = _synthetic()
+    assert {case.expected.outcome for case in cases.values()} == set(OUTCOMES)
+    kinds = {event["kind"] for case in cases.values() for event in case.expected.events}
+    assert {"purchase", "pse", "transfer", "own_transfer", "investment", "loan", "income"} <= kinds
+    # The prompt asks for no movement at all for these notices, so they cover their kinds with [].
+    no_movement = ("compra-rechazada", "promocion", "codigo-verificacion", "pago-tarjeta-otra-redaccion", "aviso-sin-monto")
+    for name in no_movement:
+        assert cases[name].expected == Expected("events", None, []), name
+
+
+def test_the_too_long_notice_is_cleaned_whole_but_exceeds_the_window():
+    body = _synthetic()["aviso-demasiado-largo"].mail.body
+    # Over 40000 characters the notice would stop as an error before reaching the model;
+    # at about four characters per token it needs more than CONTEXT_TOKENS * 4 to overflow.
+    assert CONTEXT_TOKENS * 4 < len(body) <= 40000

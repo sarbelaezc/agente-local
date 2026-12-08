@@ -1,0 +1,20 @@
+{
+  "id": "qr-fijo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Lector fijo: pago por código QR a una llave",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Pago con QR",
+    "received": "2026-10-17T18:41:00Z",
+    "body": "Bancolombia: Pagaste $23.500 por codigo QR desde tu cuenta *0222 a la llave @tiendita.lupe el 17/10/2026 a las 13:40."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "Pago QR a llave @tiendita.lupe", "amount_minor": 2350000, "currency": "COP", "day": "2026-10-17", "kind": "transfer", "category": "Otros gastos", "account": "Desconocida"}
+    ]
+  }
+}

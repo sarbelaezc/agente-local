@@ -1,0 +1,20 @@
+{
+  "id": "transferencia-persona",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Transferencia a una persona nombrada, sin llave ni número de cuenta",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Transferencia realizada",
+    "received": "2026-10-13T00:21:00Z",
+    "body": "Transferiste $85.000 a MARTA LUCIA RINCON desde tu cuenta de ahorros *0222 el 12/10/2026 a las 19:20."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "MARTA LUCIA RINCON", "amount_minor": 8500000, "currency": "COP", "day": "2026-10-12", "kind": "transfer", "category": "Otros gastos", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

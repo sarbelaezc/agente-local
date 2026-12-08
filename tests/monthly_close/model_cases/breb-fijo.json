@@ -1,0 +1,20 @@
+{
+  "id": "breb-fijo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Lector fijo: transferencia Bre-B a una llave con el nombre de quien recibe",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Transferencia Bre-B",
+    "received": "2026-10-18T14:06:00Z",
+    "body": "Transferiste $60.000 a la llave @pipe.mora77 desde tu cuenta *0222 a ANDRES FELIPE MORA el 18/10/2026 a las 09:05."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "ANDRES FELIPE MORA", "amount_minor": 6000000, "currency": "COP", "day": "2026-10-18", "kind": "transfer", "category": "Otros gastos", "account": "Desconocida"}
+    ]
+  }
+}

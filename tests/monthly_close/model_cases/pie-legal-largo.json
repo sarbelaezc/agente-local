@@ -1,0 +1,20 @@
+{
+  "id": "pie-legal-largo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra con un pie legal y publicitario largo que aún cabe en la ventana",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra aprobada",
+    "received": "2026-10-26T14:12:00Z",
+    "body": "Compra aprobada en FARMACIA VIDA SANA por $33.150 con tu tarjeta crédito *4321 el 26/10/2026.\n\n1.1. Este mensaje es generado automaticamente por nuestro sistema de notificaciones; por favor no lo respondas. Si tienes inquietudes sobre esta operacion comunicate con nuestra linea de atencion o acercate a cualquiera de nuestras oficinas en horario habil.\n\n1.2. Recuerda que nunca te solicitaremos claves, codigos de verificacion, numeros completos de tarjeta ni datos de acceso por correo electronico, mensajes de texto o llamadas. Si recibes una solicitud de este tipo, no la atiendas y reportala de inmediato a traves de nuestros canales oficiales.\n\n1.3. AVISO DE CONFIDENCIALIDAD: La informacion contenida en este correo electronico y en sus anexos es confidencial y esta dirigida exclusivamente a su destinatario. Si usted no es el destinatario previsto, le informamos que cualquier revision, retransmision, divulgacion, copia o uso de esta informacion esta prohibida. Si recibio este mensaje por error, por favor eliminelo de su sistema y notifique al remitente.\n\n1.4. Tratamiento de datos personales: en cumplimiento de la normativa vigente sobre proteccion de datos, te informamos que tus datos seran tratados conforme a nuestra Politica de Tratamiento de Informacion, disponible en nuestro sitio web. Como titular puedes conocer, actualizar, rectificar y suprimir tus datos, asi como revocar la autorizacion otorgada, a traves de los canales dispuestos para tal fin.\n\n1.5. Defensor del Consumidor Financiero: puedes presentar tus quejas o reclamos ante nuestro Defensor del Consumidor Financiero, quien atendera tu solicitud de manera objetiva y gratuita dentro de los terminos establecidos por la ley. Consulta sus datos de contacto en la seccion de atencion al cliente del sitio web.\n\n1.6. Novedades para ti: estrena la nueva version de la aplicacion movil con inicio de sesion biometrico, notificaciones en tiempo real y un resumen mensual de tus gastos por categoria. Descargala desde la tienda de aplicaciones de tu telefono y activa tus alertas personalizadas.\n\n1.7. Promocion vigente: abre tu cuenta de ahorros digital sin cuota de manejo y recibe un bono de $50.000 al realizar tu primera compra superior a $200.000 con la tarjeta debito asociada. Aplican terminos y condiciones; promocion valida hasta agotar existencias y sujeta a aprobacion de la entidad.\n\n1.8. Seguridad en linea: verifica siempre que la direccion del sitio web comience por https y muestre el candado de seguridad. Evita conectarte a redes publicas para realizar transacciones y mantén actualizado el sistema operativo y el antivirus de tus dispositivos.\n\n1.9. Este correo fue enviado a la direccion registrada en nuestros sistemas. Si deseas dejar de recibir mensajes publicitarios puedes actualizar tus preferencias de contacto en la seccion de configuracion de la banca virtual. Las notificaciones de transacciones no pueden desactivarse por razones de seguridad."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "FARMACIA VIDA SANA", "amount_minor": 3315000, "currency": "COP", "day": "2026-10-26", "kind": "purchase", "category": "Salud y farmacia", "account": "Tarjeta A"}
+    ]
+  }
+}

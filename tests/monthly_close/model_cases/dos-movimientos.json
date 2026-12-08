@@ -1,0 +1,21 @@
+{
+  "id": "dos-movimientos",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Un aviso con dos compras de la misma tarjeta",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Resumen de compras del día",
+    "received": "2026-10-25T02:00:00Z",
+    "body": "Resumen de movimientos del 24/10/2026 con tu tarjeta de crédito *4321:\n- Compra en PANADERIA LA ESPIGA por $12.400\n- Compra en ESTACION DE SERVICIO EL CRUCE por $150.000"
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "PANADERIA LA ESPIGA", "amount_minor": 1240000, "currency": "COP", "day": "2026-10-24", "kind": "purchase", "category": "Mercado", "account": "Tarjeta A"},
+      {"merchant": "ESTACION DE SERVICIO EL CRUCE", "amount_minor": 15000000, "currency": "COP", "day": "2026-10-24", "kind": "purchase", "category": "Transporte", "account": "Tarjeta A"}
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "promocion",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Promoción con montos: no es movimiento",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Solo por esta semana",
+    "received": "2026-10-09T14:00:00Z",
+    "body": "Aprovecha 20% de descuento en tiendas ZONA MODA pagando con tu tarjeta *4321. Compras desde $100.000 y hasta $400.000 de descuento por cliente. Aplican condiciones."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": []
+  }
+}

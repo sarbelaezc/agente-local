@@ -14,7 +14,7 @@
   },
   "own_accounts": [],
   "known_credits": [],
-  "card_accounts": {},
+  "card_accounts": {"4321": "Tarjeta A"},
   "other_cards": [],
   "own_cards": []
 }

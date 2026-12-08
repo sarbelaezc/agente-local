@@ -1,0 +1,20 @@
+{
+  "id": "abono-tercero-fijo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Lector fijo: una persona abona a la tarjeta del titular",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Abono a tu tarjeta",
+    "received": "2026-10-19T21:31:00Z",
+    "body": "Bancolombia: LAURA MARCELA PINEDA hizo un abono por $200.000 a tu tarjeta de credito terminada en *4321, el 19/10/2026 16:30."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "Abono de LAURA MARCELA PINEDA a la tarjeta *4321", "amount_minor": 20000000, "currency": "COP", "day": "2026-10-19", "kind": "card_payment", "category": "Pago de tarjeta", "account": "Desconocida"}
+    ]
+  }
+}

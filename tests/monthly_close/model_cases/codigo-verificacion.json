@@ -1,0 +1,18 @@
+{
+  "id": "codigo-verificacion",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Código de verificación: no es movimiento",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Tu código de verificación",
+    "received": "2026-10-10T22:30:00Z",
+    "body": "Tu código de verificación es 482913. Vence en 3 minutos. No lo compartas con nadie. Si no estás intentando autorizar una transferencia de $250.000, llama a la línea de atención."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": []
+  }
+}
