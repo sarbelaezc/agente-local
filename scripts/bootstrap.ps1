@@ -41,8 +41,11 @@ if (-not $SkipInstall) {
     & $pythonCommand[0] @pythonArguments -m venv .venv
     if ($LASTEXITCODE -ne 0) { throw "No se pudo crear .venv" }
     .venv\Scripts\python.exe -m pip install --upgrade pip
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar pip" }
     .venv\Scripts\python.exe -m pip install -e ".[dev]"
+    if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias" }
     .venv\Scripts\python.exe -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar Chromium para las pruebas del panel" }
 }
 
 # 3. Configuración inicial desde las plantillas, sin sobrescribir nada
@@ -67,7 +70,8 @@ function Get-OllamaValue([string]$Path, [string]$Key, [string]$Default) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $Default }
     $inOllama = $false
     foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
-        if ($line -match '^\S') { $inOllama = $line -match '^ollama:\s*(#.*)?$' ; continue }
+        # A comment in column 0 does not end the section.
+        if ($line -match '^[^\s#]') { $inOllama = $line -match '^ollama:\s*(#.*)?$' ; continue }
         if ($inOllama -and $line -match "^\s+$($Key):\s*(.*?)\s*(#.*)?$") { return $Matches[1].Trim('"', "'") }
     }
     return $Default
@@ -83,8 +87,10 @@ if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
 } else {
     try {
         $tags = Invoke-RestMethod -Uri ($ollamaUrl.TrimEnd("/") + "/api/tags") -TimeoutSec 5
-        $names = @($tags.models | ForEach-Object { $_.name })
-        if ($names -notcontains $ollamaModel) {
+        # Ollama lists a model pulled without a tag as name:latest.
+        $tagged = { param($Name) if ($Name -like "*:*") { $Name } else { "${Name}:latest" } }
+        $names = @($tags.models | ForEach-Object { & $tagged $_.name })
+        if ($names -notcontains (& $tagged $ollamaModel)) {
             Write-Host "Aviso: falta el modelo $ollamaModel. Siguiente paso: ollama pull $ollamaModel (docs/configuracion.md#2-ollama)"
         } else {
             Write-Host "Ollama responde y tiene el modelo $ollamaModel"

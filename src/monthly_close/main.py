@@ -14,12 +14,10 @@ from pathlib import Path
 from typing import Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import httpx
-
 from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
-from shared.config import config_path, load_config, load_secrets, statements_view
+from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
 from shared.storage import data_root, synced_folder_warning
 from monthly_close.model import OllamaJsonModel
 from monthly_close.rule_suggestions import propose_statement_categories
@@ -311,7 +309,7 @@ def paint(text: str, tone: str) -> str:
 @functools.cache
 def _ansi_ready() -> bool:
     """Whether the console shows color codes; Windows needs them turned on once."""
-    if os.name != "nt":
+    if os.name != "nt":  # pragma: no cover - the project runs on Windows
         return True
     import ctypes
 
@@ -341,7 +339,9 @@ def _scan_mailbox(
 ) -> list[dict]:
     """Walk one mailbox; the per-folder lines go to the run log and the reports are returned."""
     scope = hashlib.sha256(json.dumps(
-        [start.isoformat(), end.isoformat(), settings, preferences.to_dict()]
+        # merchant_aliases only regroups the panel's ranking, so editing it keeps the resume points.
+        [start.isoformat(), end.isoformat(), {k: v for k, v in settings.items() if k != "merchant_aliases"},
+         preferences.to_dict()]
         # A reprocessing run keeps its own resume points and never reuses a normal run's.
         + (["reprocess-empty"] if mode.reprocess_empty else [])
         + ([box.name] if box != primary_mailbox(load_mailboxes(settings)) else [])
@@ -371,6 +371,12 @@ def _walk(
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
+
+    @functools.cache
+    def owner_ledgers() -> list[dict]:
+        """The owner's credit registers, read once, at the first notice the model reads."""
+        return [{"suffix": c.suffix, "name": c.name} for c in credit_ledger.load_configs() if c.owner == box.owner]
+
     with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
         if box.provider == "gmail":
             reader.on_listed = lambda checked, total: progress.listing("Gmail", checked, total)
@@ -430,11 +436,7 @@ def _walk(
             assert model is not None
             try:
                 proposals = extract(
-                    mail, preferences, model, store.own_account_suffixes(box.owner),
-                    [
-                        {"suffix": c.suffix, "name": c.name}
-                        for c in credit_ledger.load_configs() if c.owner == box.owner
-                    ],
+                    mail, preferences, model, store.own_account_suffixes(box.owner), owner_ledgers(),
                     card_accounts=card_accounts(store, box.owner, preferences),
                     other_cards=store.other_member_cards(box.owner), own_cards=store.own_cards(box.owner),
                 )
@@ -529,20 +531,12 @@ def _report(
 
 
 def require_model(settings: dict) -> None:
-    """Fail before opening Outlook if the configured Ollama endpoint lacks the model."""
-    try:
-        with httpx.Client(timeout=10, trust_env=False) as client:
-            response = client.get(settings["ollama_url"] + "/api/tags")
-            response.raise_for_status()
-        payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise LocalModelError("Se requiere Ollama activo en el endpoint configurado.") from exc
-    models = payload.get("models") if isinstance(payload, dict) else None
-    if not isinstance(models, list) or not any(
-        isinstance(model, dict) and model.get("name") == settings["ollama_model"]
-        for model in models
-    ):
-        raise LocalModelError("El modelo configurado no esta instalado en el endpoint de Ollama.")
+    """Fail before opening a mailbox if the configured Ollama endpoint lacks the model."""
+    found = ollama_has_model(settings["ollama_url"], settings["ollama_model"])
+    if found is None:
+        raise LocalModelError("Se requiere Ollama activo en el endpoint configurado.")
+    if not found:
+        raise LocalModelError("El modelo configurado no está instalado en el endpoint de Ollama.")
 
 
 def card_accounts(store: Store, owner: str, preferences: Preferences) -> dict[str, str]:
@@ -609,13 +603,13 @@ def statement_settings() -> dict:
     senders = raw.get("approved_senders")
     passwords = raw.get("passwords", {})
     if not isinstance(passwords, dict) or set(passwords) - set(OWNERS):
-        raise ValueError(f"statement_passwords debe tener una contrasena por titular ({', '.join(OWNERS)}).")
+        raise ValueError(f"statement_passwords debe tener una contraseña por titular ({', '.join(OWNERS)}).")
     if (
         not passwords or any(not isinstance(item, str) or not item for item in passwords.values())
         or not isinstance(senders, list) or not senders
         or any(not isinstance(item, str) or not EMAIL.fullmatch(item) for item in senders)
     ):
-        raise ValueError(f"Los extractos necesitan {STATEMENT_KEYS}: remitentes exactos y una contrasena por titular.")
+        raise ValueError(f"Los extractos necesitan {STATEMENT_KEYS}: remitentes exactos y una contraseña por titular.")
     return {"passwords": passwords, "approved_senders": [item.lower() for item in senders]}
 
 
@@ -719,7 +713,7 @@ def _read_statement(
     if product not in statements_module.PRODUCTS or period < start.strftime("%Y%m"):
         return None
     if box.owner not in passwords:
-        raise ValueError(f"Falta la contrasena de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzon {box.name}).")
+        raise ValueError(f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name}).")
     try:
         statement = statements_module.parse(
             product, period,
@@ -759,16 +753,19 @@ class CreditImport:
     line: str
 
 
-def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences) -> list[CreditImport]:
+def import_credit_ledgers(
+    store: Store, data_dir: Path, preferences: Preferences,
+    configs: list[credit_ledger.LedgerConfig] | None = None,
+) -> list[CreditImport]:
     """Import every configured payment register after checking it against the statements.
 
     A register whose capital differs from any statement period stops the run without
     importing anything from it.
     """
     lines = []
-    configs = credit_ledger.load_configs()
+    configs = credit_ledger.load_configs() if configs is None else configs
     if not configs:
-        raise ValueError("No hay registros de credito en monthly_close.credit_ledgers.")
+        raise ValueError("No hay registros de crédito en monthly_close.credit_ledgers.")
     for config in configs:
         column = "balance_minor" if config.contrast == "capital" else "paid_minor"
         with store.connect() as db:
@@ -780,7 +777,7 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
                 )
             ]
         if len(periods) < 2:
-            raise ValueError(f"Faltan extractos del credito *{config.suffix} para contrastar el registro.")
+            raise ValueError(f"Faltan extractos del crédito *{config.suffix} para contrastar el registro.")
         first = date.fromisoformat(periods[0][0])
         payments = credit_ledger.read_payments(config, first.replace(day=1))
         problems = (
@@ -788,7 +785,7 @@ def import_credit_ledgers(store: Store, data_dir: Path, preferences: Preferences
             else credit_ledger.contrast_payments(payments, periods)
         )
         if problems:
-            raise ValueError(f"El registro del credito *{config.suffix} no cuadra con el banco: " + "; ".join(problems))
+            raise ValueError(f"El registro del crédito *{config.suffix} no cuadra con el banco: " + "; ".join(problems))
         balances = periods
         category = config.category if config.category in preferences.categories else preferences.categories[-1]
         result = store.import_credit_ledger(
@@ -896,8 +893,9 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
             attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
         if result["duplicates"]:
             attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
-    if credit_ledger.load_configs():
-        _report_credits(import_credit_ledgers(store, data_dir, preferences))
+    configs = credit_ledger.load_configs()
+    if configs:
+        _report_credits(import_credit_ledgers(store, data_dir, preferences, configs))
     reports = import_invesbot_reports(store, data_dir)
     if reports:
         for line in reports.lines:
@@ -933,17 +931,16 @@ def run(args: argparse.Namespace) -> None:
             # stderr: the launcher hides this command's output but shows its errors.
             print(missing.message, file=sys.stderr)
             raise SystemExit(1)
-        print("Paso 0, remitentes y configuracion presentes. El buzon aun requiere validacion real.")
+        print("Paso 0, remitentes y configuración presentes. El buzón aún requiere validación real.")
         return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
         raise ValueError("--owner debe ser " + ", ".join([*OWNERS, HOUSEHOLD]) + ".")
     if args.command == "serve":
         try:
-            settings = runtime()
-            model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
+            model = OllamaJsonModel(*ollama_settings(load_config()))
         except (ValueError, OSError):
-            model = None  # Without a valid configuration the panel works, minus rule suggestions.
+            model = None  # Without a valid ollama section the panel works, minus rule suggestions.
         server = create_server(store, args.port, model, load_merchant_aliases())
         print(f"Panel local: http://127.0.0.1:{server.server_port}", flush=True)
         # The same handler, with its checks, on the private address for paired devices.
@@ -976,7 +973,7 @@ def run(args: argparse.Namespace) -> None:
         return
     if args.command == "payroll-deduction":
         if not args.owner or not args.suffix:
-            raise ValueError("Usa --owner y --suffix con los ultimos cuatro digitos del credito.")
+            raise ValueError("Usa --owner y --suffix con los últimos cuatro dígitos del crédito.")
         changes = store.set_payroll_deduction(args.owner, args.suffix)
         print(f"Credito *{args.suffix} descontado por nomina de {args.owner}. Ingresos de nomina agregados o ajustados: {changes}.")
         return
@@ -1058,7 +1055,7 @@ def main() -> None:
         help=f"Con summary, titular (titular1, titular2…) u hogar (por defecto {PRIMARY_OWNER}); con owner-account, titular.",
     )
     parser.add_argument("--suffix", help="Con owner-account, ultimos cuatro digitos de la cuenta.")
-    parser.add_argument("--mailbox", help="Con login, nombre del buzon de monthly_close.mailboxes (por defecto Outlook del primer titular).")
+    parser.add_argument("--mailbox", help="Con login, nombre del buzón de monthly_close.mailboxes (por defecto el principal: el Outlook del primer titular o, sin él, su primer buzón).")
     parser.add_argument(
         "--log-file", type=Path,
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",

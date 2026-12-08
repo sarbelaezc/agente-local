@@ -11,7 +11,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 | Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml` |
 | Modelo local | Ollama (`qwen2.5:7b`), con un cliente propio sin herramientas |
 | Outlook | Microsoft Graph con `msal`, una app compartida: `Mail.Read` (cierre, solo `GET`) y `Mail.ReadWrite` (facturas, solo leer y mover) |
-| Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`, permiso `gmail.readonly` |
+| Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`: `gmail.readonly` (cierre, solo lectura) y `gmail.modify` (facturas, solo leer y mover) |
 | Facturas | `openpyxl` (Excel), `defusedxml` (XML), `pypdf` y `fontTools` (PDF con texto), `pypdfium2` y `Pillow` (renderizar PDF escaneados), Tesseract (OCR, instalación aparte) |
 | Persistencia | SQLite de la biblioteca estándar |
 | Zonas horarias | `zoneinfo` con `tzdata`, necesario en Windows para las zonas IANA y el horario de verano |
@@ -27,7 +27,8 @@ src/
     storage.py       carpeta de datos (.local o AGENTE_LOCAL_DATA) y aviso si queda
                      dentro de OneDrive mientras OneDrive está en ejecución
     config.py        configuracion.yaml y secretos.yaml: lectura, secciones
-                     compartidas (ollama, microsoft) y la vista que lee cada
+                     compartidas (ollama, microsoft, con la validación del
+                     client id y la authority de Azure) y la vista que lee cada
                      funcionalidad; da al lanzador la URL y el modelo de Ollama
     local_model.py   cliente de Ollama: solo direcciones locales, sin proxy ni herramientas
     run_log.py       registro por ejecución, conserva los 10 más recientes; líneas
@@ -36,9 +37,12 @@ src/
     pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
     gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
                      de Gmail como parámetro
+    mail_api.py      lo que los clientes de Graph y Gmail comparten: comprobación de
+                     URL, esperas y cuota de Gmail, partes y base64url de un mensaje
     local_panel.py   seguridad común de los paneles: Host y Origin exactos, token
-                     CSRF, cuerpo JSON con límite, encabezados y respuesta 403;
-                     en la red, sesión de un dispositivo emparejado
+                     CSRF, cuerpo JSON con límite, encabezados y respuestas 403
+                     (con código csrf o pairing) y 503 (lista de dispositivos
+                     ilegible); en la red, sesión de un dispositivo emparejado
     lan_access.py    acceso opcional desde la red de casa (-Red): dirección privada,
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
@@ -92,8 +96,8 @@ Módulos de facturas (`src/mail_invoices/`):
 | `batch_review.py` | Qué muestra el panel y las reglas de aprobación, sin interfaz |
 | `review_server.py`, `review.html` | Panel web local de revisión |
 | `batch_cleanup.py` | Limpieza de estados de lotes |
-| `mailbox.py` | Protocolo del buzón de facturas, y apertura e inicio de sesión según `invoices.provider` |
-| `graph_mailbox.py` | Buzón por Graph: carpetas, candidatos, adjuntos, mover y verificar, sesión |
+| `mailbox.py` | Lo común a los dos proveedores: modelo del buzón (carpetas, candidatos, detalle y errores), cliente HTTP base con reintentos (`MailboxApiClient`, cuya lista cerrada pone cada proveedor), protocolo, apertura e inicio de sesión según `invoices.provider`, y las operaciones del lote (verificar que el correo no cambió, mover y comprobar el destino) |
+| `graph_mailbox.py` | Buzón por Graph: su cliente con lista cerrada (lecturas y mover un correo aprobado), carpetas, candidatos, adjuntos y sesión |
 | `gmail_mailbox.py` | Buzón por Gmail (etiquetas como carpetas), su cliente con lista cerrada (lecturas y mover un correo aprobado) y su sesión |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |

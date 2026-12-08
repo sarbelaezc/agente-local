@@ -201,7 +201,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             backup = None
             if columns and not set(HOUSEHOLD_COLUMNS) <= columns:
                 backup = self._backup(db)
-            db.executescript(SCHEMA)
+            # One transaction each for the tables and for the added columns: otherwise every
+            # statement commits, and syncs to disk, on its own. Both end before any later copy.
+            db.executescript(f"BEGIN;\n{SCHEMA}\nCOMMIT;")
+            db.execute("BEGIN")
             if not columns:
                 columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
             if "exchange_rate" not in columns:
@@ -229,6 +232,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             # The paired device a change came from (-Red); NULL when made on this computer.
             if "device" not in {row["name"] for row in db.execute("PRAGMA table_info(audit)")}:
                 db.execute("ALTER TABLE audit ADD COLUMN device TEXT")
+            db.commit()
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
             self._migrate_owner_keys(db, previous_keys or {})
@@ -831,7 +835,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         if row["kind"] == "investment" and decision not in {
             "investment", "investment_withdrawal", "cash_withdrawal", "exclude",
         }:
-            raise ValueError("Un aporte de inversion no cuenta como gasto personal ni familiar.")
+            raise ValueError("Un aporte de inversión no cuenta como gasto personal ni familiar.")
         if decision in SPECIAL_CATEGORIES:
             if preferences and row["account"] in preferences.excluded_accounts:
                 raise ValueError("Una cuenta excluida no se suma a inversiones propias.")
@@ -1258,7 +1262,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 f"{currency}: personal {Decimal(personal) / 100:.2f}; "
                 f"familiar {Decimal(family) / 100:.2f}; " + paid_back +
                 f"inversiones {Decimal(investment - withdrawals) / 100:.2f} (fuera de gastos); "
-                f"retiros de inversion {Decimal(withdrawals) / 100:.2f}; "
+                f"retiros de inversión {Decimal(withdrawals) / 100:.2f}; "
                 f"retiro en efectivo {Decimal(cash) / 100:.2f} (incluido en gastos); "
                 f"ingresos {Decimal(income) / 100:.2f}; "
                 f"balance {Decimal(income - personal - family + third) / 100:.2f} (ingresos - gastos)"

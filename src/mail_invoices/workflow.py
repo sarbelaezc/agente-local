@@ -154,8 +154,7 @@ def scan_inbox(settings: MailSettings, days: int) -> int:
     """Read-only: lists invoice candidates from the inbox without opening messages."""
     from datetime import date
 
-    from mail_invoices.graph_mailbox import scan_candidates
-    from mail_invoices.mailbox import open_mailbox
+    from mail_invoices.mailbox import open_mailbox, scan_candidates
 
     with open_mailbox(settings) as mailbox:
         candidates = scan_candidates(mailbox, days, date.today())

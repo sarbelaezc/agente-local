@@ -23,9 +23,11 @@ import socket
 import socketserver
 import ssl
 import sys
+import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
@@ -50,6 +52,8 @@ SESSION_SECONDS = 12 * 3600
 CODE_SECONDS = 5 * 60
 # Failed codes allowed per run; then pairing stays closed until the panel restarts.
 MAX_FAILURES = 5
+# Codes a run may show; each one is announced in the terminal, so asking is limited too.
+MAX_CODES = 10
 SOCKET_TIMEOUT = 30
 CA_NAME = "agente-local red de casa"
 
@@ -60,6 +64,10 @@ SERVE_POLL_SECONDS = 0.5
 
 class LanError(ValueError):
     """The panel cannot be opened to the network, or a pairing step was refused."""
+
+
+class UnreadableDevices(LanError):
+    """The list of paired devices cannot be read; nobody is admitted until it is fixed."""
 
 
 def lan_folder() -> Path:
@@ -90,10 +98,38 @@ def require_private(address: str) -> str:
 # ------------------------------------------------------------------ certificates
 
 
-def _write_private(path: Path, data: bytes) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+def _replace_file(path: Path, data: bytes) -> None:
+    """Write through a temporary file of its own, so two processes never share one."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name, suffix=".tmp", delete=False) as tmp:
+        tmp.write(data)
+    try:
+        os.replace(tmp.name, path)
+    except OSError:
+        os.unlink(tmp.name)
+        raise
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on path + ".lock" across processes; the system frees it on exit."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # retries for about ten seconds
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:  # pragma: no cover - the project runs on Windows; kept so the module stays portable
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
@@ -137,8 +173,8 @@ def ensure_authority(folder: Path) -> x509.Certificate:
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
         .sign(key, hashes.SHA256())
     )
-    _write_private(key_path, _key_pem(key))
-    _write_private(cert_path, cert.public_bytes(serialization.Encoding.PEM))
+    _replace_file(key_path, _key_pem(key))
+    _replace_file(cert_path, cert.public_bytes(serialization.Encoding.PEM))
     return cert
 
 
@@ -166,8 +202,8 @@ def issue_server_certificate(folder: Path, address: str) -> tuple[Path, Path]:
         .sign(ca_key, hashes.SHA256())
     )
     cert_path, key_path = folder / "servidor.crt", folder / "servidor.key"
-    _write_private(key_path, _key_pem(key))
-    _write_private(cert_path, cert.public_bytes(serialization.Encoding.PEM))
+    _replace_file(key_path, _key_pem(key))
+    _replace_file(cert_path, cert.public_bytes(serialization.Encoding.PEM))
     return cert_path, key_path
 
 
@@ -204,6 +240,14 @@ class Device:
     expires_at: float
 
 
+def _is_device(item: object) -> bool:
+    return (
+        isinstance(item, dict) and set(item) == {"name", "token_sha256", "paired_at", "expires_at"}
+        and isinstance(item["name"], str) and isinstance(item["token_sha256"], str)
+        and all(type(item[key]) in (int, float) for key in ("paired_at", "expires_at"))
+    )
+
+
 class DeviceRegistry:
     """Paired devices of one panel, in a JSON file; only token hashes are stored.
 
@@ -221,13 +265,16 @@ class DeviceRegistry:
         except FileNotFoundError:
             return []
         except (OSError, ValueError) as error:
-            raise LanError(f"No se pudo leer {self.path.name}: {error}") from error
-        return [Device(**item) for item in raw.get("devices", [])]
+            raise UnreadableDevices(f"No se pudo leer {self.path.name}: {error}") from error
+        items = raw.get("devices") if isinstance(raw, dict) else None
+        if not isinstance(items, list) or not all(_is_device(item) for item in items):
+            raise UnreadableDevices(f"No se pudo leer {self.path.name}: su contenido no es una lista de dispositivos.")
+        return [Device(**item) for item in items]
 
     def _save(self, devices: list[Device]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps({"devices": [vars(d) for d in devices]}, ensure_ascii=False, indent=2)
-        _write_private(self.path, data.encode("utf-8"))
+        _replace_file(self.path, data.encode("utf-8"))
 
     def active(self) -> list[Device]:
         now = self._clock()
@@ -256,14 +303,14 @@ class DeviceRegistry:
         """Register a device under a free name and return its session token; expired ones are dropped."""
         token = secrets.token_urlsafe(32)
         now = self._clock()
-        with self._lock:
+        with self._lock, _locked(self.path):
             self.check_name_free(name)
             self._save(self.active() + [Device(name, _token_hash(token), now, now + SESSION_SECONDS)])
         return token
 
     def revoke(self, name: str | None) -> int:
         """Remove one device by name, or every device when name is None; returns how many."""
-        with self._lock:
+        with self._lock, _locked(self.path):
             devices = self.devices()
             # Names are unique regardless of case (check_name_free), so revoke them the same way.
             kept = [
@@ -283,6 +330,7 @@ class Pairing:
         self._lock = threading.Lock()
         self._pending: tuple[str, str, str, float] | None = None  # name, client, code, expires
         self.failures = 0
+        self.codes = 0
 
     def request(self, name: str, client: str, panel: str) -> None:
         with self._lock:
@@ -290,6 +338,9 @@ class Pairing:
             now = self._clock()
             if self._pending and self._pending[3] > now and self._pending[1] != client:
                 raise LanError("Otro dispositivo está emparejándose; espera unos minutos.")
+            if self.codes >= MAX_CODES:
+                raise LanError("Ya se pidieron demasiados códigos; reinicia el panel en el computador.")
+            self.codes += 1
             code = f"{secrets.randbelow(10**8):08d}"
             self._pending = (name, client, code, now + CODE_SECONDS)
         self._announce(
@@ -299,21 +350,30 @@ class Pairing:
         )
 
     def confirm(self, code: object, client: str) -> str:
-        """The paired device's name for a correct code from the client that asked for it."""
+        """The paired device's name for a correct code from the client that asked for it.
+
+        Only a wrong guess at a code pending for this client uses an attempt: otherwise any
+        device of the network could close pairing without ever having asked for a code.
+        A success starts the attempts again.
+        """
         with self._lock:
             self._check_open()
             pending = self._pending
+            if pending is None or pending[3] <= self._clock() or pending[1] != client:
+                raise LanError("No hay un código vigente para este dispositivo: pide uno nuevo.")
             typed = "".join(code.split()) if isinstance(code, str) else ""
-            if (
-                pending is None or pending[3] <= self._clock() or pending[1] != client
-                or not secrets.compare_digest(typed.encode(), pending[2].encode())
-            ):
+            if not secrets.compare_digest(typed.encode(), pending[2].encode()):
                 self.failures += 1
-                if self.failures >= MAX_FAILURES:
+                left = MAX_FAILURES - self.failures
+                if left <= 0:
                     self._pending = None
                     self._announce("Emparejamiento bloqueado por códigos fallidos; reinicia el panel para volver a intentarlo.")
-                raise LanError("Código incorrecto o vencido.")
+                    self._check_open()
+                attempts = "queda 1 intento" if left == 1 else f"quedan {left} intentos"
+                self._announce(f"Código fallido para «{pending[0]}» ({client}): {attempts}.")
+                raise LanError(f"Código incorrecto. Te {attempts}.")
             self._pending = None
+            self.failures = 0
             return pending[0]
 
     def _check_open(self) -> None:
@@ -373,7 +433,7 @@ class LanAccess:
         self.cookie = f"__Host-sesion-{panel}"
         self.devices = DeviceRegistry(self.folder / f"dispositivos-{panel}.json", clock)
         self.pairing = Pairing(announce, clock)
-        self._announce = announce
+        self.announce = announce
         self.authority = ensure_authority(self.folder)
 
     def serve(self, handler) -> ThreadingHTTPServer:
@@ -384,11 +444,18 @@ class LanAccess:
         context.load_cert_chain(cert, key)
         server = _TlsServer((self.address, self.port), handler, context, self)
         self.port = server.server_port
-        self._announce(
+        self.announce(
             f"Panel en la red local: https://{self.address}:{self.port}/ (solo dispositivos emparejados). "
             f"Huella del certificado de la red de casa: {fingerprint(self.authority)}"
         )
         return server
+
+    def announce_paired(self, name: str) -> None:
+        """Tell this computer's terminal that a device now holds a session."""
+        self.announce(
+            f"«{name}» quedó emparejado con el panel de {self.panel} "
+            f"(sesión de {SESSION_SECONDS // 3600} horas; revócalo con devices -Revoke \"{name}\")."
+        )
 
     @property
     def authority_pem(self) -> bytes:

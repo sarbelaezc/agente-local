@@ -16,7 +16,7 @@ from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
 from shared import lan_access
 from shared.lan_access import (
-    MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
+    MAX_CODES, MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
     ensure_authority, issue_server_certificate, require_private,
 )
 from shared.local_panel import LocalPanelHandler, remote_device
@@ -120,6 +120,67 @@ def test_failed_codes_close_pairing_until_the_panel_restarts():
         pairing.request("Celular", "192.168.1.30", "cierre")
 
 
+def _wrong(code: str) -> str:
+    return "00000000" if code.replace(" ", "") != "00000000" else "11111111"
+
+
+def test_codes_from_devices_without_a_pending_code_do_not_close_pairing():
+    shown = []
+    pairing = Pairing(shown.append)
+    # With nothing pending, any device of the network could otherwise use up the attempts.
+    for number in range(MAX_FAILURES):
+        with pytest.raises(LanError, match="pide uno nuevo"):
+            pairing.confirm("12345678", f"192.168.1.{60 + number}")
+    pairing.request("Celular", "192.168.1.30", "cierre")
+    code = shown[-1].split("Código: ")[1][:9]
+    for number in range(MAX_FAILURES):
+        with pytest.raises(LanError, match="pide uno nuevo"):
+            pairing.confirm(code, f"192.168.1.{60 + number}")
+    assert pairing.confirm(code, "192.168.1.30") == "Celular"
+
+
+def test_an_expired_code_asks_for_a_new_one_without_using_an_attempt():
+    shown, clock = [], Clock()
+    pairing = Pairing(shown.append, clock)
+    pairing.request("Celular", "192.168.1.30", "cierre")
+    clock.now += 301
+    for _ in range(MAX_FAILURES):
+        with pytest.raises(LanError, match="pide uno nuevo"):
+            pairing.confirm(shown[-1].split("Código: ")[1][:9], "192.168.1.30")
+    pairing.request("Celular", "192.168.1.30", "cierre")
+    assert pairing.confirm(shown[-1].split("Código: ")[1][:9], "192.168.1.30") == "Celular"
+
+
+def test_a_successful_pairing_starts_the_attempts_again():
+    shown = []
+    pairing = Pairing(shown.append)
+    for name in ("Celular", "Tableta"):
+        pairing.request(name, "192.168.1.30", "cierre")
+        code = shown[-1].split("Código: ")[1][:9]
+        for _ in range(MAX_FAILURES - 1):
+            with pytest.raises(LanError, match="Código incorrecto"):
+                pairing.confirm(_wrong(code), "192.168.1.30")
+        assert pairing.confirm(code, "192.168.1.30") == name
+
+
+def test_the_terminal_reports_each_failed_code_with_the_attempts_left():
+    shown = []
+    pairing = Pairing(shown.append)
+    pairing.request("Celular", "192.168.1.30", "cierre")
+    code = shown[-1].split("Código: ")[1][:9]
+    with pytest.raises(LanError, match=f"Te quedan {MAX_FAILURES - 1} intentos"):
+        pairing.confirm(_wrong(code), "192.168.1.30")
+    assert shown[-1] == (
+        f"Código fallido para «Celular» (192.168.1.30): quedan {MAX_FAILURES - 1} intentos."
+    )
+    for _ in range(MAX_FAILURES - 3):
+        with pytest.raises(LanError):
+            pairing.confirm(_wrong(code), "192.168.1.30")
+    with pytest.raises(LanError, match="Te queda 1 intento\\.$"):
+        pairing.confirm(_wrong(code), "192.168.1.30")
+    assert shown[-1] == "Código fallido para «Celular» (192.168.1.30): queda 1 intento."
+
+
 def test_sessions_keep_only_a_hash_expire_and_can_be_revoked(tmp_path):
     clock = Clock()
     registry = DeviceRegistry(tmp_path / "dispositivos.json", clock)
@@ -200,8 +261,12 @@ def test_an_unpaired_device_only_reaches_the_pairing_page(network_panel):
     with _client(url) as client:
         home = client.get("/", follow_redirects=False)
         assert home.status_code == 303 and home.headers["location"] == "/emparejar"
-        assert client.get("/emparejar").text.startswith("<!doctype html>")
-        assert ":" in client.get("/api/pairing/info").json()["fingerprint"]
+        page = client.get("/emparejar").text
+        assert page.startswith("<!doctype html>")
+        # A fingerprint served by the server being checked proves nothing: the page sends the
+        # person to the one the device shows when installing the certificate.
+        assert "al instalarlo" in page and 'id="fingerprint"' not in page
+        assert client.get("/api/pairing/info").json() == {"panel": "cierre"}
         assert b"BEGIN CERTIFICATE" in client.get("/certificado-red-de-casa.crt").content
         assert client.get("/api/state").status_code == 401
         # The CSRF token alone is not enough without a paired session; the page is told to pair.
@@ -218,6 +283,7 @@ def test_a_paired_device_gets_a_strict_session_and_its_name_is_audited(network_p
         for attribute in ("__Host-sesion-cierre=", "HttpOnly", "Secure", "SameSite=Strict", "Path=/"):
             assert attribute in cookie
         assert client.get("/api/state").json() == {"device": "Celular"}
+        assert shown[-1].startswith("«Celular» quedó emparejado con el panel de cierre")
         answer = client.post("/api/decision", json={"a": 1}, headers={"X-CSRF-Token": TOKEN})
         assert answer.json() == {"device": "Celular", "body": {"a": 1}}
         # The session does not replace the other checks.
@@ -318,6 +384,113 @@ def test_a_damaged_device_list_stops_instead_of_admitting_anyone(tmp_path):
     path.write_text("{roto", encoding="utf-8")
     with pytest.raises(LanError, match="No se pudo leer"):
         DeviceRegistry(path).device_for("token")
+
+
+def test_a_damaged_device_list_is_refused_with_an_answer(network_panel, tmp_path):
+    url, shown = network_panel
+    with _client(url) as client:
+        assert _pair(client, shown).status_code == 200
+        (tmp_path / "dispositivos-cierre.json").write_text("{roto", encoding="utf-8")
+        for answer in (
+            client.get("/api/state"), client.get("/", follow_redirects=False),
+            client.post("/api/decision", json={}, headers={"X-CSRF-Token": TOKEN}),
+        ):
+            # Any device, paired or not, gets a plain reason; the detail stays in the terminal.
+            assert answer.status_code == 503
+            assert answer.json() == {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
+        assert "No se pudo leer dispositivos-cierre.json" in shown[-1]
+
+
+@pytest.mark.parametrize("content", [
+    "[]", '{"devices": {}}', '{"devices": [1]}', '{"devices": [{"name": "Celular"}]}',
+    '{"devices": [{"name": "Celular", "token_sha256": "x", "paired_at": "hoy", "expires_at": 1}]}',
+])
+def test_a_device_list_with_another_shape_stops_instead_of_admitting_anyone(tmp_path, content):
+    path = tmp_path / "dispositivos.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(lan_access.UnreadableDevices, match="no es una lista de dispositivos"):
+        DeviceRegistry(path).device_for("token")
+
+
+@pytest.mark.parametrize("step", ["request", "confirm"])
+def test_pairing_with_a_damaged_device_list_hides_the_detail(network_panel, tmp_path, step):
+    url, shown = network_panel
+    with _client(url) as client:
+        if step == "confirm":
+            assert client.post("/api/pairing/request", json={"name": "Celular"}).status_code == 200
+        (tmp_path / "dispositivos-cierre.json").write_text("{roto", encoding="utf-8")
+        if step == "request":
+            answer = client.post("/api/pairing/request", json={"name": "Celular"})
+        else:
+            answer = client.post("/api/pairing/confirm", json={"code": shown[-1].split("Código: ")[1][:9]})
+    assert answer.status_code == 503
+    assert answer.json() == {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
+    assert "No se pudo leer dispositivos-cierre.json" in shown[-1]
+
+
+def test_pairing_and_revoking_leave_only_the_list_and_its_lock(tmp_path):
+    path = tmp_path / "dispositivos.json"
+    DeviceRegistry(path).pair("Tablet")
+    DeviceRegistry(path).pair("Celular")
+    assert DeviceRegistry(path).revoke("Tablet") == 1
+    assert [device.name for device in DeviceRegistry(path).devices()] == ["Celular"]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["dispositivos.json", "dispositivos.json.lock"]
+
+
+def test_a_failed_replace_keeps_the_list_and_leaves_no_temporary_file(tmp_path, monkeypatch):
+    path = tmp_path / "dispositivos.json"
+    DeviceRegistry(path).pair("Tablet")
+    before = path.read_bytes()
+
+    def refuse(source, target):
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(lan_access.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        DeviceRegistry(path).pair("Celular")
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["dispositivos.json", "dispositivos.json.lock"]
+
+
+def test_the_device_list_lock_is_exclusive_across_handles(tmp_path):
+    path = tmp_path / "dispositivos.json"
+    entered = threading.Event()
+    release = threading.Event()
+    order = []
+
+    def hold():
+        with lan_access._locked(path):
+            order.append("first")
+            entered.set()
+            release.wait(5)
+        order.append("first released")
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert entered.wait(5)
+    def wait_for_lock():
+        with lan_access._locked(path):
+            order.append("second")
+
+    waiting = threading.Thread(target=wait_for_lock)
+    waiting.start()
+    waiting.join(0.3)
+    assert order == ["first"]
+    release.set()
+    thread.join(5)
+    waiting.join(15)
+    assert order == ["first", "first released", "second"]
+
+
+def test_a_run_shows_a_limited_number_of_codes():
+    shown = []
+    pairing = Pairing(shown.append)
+    for _ in range(MAX_CODES):
+        pairing.request("Celular", "192.168.1.30", "cierre")
+    with pytest.raises(LanError, match="demasiados códigos"):
+        pairing.request("Celular", "192.168.1.30", "cierre")
+    assert len(shown) == MAX_CODES
 
 
 def test_a_device_is_revoked_whatever_the_case_of_its_name(tmp_path):

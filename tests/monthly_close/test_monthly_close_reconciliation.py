@@ -61,7 +61,7 @@ def test_months_fully_covered_by_matching_statements_are_reconciled(store):
     assert changed == {"reconciled": ["2026-01", "2026-02", "2026-03"], "revoked": []}
     assert coverage(store) == {"2026-01": "reconciled", "2026-02": "reconciled", "2026-03": "reconciled"}
     row = store.state()["coverage"][0]
-    assert row["note"].startswith("Conciliado automaticamente con 3 extractos de Titular uno:")
+    assert row["note"].startswith("Conciliado automáticamente con 3 extractos de Titular uno:")
     with store.connect() as db:
         audit = [row[0] for row in db.execute("SELECT target FROM audit WHERE action='coverage-reconciled' ORDER BY id")]
     assert audit == ["2026-01", "2026-02", "2026-03"]
@@ -106,7 +106,7 @@ def test_every_owners_statements_are_required_and_named(store):
     store.record_statements(first_quarter(titular2=savings), [])
     assert store.update_reconciled_coverage(TODAY)["reconciled"] == ["2026-01"]
     rows = {row["month"]: row["note"] for row in store.state()["coverage"]}
-    assert rows["2026-01"].startswith("Conciliado automaticamente con 4 extractos de Titular dos y Titular uno:")
+    assert rows["2026-01"].startswith("Conciliado automáticamente con 4 extractos de Titular dos y Titular uno:")
     # The same product number of another owner is another product with its own statements.
     assert rows["2026-02"] == (
         "Sin conciliar con los extractos: falta el extracto de CTA_AHORROS *0001 de Titular dos que cubre el 2026-02-01."

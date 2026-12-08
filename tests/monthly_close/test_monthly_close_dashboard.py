@@ -19,9 +19,9 @@ from monthly_close.store import Store
 
 def test_idle_browser_connection_does_not_block_dashboard(tmp_path, start_panel):
     url = start_panel(Store(tmp_path / "idle.sqlite3"))
-    idle = socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=2)
+    idle = socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=10)
     try:
-        with httpx.Client(timeout=2, trust_env=False) as client:
+        with httpx.Client(timeout=10, trust_env=False) as client:
             response = client.get(url + "/")
         assert response.status_code == 200
         assert "<title>Cierre mensual" in response.text
@@ -43,7 +43,9 @@ def dashboard(make_store, start_panel, new_page):
     store.coverage(month, "partial", "Datos sinteticos, sin correo real.")
     url = start_panel(store)
     page = new_page(viewport={"width": 1440, "height": 1000})
-    page.set_default_timeout(3000)
+    # With the whole suite in parallel the machine can stall every process for up to ~3 s;
+    # 10 s still ends a real hang quickly without failing on those stalls.
+    page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)
@@ -1592,16 +1594,18 @@ def test_a_month_with_open_items_is_marked_reviewed_only_on_purpose(dashboard):
     page.locator("#coverage-month").select_option(month)
     page.locator("#coverage-note").fill("Revisado a mano")
     # A movement still to decide only asks first; cancelling saves nothing.
-    asked = []
+    asked, sent = [], []
+    page.on("request", lambda request: sent.append(request.method) if request.url.endswith("/api/coverage") else None)
     page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
     page.get_by_role("button", name="Marcar revisado").click()
-    page.wait_for_function("() => true")
     assert "aún tiene 1 movimiento por decidir. ¿Marcarlo revisado de todos modos?" in asked[0]
     assert not any(row["status"] == "reviewed" for row in store.state()["coverage"])
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_response(lambda response: response.url.endswith("/api/coverage")) as saved:
         page.get_by_role("button", name="Marcar revisado").click()
     assert saved.value.status == 200
+    # Any request from the cancelled click would have left before this one: there was none.
+    assert sent == ["POST"]
     assert [row["status"] for row in store.state()["coverage"] if row["month"] == month] == ["reviewed"]
 
 

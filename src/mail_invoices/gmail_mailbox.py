@@ -8,10 +8,10 @@ user label added and INBOX removed. Never delete, trash, send, mark as read or c
 """
 from __future__ import annotations
 
-import base64
-import binascii
 import re
-from collections.abc import Generator, Iterator
+import time
+from html.parser import HTMLParser
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from itertools import islice
 from datetime import date, datetime, timezone
@@ -20,21 +20,25 @@ from email.utils import parseaddr
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
+import httpx
+
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
 from mail_invoices.folders import FiledMessage
-from mail_invoices.graph_mailbox import (
-    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate,
-    InvoiceGraphClient, MailboxError, MailFolder, MessageDetail, has_dot_segments,
-    is_invoice_candidate, safe_file_name,
+from mail_invoices.mailbox import (
+    BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxApiClient,
+    MailboxError, MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
 )
 from shared import gmail_auth
+from shared.mail_api import (
+    GMAIL_QUOTA_WAITS, GMAIL_ROOT, gmail_decode, gmail_parts, gmail_quota_exceeded, gmail_quota_wait,
+    is_gmail_url,
+)
 from shared.storage import data_root
 
-GMAIL_ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
 MODIFY_PATH = re.compile(r"/gmail/v1/users/me/messages/[A-Za-z0-9]+/modify")
 USER_LABEL = re.compile(r"Label_\d+")
-QUOTA_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 NOT_ALLOWED = "Operación de Gmail no permitida: el agente solo lee y mueve correos."
+EMPTY = "el archivo está vacío"
 
 
 def gmail_token_path() -> Path:
@@ -53,14 +57,9 @@ def _is_move(payload: object) -> bool:
 
 def validate_gmail_request(method: str, url: str, payload: dict | None) -> None:
     """Only reads under /gmail/v1/users/me/ and the single label move may leave this process."""
-    parsed = urlparse(url)
-    if (
-        parsed.scheme != "https" or parsed.hostname != "gmail.googleapis.com"
-        or parsed.port not in (None, 443) or parsed.username or parsed.password
-        or not parsed.path.startswith("/gmail/v1/users/me/") or has_dot_segments(parsed.path)
-        or "%2f" in parsed.path.lower() or parsed.fragment
-    ):
+    if not is_gmail_url(url):
         raise MailboxError(NOT_ALLOWED)
+    parsed = urlparse(url)
     if method == "GET":
         return
     if (
@@ -71,24 +70,27 @@ def validate_gmail_request(method: str, url: str, payload: dict | None) -> None:
     raise MailboxError(NOT_ALLOWED)
 
 
-class InvoiceGmailClient(InvoiceGraphClient):
+class InvoiceGmailClient(MailboxApiClient):
     """Gmail client with bounded retries and the read-and-move allow-list."""
 
     service = "Gmail"
     short_name = "Gmail"
     headers: dict[str, str] = {}
 
+    def __init__(
+        self, token: Callable[[], str], http: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep, retries: int = len(GMAIL_QUOTA_WAITS),
+    ) -> None:
+        super().__init__(token, http, sleep, retries)
+
     def validate(self, method: str, url: str, payload: dict | None) -> None:
         validate_gmail_request(method, url, payload)
 
-    def _is_quota(self, response) -> bool:
-        if response.status_code != 403:
-            return False
-        try:
-            errors = response.json()["error"]["errors"]
-            return any(item.get("reason") in QUOTA_REASONS for item in errors)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return False
+    def _wait(self, method: str, response, attempt: int) -> float | None:
+        """The per-minute quota rejects before acting, so reads and the move wait for it alike."""
+        if gmail_quota_exceeded(response):
+            return gmail_quota_wait(response, attempt)
+        return super()._wait(method, response, attempt)
 
 
 # ------------------------------------------------------------------ session
@@ -156,16 +158,9 @@ def _decode(data: object) -> bytes:
     if not isinstance(data, str):
         raise MailboxError("Contenido de Gmail no reconocido.")
     try:
-        return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
-    except (binascii.Error, ValueError) as exc:
+        return gmail_decode(data)
+    except ValueError as exc:
         raise MailboxError("Contenido de Gmail no reconocido.") from exc
-
-
-def _parts(payload: dict) -> Iterator[dict]:
-    yield payload
-    for part in payload.get("parts") or []:
-        if isinstance(part, dict):
-            yield from _parts(part)
 
 
 def _decoded_text(part: dict) -> str:
@@ -182,17 +177,47 @@ def _decoded_text(part: dict) -> str:
     return data.decode("utf-8", "replace")
 
 
+class _HtmlText(HTMLParser):
+    """The visible text of an HTML body: no tags, styles or scripts, with entities decoded."""
+
+    HIDDEN = {"style", "script", "head", "title"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._hidden = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in self.HIDDEN:
+            self._hidden += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.HIDDEN and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.parts.append(data)
+
+
+def _html_text(html: str) -> str:
+    parser = _HtmlText()
+    parser.feed(html)
+    parser.close()
+    return " ".join(" ".join(parser.parts).split())
+
+
 def _text_body(payload: dict) -> str:
     """The plain-text part, or the HTML part without tags when there is none."""
     found = {}
-    for part in _parts(payload):
+    for part in gmail_parts(payload):
         data = (part.get("body") or {}).get("data")
         if data and not part.get("filename") and part.get("mimeType") in ("text/plain", "text/html"):
             found.setdefault(part["mimeType"], part)
     if "text/plain" in found:
         return _decoded_text(found["text/plain"])
     if "text/html" in found:
-        return re.sub(r"<[^>]+>", " ", _decoded_text(found["text/html"]))
+        return _html_text(_decoded_text(found["text/html"]))
     return ""  # an e-mail that only carries attachments has no body, as with Graph
 
 
@@ -263,12 +288,9 @@ class GmailMailbox:
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
-        # Gmail counts days back from now, not from `today`.
-        age = days + (date.today() - today).days
-        listing = {
-            "labelIds": "INBOX", "q": f"newer_than:{max(age, 0)}d has:attachment",
-            "maxResults": PAGE_SIZE,
-        }
+        # The same range as Graph: after: takes seconds since the epoch.
+        since = int(received_since(days, today).timestamp())
+        listing = {"labelIds": "INBOX", "q": f"after:{since} has:attachment", "maxResults": PAGE_SIZE}
         found = []
         for examined, entry in enumerate(self._listed(listing), start=1):
             if examined > CANDIDATE_SCAN_LIMIT:
@@ -320,11 +342,14 @@ class GmailMailbox:
         if raw.get("id") != identifier:
             raise LookupError("Gmail devolvió otro correo")
         saved, errors, taken = [], [], set()
-        for part in _parts(raw.get("payload") or {}):
+        for part in gmail_parts(raw.get("payload") or {}):
             name, body = part.get("filename"), part.get("body") or {}
             if not isinstance(name, str) or not name or Path(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
             attachment, inline, size = body.get("attachmentId"), body.get("data"), body.get("size")
+            if size == 0 and type(size) is int:
+                errors.append(f"{Path(name).name}: {EMPTY}")  # Gmail sends no data for an empty file
+                continue
             if type(size) is not int or not isinstance(attachment, str) and not isinstance(inline, str):
                 raise MailboxError("Adjunto sin identificador o tamaño reconocibles.")
             if size > 2 * MAX_FILE_BYTES:
@@ -343,8 +368,6 @@ class GmailMailbox:
 
     def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
         """Sender and subject of the latest messages in explicitly authorized labels."""
-        if not 1 <= limit <= 5:
-            raise ValueError("El límite del historial debe estar entre 1 y 5")
         history = []
         for path in authorized:
             folder = self.folder(path)

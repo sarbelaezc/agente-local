@@ -47,7 +47,7 @@ def household(make_store, start_panel, new_page):
     ])
     url = start_panel(store, merchant_aliases={"Uber": ["UBER"]})
     page = new_page(viewport={"width": 1280, "height": 1000})
-    page.set_default_timeout(3000)
+    page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{url}/?month={MONTH}&currency=COP")
@@ -118,7 +118,7 @@ def test_owner_switch_lists_every_configured_member(make_store, start_panel, new
     configure_owners({"titular1": "Ana", "titular2": "Luz", "titular3": "Teo"})
     url = start_panel(make_store())
     page = new_page(viewport={"width": 1280, "height": 1000})
-    page.set_default_timeout(3000)
+    page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     # A link to a member the configuration no longer has opens the household view.
@@ -299,7 +299,7 @@ def test_month_view_is_interactive_like_the_reference_dashboard(household):
     assert page.locator("#calendar div.day-cell:not(.empty)").count() > 0  # days without spending stay plain
 
     # Rankings have proportional bars and group the same merchant written two ways
-    # under the name runtime.json gives it.
+    # under the name configuracion.yaml gives it.
     merchants = page.locator("#merchant-ranking").inner_text()
     assert "Uber · 2" in merchants and "UBER RIDES" not in merchants
     assert page.locator("#weekday-chart .bar-row").count() == 7

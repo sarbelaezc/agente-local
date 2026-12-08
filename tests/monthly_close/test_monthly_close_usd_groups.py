@@ -89,7 +89,7 @@ def test_destination_card_takes_one_rate_and_shows_the_rule_choice(make_store, c
     store.import_message("u2", [purchase("u2", 2000)])
     store.add_rule("streaming", category, "family")
     page = new_page(viewport={"width": 1280, "height": 1000})
-    page.set_default_timeout(3000)
+    page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{start_panel(store)}/?month=2026-03&currency=COP&tab=decisions")

@@ -45,16 +45,21 @@
       <label for="code">Código de la terminal</label>
       <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required placeholder="1234 5678">
       <button type="submit">Entrar</button>
-      <p class="muted">Vence en 5 minutos. Tras 5 códigos fallidos, hay que reiniciar el panel.</p>
+      <p class="muted">Vence en 5 minutos. Tras 5 códigos fallidos seguidos, hay que reiniciar el panel.</p>
     </form>
 
     <p id="message" role="status" aria-live="polite"></p>
 
-    <p class="muted">Huella del certificado: <code id="fingerprint">…</code>. Debe coincidir con la que muestra la terminal.
-      <a href="/certificado-red-de-casa.crt">Descargar el certificado</a> para instalarlo una vez en este dispositivo.</p>
+    <p class="muted"><a href="/certificado-red-de-casa.crt">Descargar el certificado</a> para instalarlo una vez en este dispositivo.
+      Comprueba que la huella que muestra el dispositivo al instalarlo coincide con la de la terminal del computador: esta página no puede demostrarlo por sí misma.</p>
   </main>
   <script>
     const message = document.getElementById("message");
+    // Only the device name is remembered, and only on this device, so that pairing again when the
+    // session ends asks just for a new code. It is not a secret; the code is what authorizes.
+    const NAME_KEY = "agente-local-dispositivo";
+    let requestedName = "";
+    try { document.getElementById("name").value = localStorage.getItem(NAME_KEY) || ""; } catch { /* storage unavailable */ }
     function say(text, isError) {
       message.textContent = text;
       message.className = isError ? "error" : "";
@@ -80,7 +85,8 @@
     document.getElementById("request").addEventListener("submit", (event) => {
       event.preventDefault();
       submit(event.target, async () => {
-        await post("/api/pairing/request", { name: document.getElementById("name").value });
+        requestedName = document.getElementById("name").value;
+        await post("/api/pairing/request", { name: requestedName });
         document.getElementById("confirm").hidden = false;
         document.getElementById("code").focus();
         say("Escribe el código que apareció en la terminal del computador.", false);
@@ -90,6 +96,7 @@
       event.preventDefault();
       submit(event.target, async () => {
         await post("/api/pairing/confirm", { code: document.getElementById("code").value });
+        try { localStorage.setItem(NAME_KEY, requestedName.trim()); } catch { /* storage unavailable */ }
         say("Dispositivo emparejado. Abriendo el panel…", false);
         location.replace("/");
       });
@@ -98,12 +105,10 @@
       if (!r.ok) throw new Error();
       return r.json();
     }).then((info) => {
-      document.getElementById("fingerprint").textContent = info.fingerprint;
       const panel = info.panel === "cierre" ? "cierre mensual" : "facturas";
       document.title = `Emparejar · ${panel}`;
     }).catch(() => {
-      // The fingerprint is what the person compares with the terminal: never leave it silently blank.
-      say("No se pudo leer la huella del certificado; no continúes hasta verla y compararla con la terminal.", true);
+      say("No se pudo contactar el panel. Revisa que siga abierto en el computador.", true);
     });
   </script>
 </body>

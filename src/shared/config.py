@@ -10,6 +10,7 @@ Each feature reads the view of these files it understands: ``runtime_view``,
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,10 @@ SECTIONS = ("ollama", "microsoft", "monthly_close", "invoices")
 SECRET_KEYS = ("statement_passwords",)
 OLLAMA_KEYS = {"url", "model"}
 MICROSOFT_KEYS = {"client_id", "authority"}
+AZURE_AUTHORITIES = frozenset({"consumers", "common"})
+AZURE_CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+# Value the Azure app template ships with; it never identifies a real app.
+PLACEHOLDER_CLIENT_ID = "00000000-0000-0000-0000-000000000000"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
 # Optional keys of the monthly_close section that each feature view leaves out or exposes.
@@ -43,12 +48,20 @@ def secrets_path() -> Path:
     return data_root() / SECRETS_FILE
 
 
-def read_yaml(path: Path) -> dict:
-    """A YAML file whose top level is a mapping; an empty file is an empty mapping."""
+def read_yaml(path: Path, *, quote_errors: bool = True) -> dict:
+    """A YAML file whose top level is a mapping; an empty file is an empty mapping.
+
+    A PyYAML error quotes the line that failed; ``quote_errors=False`` gives only its
+    number, for a file whose lines hold secrets.
+    """
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
-        raise ValueError(f"{path.name} no es YAML válido: {exc}") from exc
+        if quote_errors:
+            raise ValueError(f"{path.name} no es YAML válido: {exc}") from exc
+        mark = getattr(exc, "problem_mark", None)
+        where = f" (línea {mark.line + 1})" if mark is not None else ""
+        raise ValueError(f"{path.name} no es YAML válido{where}.") from None
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -93,8 +106,13 @@ def load_secrets() -> dict:
     path = secrets_path()
     if not path.is_file():
         return {}
-    raw = _sections(read_yaml(path), SECRET_KEYS, SECRETS_FILE)
+    raw = _sections(read_yaml(path, quote_errors=False), SECRET_KEYS, SECRETS_FILE)
     return raw
+
+
+def is_azure_client_id(value: object) -> bool:
+    """Whether value is a real Application (client) ID, not the template placeholder."""
+    return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and AZURE_CLIENT_ID.fullmatch(value) is not None
 
 
 def ollama_settings(config: dict) -> tuple[str, str]:
@@ -111,15 +129,12 @@ def ollama_settings(config: dict) -> tuple[str, str]:
 
 
 def runtime_view(config: dict) -> dict:
-    """The monthly close settings: its section plus the shared Ollama and Azure app."""
+    """The monthly close settings: its section plus the shared Azure app (Ollama: ollama_settings)."""
     section = {
         key: value for key, value in config.get("monthly_close", {}).items()
         if key not in (STATEMENT_SENDERS, CREDIT_LEDGERS)
     }
-    renamed = (
-        ("ollama", "url", "ollama_url"), ("ollama", "model", "ollama_model"),
-        ("microsoft", "client_id", "graph_client_id"), ("microsoft", "authority", "graph_authority"),
-    )
+    renamed = (("microsoft", "client_id", "graph_client_id"), ("microsoft", "authority", "graph_authority"))
     for name, key, target in renamed:
         if key in config.get(name, {}):
             section[target] = config[name][key]
@@ -141,18 +156,13 @@ def ledgers_view(config: dict) -> list | None:
     return config.get("monthly_close", {}).get(CREDIT_LEDGERS)
 
 
-def invoices_view(config: dict) -> dict | None:
-    """The invoice settings: its section plus the shared Ollama and Azure app; None without it."""
-    if "invoices" not in config:
-        return None
-    section = dict(config["invoices"])
+def invoices_view(config: dict) -> dict:
+    """The invoices section plus the shared Azure app (Ollama: ollama_settings)."""
+    section = dict(config.get("invoices", {}))
     for key, target in (("client_id", "graph_client_id"), ("authority", "graph_authority")):
         if key in config.get("microsoft", {}):
             section[target] = config["microsoft"][key]
-    view = {"invoices": section}
-    if "ollama" in config:
-        view["ollama"] = dict(config["ollama"])
-    return view
+    return section
 
 
 def main(argv: list[str] | None = None) -> int:

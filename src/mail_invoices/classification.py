@@ -11,10 +11,9 @@ from mail_invoices.documents import (
 )
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
-from mail_invoices.graph_mailbox import (
-    discover_folders, filter_candidates, read_history, scan_candidates,
+from mail_invoices.mailbox import (
+    discover_folders, filter_candidates, open_mailbox, read_history, scan_candidates,
 )
-from mail_invoices.mailbox import open_mailbox
 from shared.local_model import LocalModelError, OllamaJsonModel
 from mail_invoices.settings import MailSettings, is_excluded_sender
 from mail_invoices.workbook import InvoiceWorkbook

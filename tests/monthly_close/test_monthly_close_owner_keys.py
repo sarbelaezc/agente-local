@@ -1,4 +1,4 @@
-"""Household members declared in runtime.json and the one-time change of their keys."""
+"""Household members declared in configuracion.yaml and the one-time change of their keys."""
 from __future__ import annotations
 
 import sqlite3
@@ -143,3 +143,13 @@ def test_rows_with_both_keys_stop_without_migrating(tmp_path):
     assert not list(tmp_path.glob("close.sqlite3.backup-*"))
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM owner_accounts WHERE owner='beta'").fetchone()[0] == 1
+
+
+def test_a_previous_key_equal_to_the_current_one_changes_nothing(tmp_path):
+    path = tmp_path / "close.sqlite3"
+    file_imported(Store(path), [movement("x", owner="titular1")])
+    before = owners_by_table(Store(path))
+    Store(path, {"titular1": "titular1"})
+    assert owners_by_table(Store(path)) == before == {
+        "transactions": ["titular1"], "group_rules": [], "owner_accounts": [], "statement_checks": [],
+    }

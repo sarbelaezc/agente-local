@@ -132,7 +132,7 @@ def test_full_pilot_persists_only_unapproved_proposals(pilot, monkeypatch):
     store, settings, tmp_path = pilot
     original_client = httpx.Client
     monkeypatch.setattr(
-        app.httpx, "Client",
+        httpx, "Client",
         lambda **kwargs: original_client(transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json={"models": [{"name": "local-test"}]}),
         )),
@@ -169,13 +169,13 @@ def test_missing_model_stops_before_opening_mail(pilot, monkeypatch):
     store, settings, tmp_path = pilot
     original_client = httpx.Client
     monkeypatch.setattr(
-        app.httpx, "Client",
+        httpx, "Client",
         lambda **kwargs: original_client(transport=httpx.MockTransport(
             lambda request: httpx.Response(200, json={"models": []}),
         )),
     )
     monkeypatch.setattr(app, "open_source", lambda *args: pytest.fail("No debe abrirse el correo."))
-    with pytest.raises(app.LocalModelError, match="no esta instalado"):
+    with pytest.raises(app.LocalModelError, match="no está instalado"):
         app.run_pilot(store, tmp_path, settings, False)
 
 
@@ -228,3 +228,12 @@ def test_a_text_body_whose_base64_is_broken_stops():
     raw = raw.replace("Compraste en Tienda $ 1.234,56.", "Q29tcHJhc3Rl=IGVu", 1)
     with pytest.raises(OutlookError, match="Cuerpo MIME defectuoso"):
         parse_source(raw, CANDIDATE, "outlook.live.com")
+
+
+def test_a_message_id_with_anything_around_the_id_is_refused():
+    # A comment before the id is valid RFC 5322, so the parser accepts it; the agent does not.
+    with pytest.raises(OutlookError, match="Message-ID no valido"):
+        parse_source(
+            source().replace("Message-ID: <transaction-1@example.test>", "Message-ID: (comentario) <transaction-1@example.test>"),
+            CANDIDATE, "outlook.live.com",
+        )

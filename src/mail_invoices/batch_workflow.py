@@ -16,11 +16,10 @@ from mail_invoices.batch_state import (
 from mail_invoices.classification import simulate_classification
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
-from mail_invoices.graph_mailbox import (
-    MailboxError, MessageChanged, discover_folders, move_registered_message,
+from mail_invoices.mailbox import (
+    MailboxError, MessageChanged, discover_folders, move_registered_message, open_mailbox,
     verify_destination, verify_unchanged,
 )
-from mail_invoices.mailbox import open_mailbox
 from mail_invoices.review_server import ReviewPanel
 from shared.lan_access import LanAccess
 from shared.run_log import console
@@ -147,7 +146,8 @@ def renewed_message(existing: BatchMessage | None, prepared: BatchMessage) -> Ba
     if not body_changed and (existing.sender, existing.subject) == (prepared.sender, prepared.subject):
         return None
     return replace(
-        prepared, state="blocked", approver=existing.approver, approved_at=existing.approved_at,
+        prepared, state="blocked", approver=existing.approver, approved_device=existing.approved_device,
+        approved_at=existing.approved_at,
         last_error="El correo cambió después de aprobarlo: revisa los datos leídos de nuevo.",
     )
 
@@ -201,6 +201,7 @@ def execute_message(
             raise LookupError("La carpeta aprobada ya no existe; no se movera el correo")
         decisions.save(
             [ConfirmedExample(message.context, message.folder)], message.approver, folders,
+            device=message.approved_device,
         )
         if message.state == "moving":
             verify_destination(mailbox, data, message.folder)
