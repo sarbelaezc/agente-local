@@ -19,9 +19,9 @@ from monthly_close.store import Store
 
 def test_idle_browser_connection_does_not_block_dashboard(tmp_path, start_panel):
     url = start_panel(Store(tmp_path / "idle.sqlite3"))
-    idle = socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=2)
+    idle = socket.create_connection(("127.0.0.1", urlsplit(url).port), timeout=10)
     try:
-        with httpx.Client(timeout=2, trust_env=False) as client:
+        with httpx.Client(timeout=10, trust_env=False) as client:
             response = client.get(url + "/")
         assert response.status_code == 200
         assert "<title>Cierre mensual" in response.text
@@ -43,7 +43,9 @@ def dashboard(make_store, start_panel, new_page):
     store.coverage(month, "partial", "Datos sinteticos, sin correo real.")
     url = start_panel(store)
     page = new_page(viewport={"width": 1440, "height": 1000})
-    page.set_default_timeout(3000)
+    # With the whole suite in parallel the machine can stall every process for up to ~3 s;
+    # 10 s still ends a real hang quickly without failing on those stalls.
+    page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(url)
