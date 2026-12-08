@@ -49,13 +49,15 @@ def test_scan_resumes_failed_notice_without_rereading_completed_or_losing_decisi
                         "2026-02-15T12:00:00Z", "Tienda $ 1.234,56")
 
         def walk_folders(self, limit, visit):
-            for identity in ["first", "second"]:
+            for identity in ["first", "second", "third"]:
                 visit(Candidate(identity, preferences.approved_senders[0], "Tienda"))
             return []
 
     monkeypatch.setattr(app, "open_source", lambda *args: nullcontext(Reader()))
     monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
     monkeypatch.setattr(app, "require_model", lambda settings: None)
+    ledger_reads = []
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: ledger_reads.append(1) or [])
     settings = {"folder_scan_verified": True,
                 "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
     args = (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
@@ -68,8 +70,10 @@ def test_scan_resumes_failed_notice_without_rereading_completed_or_losing_decisi
             "SELECT status FROM scan_progress ORDER BY item",
         )] == ["complete", "pending"]
     fail[0] = False
-    app.scan(*args)
-    assert reads == ["first", "second", "second"]
+    # Merchant names only regroup the panel: editing them keeps the resume points.
+    app.scan(store, tmp_path, {**settings, "merchant_aliases": {"Tienda": ["TIENDA"]}}, *args[3:])
+    assert reads == ["first", "second", "second", "third"]
+    assert len(ledger_reads) == 2  # once per run, not once per notice
     assert next(t for t in store.state()["transactions"] if t["id"] == row["id"])["decision"] == "family"
     with store.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM scan_progress").fetchone()[0] == 0
@@ -112,6 +116,8 @@ def test_scan_queues_invalid_evidence_continues_and_retries_without_losing_decis
     monkeypatch.setattr(app, "extract", extraction)
     monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeExtractionModel())
     monkeypatch.setattr(app, "require_model", lambda settings: None)
+    ledger_reads = []
+    monkeypatch.setattr(app.credit_ledger, "load_configs", lambda: ledger_reads.append(1) or [])
     settings = {"folder_scan_verified": True,
                 "ollama_url": "http://127.0.0.1:11434", "ollama_model": "test", "max_messages": 10}
     args = (store, tmp_path, settings, preferences, date(2026, 2, 1), date(2026, 3, 1))
@@ -467,6 +473,25 @@ def test_serve_opens_the_panel_even_without_a_valid_runtime(tmp_path, monkeypatc
     assert "Panel local: http://127.0.0.1:8766" in capsys.readouterr().out
 
 
+
+def test_serve_keeps_the_suggestions_when_only_another_section_is_wrong(configured_dir, monkeypatch):
+    update_close(max_messages="muchos")
+    served = []
+
+    class Server:
+        server_port = 8766
+        RequestHandlerClass = object
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(app, "create_server", lambda store, port, model, aliases: served.append(model) or Server())
+    app.run(command(configured_dir, "serve"))
+    assert isinstance(served[0], app.OllamaJsonModel)
+
 def test_serve_gives_the_panel_the_merchant_names_of_the_configuration(configured_dir, monkeypatch):
     update_close(merchant_aliases={"Café X": ["cafe x", " CAFEX "]})
     given = []
@@ -575,6 +600,14 @@ def test_an_import_ends_with_what_it_added_and_what_waits_in_the_panel(configure
     assert f"Detalle en el registro: {args.log_path}" in output
 
 
+
+@pytest.mark.parametrize("key", ["folder_scan_verifed", "graph_client_id"])
+def test_an_unknown_monthly_close_key_stops_instead_of_being_ignored(configured_dir, key):
+    update_close(**{key: True})
+    for read in (runtime_config.runtime, runtime_config.close_settings):
+        with pytest.raises(ValueError, match=f"monthly_close no admite {key}; las claves válidas son"):
+            read()
+
 def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, capsys):
     piloted = []
     monkeypatch.setattr(app, "run_pilot", lambda store, data, settings, read_only: piloted.append(read_only))
@@ -583,7 +616,7 @@ def test_pilot_and_check_config_use_the_runtime(configured_dir, monkeypatch, cap
     monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
     (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
     app.run(command(configured_dir, "check-config"))
-    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
+    assert "Paso 0, remitentes y configuración presentes" in capsys.readouterr().out
     write_close_settings({**RUNTIME, "folder_scan_verified": False})
     with pytest.raises(SystemExit) as stopped:
         app.run(command(configured_dir, "check-config"))
@@ -601,7 +634,7 @@ def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured
         app.run(command(configured_dir, "check-config"))
     assert "Ollama activo" in capsys.readouterr().err
     app.run(command(configured_dir, "check-config", skip_ollama=True))
-    assert "Paso 0, remitentes y configuracion presentes" in capsys.readouterr().out
+    assert "Paso 0, remitentes y configuración presentes" in capsys.readouterr().out
 
 
 def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir, monkeypatch, capsys):
@@ -756,6 +789,6 @@ def test_ollama_must_answer_with_the_configured_model(monkeypatch):
             raise answer
         return answer
     monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs))
-    for error in ("Se requiere Ollama activo", "no esta instalado"):
+    for error in ("Se requiere Ollama activo", "no está instalado"):
         with pytest.raises(app.LocalModelError, match=error):
             app.require_model(SCAN_SETTINGS)

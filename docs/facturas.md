@@ -377,14 +377,19 @@ Con Gmail, las carpetas son etiquetas propias que ya existen: un nombre como
 antes de usarlas; el agente nunca crea etiquetas y, si la etiqueta del destino no
 existe, se detiene antes de mover nada. Archivar un correo le agrega la etiqueta de
 destino y le quita `INBOX`, conservando sus demás etiquetas, y se verifica después.
-Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`. El
+Los candidatos son los correos de `INBOX` con adjuntos del rango de `--days`, que
+empieza a las 00:00 UTC del primer día, igual que con Outlook. Un correo que solo
+trae HTML se lee como texto, sin estilos ni scripts, y un adjunto vacío se anota
+como error de ese archivo sin detener el lote. El
 inicio de sesión es el mismo comando, `login -Mailbox facturas`; con Gmail abre el
 navegador, comprueba que Google concedió solo `gmail.modify` y guarda
 `gmail_token.json` únicamente si pudo leer la cuenta.
 
 La app de Microsoft tiene `Mail.ReadWrite`, pero el cliente (`graph_mailbox.py`)
 solo envía peticiones `GET` bajo `/v1.0/me/` y una única escritura:
-`POST /v1.0/me/messages/{id}/move`. Borrar, enviar, copiar, marcar como leído o
+`POST /v1.0/me/messages/{id}/move`, cuyo destino debe ser el id de una carpeta y
+nunca un nombre conocido de Graph como `deleteditems`, `archive` o
+`recoverableitemsdeletions`. Borrar, enviar, copiar, marcar como leído o
 crear carpetas se rechaza antes de salir del equipo. El token solo se envía a
 `graph.microsoft.com/v1.0`. Una ruta con segmentos `.` o `..` (también
 codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
@@ -399,7 +404,9 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 - **Mover:** con identificadores que no cambian al moverse; después se verifica
   que el correo está en la carpeta aprobada con el mismo remitente y asunto. Una
   respuesta perdida no se repite. Un rechazo por exceso de peticiones (429) sí se
-  reintenta, porque Graph no actuó.
+  reintenta, porque Graph no actuó. Con Gmail, la cuota por minuto agotada (429 o
+  403 de cuota) se reintenta tras 15, 30, 60 y 60 segundos, igual que en el cierre
+  mensual; si sigue agotada, el lote se detiene.
 
 ## Datos que se guardan
 

@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from urllib.parse import urlsplit
 
-from shared.lan_access import LanAccess, LanError, clean_device_name
+from shared.lan_access import LanAccess, LanError, UnreadableDevices, clean_device_name
 
 PANEL_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -243,6 +243,9 @@ class LocalPanelHandler(BaseHTTPRequestHandler):
                 return
             name = lan.pairing.confirm(raw.get("code"), client)
             token = lan.devices.pair(name)
+        except UnreadableDevices as error:
+            self.json_response(503, self.unreadable_devices(error))
+            return
         except ValueError as error:  # LanError included
             self.json_response(400, {"error": str(error)})
             return

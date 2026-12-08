@@ -1,22 +1,21 @@
 from __future__ import annotations
 
 import os
-import re
 import time
 from pathlib import Path
 from typing import Callable
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import httpx
 
 from monthly_close.outlook import OutlookError
+from shared.config import AZURE_AUTHORITIES, AZURE_CLIENT_ID
+from shared.mail_api import error_fields, has_dot_segments, retry_after
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 # Read-only scope. The app is shared with the invoice organizer, which adds Mail.ReadWrite,
 # so tokens may carry write access: this client stays read-only because it only sends GET.
 SCOPES = ["Mail.Read"]
-AUTHORITIES = {"consumers", "common"}
-CLIENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 CACHE_NAME = "graph_token_cache.bin"
 # Throttling and transient gateway failures; a GET is safe to repeat.
 RETRYABLE = {429, 500, 502, 503, 504}
@@ -45,27 +44,6 @@ def validate_graph_url(url: str) -> str:
     ):
         raise GraphError("Solo se permite Microsoft Graph v1.0 por HTTPS; no se envia el token a otros destinos.")
     return url
-
-
-def has_dot_segments(path: str) -> bool:
-    """httpx resolves "." and ".." before sending, which would escape the checked prefix."""
-    return any(part in {".", ".."} for part in unquote(path).split("/"))
-
-
-def retry_after(response) -> float:
-    try:
-        return max(0.0, min(float(response.headers.get("Retry-After", "5")), 60.0))
-    except (TypeError, ValueError):
-        return 5.0
-
-
-def _error_fields(response) -> tuple[str, str]:
-    """API error code and message; these describe the API call, never message content."""
-    try:
-        error = response.json().get("error", {})
-        return str(error.get("code", "")), str(error.get("message", ""))
-    except (ValueError, AttributeError):
-        return "", ""
 
 
 class GraphClient:
@@ -121,7 +99,7 @@ class GraphClient:
                 self._sleep(wait)
                 continue
             if response.status_code != 200:
-                code, text = _error_fields(response)
+                code, text = error_fields(response)
                 raise self.error(
                     f"{self.service} respondio {response.status_code}"
                     + (f" ({code}: {text[:200]})" if code or text else "."),
@@ -148,8 +126,8 @@ def _msal_app(client_id: str, authority: str, cache_path: Path):
         import msal
     except ImportError as exc:
         raise GraphError("Falta el paquete msal. Ejecuta: pip install -e \".[dev]\"") from exc
-    if not CLIENT_ID.fullmatch(client_id) or authority not in AUTHORITIES:
-        raise GraphError("graph_client_id o graph_authority invalidos.")
+    if not AZURE_CLIENT_ID.fullmatch(client_id) or authority not in AZURE_AUTHORITIES:
+        raise GraphError("microsoft.client_id o microsoft.authority inválidos.")
     cache = msal.SerializableTokenCache()
     if cache_path.is_file():
         cache.deserialize(cache_path.read_text(encoding="utf-8"))

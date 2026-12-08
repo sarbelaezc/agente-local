@@ -85,7 +85,7 @@ def _mailbox(raw: object, settings: dict) -> Mailbox:
         raise ValueError(f"address del buzon {name} debe ser el correo exacto de su cuenta de Gmail.")
     if provider == "graph":
         if "client_secrets" in raw or "verified" in raw:
-            raise ValueError(f"El buzon {name} de Graph usa graph_client_id y folder_scan_verified.")
+            raise ValueError(f"El buzón {name} de Graph usa microsoft.client_id y monthly_close.folder_scan_verified.")
         verified = settings.get("folder_scan_verified") is True
         secrets = None
     else:

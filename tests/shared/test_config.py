@@ -44,6 +44,15 @@ def test_a_malformed_configuration_is_refused(text, error):
         load_config()
 
 
+
+def test_a_malformed_secrets_file_names_the_line_but_never_shows_a_password():
+    write(secrets_path(), 'statement_passwords:\n  banco: "s3cr3t-valor\n')
+    with pytest.raises(ValueError, match=r"secretos.yaml no es YAML válido \(línea \d+\)\.") as error:
+        load_secrets()
+    assert "s3cr3t" not in str(error.value)
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+
+
 def test_empty_sections_are_empty_and_secrets_hold_only_the_statement_passwords():
     write(config_path(), "monthly_close:\n")
     assert load_config() == {"monthly_close": {}}
@@ -65,7 +74,6 @@ def test_each_feature_sees_its_section_with_the_shared_values():
     assert ollama_settings({}) == ("http://127.0.0.1:11434", "qwen2.5:7b")
     assert runtime_view(CONFIG) == {
         "max_messages": 5, "owners": [{"name": "Ana"}],
-        "ollama_url": "http://127.0.0.1:11434", "ollama_model": "modelo",
         "graph_client_id": "id-app", "graph_authority": "common",
     }
     assert statements_view(CONFIG, {"statement_passwords": {"titular1": "x"}}) == {
@@ -74,10 +82,8 @@ def test_each_feature_sees_its_section_with_the_shared_values():
     assert statements_view({"monthly_close": {}}, {}) is None
     assert ledgers_view(CONFIG) == [{"suffix": "1234"}] and ledgers_view({}) is None
     assert invoices_view(CONFIG) == {
-        "invoices": {"workbook": "libro.xlsx", "sheet": "Hoja1", "graph_client_id": "id-app", "graph_authority": "common"},
-        "ollama": CONFIG["ollama"],
+        "workbook": "libro.xlsx", "sheet": "Hoja1", "graph_client_id": "id-app", "graph_authority": "common",
     }
-    assert invoices_view({"ollama": {}}) is None
 
 
 def test_the_launcher_reads_the_ollama_url_and_model(capsys):

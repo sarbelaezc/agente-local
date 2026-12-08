@@ -17,6 +17,7 @@ from monthly_close.graph_reader import Folder, GraphSourceReader
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
+from shared import mail_api
 from shared.config import config_path
 from tests.local_config import write_close_settings
 
@@ -527,9 +528,9 @@ def test_silent_token_asks_for_login_instead_of_prompting(tmp_path, monkeypatch,
 def test_invalid_graph_settings_and_missing_msal_are_reported(tmp_path, monkeypatch):
     module, _ = fake_msal([])
     monkeypatch.setitem(sys.modules, "msal", module)
-    with pytest.raises(GraphError, match="invalidos"):
+    with pytest.raises(GraphError, match="microsoft.client_id o microsoft.authority inválidos"):
         graph_client.silent_token("no-guid", "consumers", tmp_path / "c.bin")
-    with pytest.raises(GraphError, match="invalidos"):
+    with pytest.raises(GraphError, match="microsoft.client_id o microsoft.authority inválidos"):
         graph_client.silent_token(CLIENT_ID, "organizations", tmp_path / "c.bin")
     monkeypatch.setitem(sys.modules, "msal", None)
     with pytest.raises(GraphError, match="msal"):
@@ -688,7 +689,7 @@ def test_the_monthly_close_client_can_only_read():
 
 def test_an_unreadable_wait_header_waits_five_seconds():
     response = httpx.Response(429, headers={"Retry-After": "pronto"})
-    assert graph_client.retry_after(response) == 5.0
+    assert mail_api.retry_after(response) == 5.0
 
 
 def test_a_saved_session_is_loaded_and_an_unchanged_one_is_not_rewritten(tmp_path):
@@ -705,7 +706,7 @@ def test_a_saved_session_is_loaded_and_an_unchanged_one_is_not_rewritten(tmp_pat
 def test_a_gmail_refusal_that_is_not_json_is_not_a_quota_wait(monkeypatch, tmp_path):
     from monthly_close import gmail_client
 
-    assert gmail_client._rate_limited(httpx.Response(403, text="no json")) is False
+    assert mail_api.gmail_quota_exceeded(httpx.Response(403, text="no json")) is False
     monkeypatch.setitem(sys.modules, "google_auth_oauthlib.flow", None)
     with pytest.raises(GmailError, match="google-auth-oauthlib"):
         gmail_client.silent_token(tmp_path / "sin-sesion.json")

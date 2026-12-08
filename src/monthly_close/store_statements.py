@@ -414,7 +414,7 @@ class StatementsMixin:
                 reason, used, owners = self._reconcile_month(db, month, periods, names, unanswered)
                 if reason is None and status.get(month) not in {"reviewed", "reconciled"}:
                     note = (
-                        f"Conciliado automaticamente con {used} extractos de {owners}: todos sus "
+                        f"Conciliado automáticamente con {used} extractos de {owners}: todos sus "
                         "movimientos coinciden, sin pendientes ni avisos en cola de ningún titular."
                     )
                     db.execute(

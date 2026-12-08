@@ -16,7 +16,7 @@ from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
 from shared import lan_access
 from shared.lan_access import (
-    MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
+    MAX_CODES, MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
     ensure_authority, issue_server_certificate, require_private,
 )
 from shared.local_panel import LocalPanelHandler, remote_device
@@ -399,6 +399,82 @@ def test_a_damaged_device_list_is_refused_with_an_answer(network_panel, tmp_path
             assert answer.status_code == 503
             assert answer.json() == {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
         assert "No se pudo leer dispositivos-cierre.json" in shown[-1]
+
+
+@pytest.mark.parametrize("content", [
+    "[]", '{"devices": {}}', '{"devices": [1]}', '{"devices": [{"name": "Celular"}]}',
+    '{"devices": [{"name": "Celular", "token_sha256": "x", "paired_at": "hoy", "expires_at": 1}]}',
+])
+def test_a_device_list_with_another_shape_stops_instead_of_admitting_anyone(tmp_path, content):
+    path = tmp_path / "dispositivos.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(lan_access.UnreadableDevices, match="no es una lista de dispositivos"):
+        DeviceRegistry(path).device_for("token")
+
+
+@pytest.mark.parametrize("step", ["request", "confirm"])
+def test_pairing_with_a_damaged_device_list_hides_the_detail(network_panel, tmp_path, step):
+    url, shown = network_panel
+    with _client(url) as client:
+        if step == "confirm":
+            assert client.post("/api/pairing/request", json={"name": "Celular"}).status_code == 200
+        (tmp_path / "dispositivos-cierre.json").write_text("{roto", encoding="utf-8")
+        if step == "request":
+            answer = client.post("/api/pairing/request", json={"name": "Celular"})
+        else:
+            answer = client.post("/api/pairing/confirm", json={"code": shown[-1].split("Código: ")[1][:9]})
+    assert answer.status_code == 503
+    assert answer.json() == {"error": "El panel no puede comprobar los dispositivos emparejados; revisa la terminal del computador."}
+    assert "No se pudo leer dispositivos-cierre.json" in shown[-1]
+
+
+def test_pairing_and_revoking_leave_only_the_list_and_its_lock(tmp_path):
+    path = tmp_path / "dispositivos.json"
+    DeviceRegistry(path).pair("Tablet")
+    DeviceRegistry(path).pair("Celular")
+    assert DeviceRegistry(path).revoke("Tablet") == 1
+    assert [device.name for device in DeviceRegistry(path).devices()] == ["Celular"]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["dispositivos.json", "dispositivos.json.lock"]
+
+
+def test_the_device_list_lock_is_exclusive_across_handles(tmp_path):
+    path = tmp_path / "dispositivos.json"
+    entered = threading.Event()
+    release = threading.Event()
+    order = []
+
+    def hold():
+        with lan_access._locked(path):
+            order.append("first")
+            entered.set()
+            release.wait(5)
+        order.append("first released")
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert entered.wait(5)
+    def wait_for_lock():
+        with lan_access._locked(path):
+            order.append("second")
+
+    waiting = threading.Thread(target=wait_for_lock)
+    waiting.start()
+    waiting.join(0.3)
+    assert order == ["first"]
+    release.set()
+    thread.join(5)
+    waiting.join(15)
+    assert order == ["first", "first released", "second"]
+
+
+def test_a_run_shows_a_limited_number_of_codes():
+    shown = []
+    pairing = Pairing(shown.append)
+    for _ in range(MAX_CODES):
+        pairing.request("Celular", "192.168.1.30", "cierre")
+    with pytest.raises(LanError, match="demasiados códigos"):
+        pairing.request("Celular", "192.168.1.30", "cierre")
+    assert len(shown) == MAX_CODES
 
 
 def test_a_device_is_revoked_whatever_the_case_of_its_name(tmp_path):

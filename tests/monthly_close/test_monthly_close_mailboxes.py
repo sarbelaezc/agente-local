@@ -417,6 +417,7 @@ def test_gmail_pilot_looks_only_at_the_most_recent_messages():
     box.add("b", datetime(2026, 11, 12, 15, tzinfo=timezone.utc))
     with pytest.raises(OutlookError, match="No hay avisos de remitentes autorizados entre los 1 más recientes"):
         reader.candidate()
+    assert box.queries[-1]["maxResults"] == 1  # asks Gmail for the window, not a full page
 
 
 def test_pilot_uses_the_first_members_gmail_without_outlook(tmp_path, preferences, monkeypatch, capsys):

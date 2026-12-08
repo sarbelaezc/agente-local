@@ -16,11 +16,10 @@ from mail_invoices.batch_state import (
 from mail_invoices.classification import simulate_classification
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
-from mail_invoices.graph_mailbox import (
-    MailboxError, MessageChanged, discover_folders, move_registered_message,
+from mail_invoices.mailbox import (
+    MailboxError, MessageChanged, discover_folders, move_registered_message, open_mailbox,
     verify_destination, verify_unchanged,
 )
-from mail_invoices.mailbox import open_mailbox
 from mail_invoices.review_server import ReviewPanel
 from shared.lan_access import LanAccess
 from shared.run_log import console

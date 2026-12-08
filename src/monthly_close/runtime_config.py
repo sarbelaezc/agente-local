@@ -4,23 +4,33 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.config import (
-    config_path, load_config, ollama_settings, runtime_view,
+    AZURE_AUTHORITIES, config_path, is_azure_client_id, load_config, ollama_settings, runtime_view,
 )
-from shared.diagnosis import PLACEHOLDER_CLIENT_ID
 from monthly_close.domain import Household, configure_owners, parse_owners
-from monthly_close.graph_client import AUTHORITIES, CLIENT_ID
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.store import Store
 
 
-def has_azure_client_id(value: object) -> bool:
-    """Whether the configuration holds a real Application (client) ID, not the template placeholder."""
-    return isinstance(value, str) and value != PLACEHOLDER_CLIENT_ID and CLIENT_ID.fullmatch(value) is not None
+# Keys of the monthly_close section; a misspelled one stops instead of being ignored.
+CLOSE_KEYS = frozenset({
+    "max_messages", "folder_scan_verified", "mailboxes", "owners", "merchant_aliases",
+    "statement_senders", "credit_ledgers",
+})
+
+
+def close_view(config: dict) -> dict:
+    """The monthly close's view of a configuration, refusing keys it does not know."""
+    unknown = sorted(str(key) for key in set(config.get("monthly_close", {})) - CLOSE_KEYS)
+    if unknown:
+        raise ValueError(
+            f"monthly_close no admite {', '.join(unknown)}; las claves válidas son {', '.join(sorted(CLOSE_KEYS))}."
+        )
+    return runtime_view(config)
 
 
 def close_settings() -> dict:
-    """The monthly close's view of configuracion.yaml, without validating it yet."""
-    return runtime_view(load_config())
+    """The monthly close's view of configuracion.yaml, without validating its values yet."""
+    return close_view(load_config())
 
 
 def load_household() -> Household:
@@ -83,14 +93,14 @@ def open_store(data_dir: Path) -> Store:
 def runtime() -> dict:
     """The validated monthly close settings, with the shared Ollama and Azure app."""
     config = load_config()
-    raw = runtime_view(config)
+    raw = close_view(config)
     raw["ollama_url"], raw["ollama_model"] = ollama_settings(config)
     boxes = load_mailboxes(raw)
     primary_mailbox(boxes)  # the first member needs a mailbox, Outlook or Gmail
     if has_graph(boxes):
-        if not has_azure_client_id(raw.get("graph_client_id")):
+        if not is_azure_client_id(raw.get("graph_client_id")):
             raise ValueError("Configura microsoft.client_id con el Application (client) ID de tu app de Azure.")
-        if raw.setdefault("graph_authority", "consumers") not in AUTHORITIES:
+        if raw.setdefault("graph_authority", "consumers") not in AZURE_AUTHORITIES:
             raise ValueError("microsoft.authority debe ser consumers o common.")
     if type(raw.get("max_messages")) is not int or not 1 <= raw["max_messages"] <= 10000:
         raise ValueError("monthly_close.max_messages debe estar entre 1 y 10000.")

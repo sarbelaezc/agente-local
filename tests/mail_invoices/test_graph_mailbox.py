@@ -10,7 +10,9 @@ import httpx
 import pytest
 
 from mail_invoices import graph_mailbox as gm
+from mail_invoices import mailbox as mb
 from mail_invoices.documents import MAX_FILE_BYTES
+from shared import mail_api
 
 ROOT = "https://graph.microsoft.com/v1.0"
 SENDER = "facturas@proveedor.example"
@@ -61,7 +63,7 @@ class FakeGraph:
             folder = parts[1]
             if len(parts) == 2:
                 if folder not in self.system:
-                    raise gm.MailboxError("Graph respondio 404", status=404)
+                    raise mb.MailboxError("Graph respondio 404", status=404)
                 return {"id": self.system[folder]}
             if parts[2] == "childFolders":
                 return {"value": self.children.get(folder, [])}
@@ -121,7 +123,7 @@ def mailbox(graph):
     ("POST", f"{ROOT}/me/messages/../move"),
 ])
 def test_only_reads_and_the_move_action_are_allowed(method, url):
-    with pytest.raises(gm.MailboxError):
+    with pytest.raises(mb.MailboxError):
         gm.validate_request(method, url)
 
 
@@ -177,7 +179,7 @@ def test_requests_carry_the_token_and_ask_for_immutable_ids_and_text_bodies():
 
 def test_a_forbidden_request_is_refused_before_anything_is_sent():
     graph_client, http = client()
-    with pytest.raises(gm.MailboxError, match="no permitida"):
+    with pytest.raises(mb.MailboxError, match="no permitida"):
         graph_client.post_json(f"{ROOT}/me/sendMail", {})
     assert http.requests == []
 
@@ -185,19 +187,23 @@ def test_a_forbidden_request_is_refused_before_anything_is_sent():
 def test_a_negative_retry_budget_stops_without_sending():
     http = Http()
     graph_client = gm.InvoiceGraphClient(lambda: "token", http=http, retries=-1)
-    with pytest.raises(gm.MailboxError, match="reintentos"):
+    with pytest.raises(mb.MailboxError, match="reintentos"):
         graph_client.get_json(f"{ROOT}/me/mailFolders")
     assert http.requests == []
 
 
+
+FOLDER_ID = "AAMkAGVmMDEzMTM4LTZmYWUtNDdkNC1hMDZiLTU1OGY5OTZhYmY4OAAuAAAAAAAiQ8W967B7TKBjgx9rVEURAQAiIsqMbYjsT5e-T7KzowPTAAAAAAEMAAA="
+
 @pytest.mark.parametrize("payload", [
     None, {}, {"destinationId": ""}, {"destinationId": "  "}, {"destinationId": 7},
     {"destinationId": "deleteditems"}, {"destinationId": "DeletedItems"}, {"destinationId": "junkemail"},
-    {"destinationId": "x", "extra": 1},
+    {"destinationId": "recoverableitemsdeletions"}, {"destinationId": "archive"}, {"destinationId": "msgfolderroot"},
+    {"destinationId": FOLDER_ID[:-1] + "!"}, {"destinationId": FOLDER_ID, "extra": 1},
 ])
-def test_a_move_to_a_system_folder_or_with_another_body_is_refused_before_sending(payload):
+def test_a_move_to_a_well_known_folder_or_with_another_body_is_refused_before_sending(payload):
     graph_client, http = client()
-    with pytest.raises(gm.MailboxError, match="carpeta del usuario"):
+    with pytest.raises(mb.MailboxError, match="carpeta del usuario"):
         graph_client.post_json(f"{ROOT}/me/messages/m1/move", payload)
     assert http.requests == []
 
@@ -206,21 +212,21 @@ def test_reads_are_retried_but_an_ambiguous_move_is_not():
     graph_client, http = client(Response(503), Response(payload={"ok": True}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"ok": True}
     graph_client, http = client(Response(503), Response(payload={"id": "m1"}))
-    with pytest.raises(gm.MailboxError, match="503"):
-        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"})
+    with pytest.raises(mb.MailboxError, match="503"):
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID})
     assert len(http.requests) == 1
 
 
 def test_a_throttled_move_waits_because_graph_did_not_act():
     graph_client, http = client(Response(429, headers={"Retry-After": "1"}), Response(201, payload={"id": "m1"}))
-    assert graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"}) == {"id": "m1"}
+    assert graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID}) == {"id": "m1"}
     assert len(http.requests) == 2
 
 
 def test_a_lost_move_answer_is_not_repeated_but_a_lost_read_is():
     graph_client, http = client(httpx.ConnectError("caido"))
-    with pytest.raises(gm.MailboxError, match="contactar"):
-        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": "x"})
+    with pytest.raises(mb.MailboxError, match="contactar"):
+        graph_client.post_json(f"{ROOT}/me/messages/m1/move", {"destinationId": FOLDER_ID})
     assert len(http.requests) == 1
     graph_client, http = client(httpx.ConnectError("caido"), Response(payload={"value": []}))
     assert graph_client.get_json(f"{ROOT}/me/mailFolders") == {"value": []}
@@ -228,14 +234,14 @@ def test_a_lost_move_answer_is_not_repeated_but_a_lost_read_is():
 
 def test_graph_errors_report_code_and_message_and_non_json_is_refused():
     graph_client, _ = client(Response(403, payload={"error": {"code": "ErrorAccessDenied", "message": "Sin permiso"}}))
-    with pytest.raises(gm.MailboxError, match="403.*ErrorAccessDenied") as error:
+    with pytest.raises(mb.MailboxError, match="403.*ErrorAccessDenied") as error:
         graph_client.get_json(f"{ROOT}/me/mailFolders")
     assert error.value.status == 403
     graph_client, _ = client(Response(200, payload=None))
-    with pytest.raises(gm.MailboxError, match="JSON"):
+    with pytest.raises(mb.MailboxError, match="JSON"):
         graph_client.get_json(f"{ROOT}/me/mailFolders")
     graph_client, _ = client(Response(200, payload=["lista"]))
-    with pytest.raises(gm.MailboxError, match="inesperada"):
+    with pytest.raises(mb.MailboxError, match="inesperada"):
         graph_client.get_json(f"{ROOT}/me/mailFolders")
     graph_client, _ = client(Response(200, content=b"bytes"))
     assert graph_client.get_bytes(f"{ROOT}/me/messages/m1/attachments/a1/$value") == b"bytes"
@@ -271,7 +277,7 @@ def test_system_folder_discovery_stops_on_graph_errors(failure, expected_request
         Response(payload={"value": []}),
     )
     mailbox = gm.GraphMailbox(graph_client)
-    with pytest.raises(gm.MailboxError):
+    with pytest.raises(mb.MailboxError):
         mailbox.folders()
     assert len(http.requests) == expected_requests
     assert all(url.endswith("/mailFolders/inbox") for _, url, _, _ in http.requests)
@@ -283,11 +289,11 @@ def test_system_folder_discovery_stops_on_session_errors():
 
     def expired_session():
         token_calls.append(True)
-        raise gm.MailboxError("Sesion de Microsoft vencida")
+        raise mb.MailboxError("Sesion de Microsoft vencida")
 
     graph_client, http = client()
     graph_client._token = expired_session
-    with pytest.raises(gm.MailboxError, match="Sesion"):
+    with pytest.raises(mb.MailboxError, match="Sesion"):
         gm.GraphMailbox(graph_client).folders()
     assert len(token_calls) == 1 and http.requests == []
 
@@ -295,7 +301,7 @@ def test_system_folder_discovery_stops_on_session_errors():
 @pytest.mark.parametrize("folder", [{}, {"id": ""}, {"id": 7}])
 def test_an_unrecognized_system_folder_stops(folder):
     graph_client, http = client(Response(payload=folder))
-    with pytest.raises(gm.MailboxError, match="identificador"):
+    with pytest.raises(mb.MailboxError, match="identificador"):
         gm.GraphMailbox(graph_client).folders()
     assert len(http.requests) == 1
 
@@ -336,11 +342,11 @@ def test_candidate_query_filters_by_date_and_attachments():
 
 def test_candidate_text_filter_ignores_accents_and_case(mailbox):
     candidates = mailbox.candidates(30, date(2026, 11, 16))
-    assert [c.id for c in gm.filter_candidates(candidates, "FE-1")] == ["m1"]
-    assert [c.id for c in gm.filter_candidates(candidates, "SÚ FACTURA")] == ["m1"]
-    assert gm.filter_candidates(candidates, "RECIBO DE LUZ") == []
+    assert [c.id for c in mb.filter_candidates(candidates, "FE-1")] == ["m1"]
+    assert [c.id for c in mb.filter_candidates(candidates, "SÚ FACTURA")] == ["m1"]
+    assert mb.filter_candidates(candidates, "RECIBO DE LUZ") == []
     with pytest.raises(ValueError, match="vacío"):
-        gm.filter_candidates(candidates, "  ")
+        mb.filter_candidates(candidates, "  ")
 
 
 def test_message_detail_reads_the_text_body_and_its_digest(mailbox):
@@ -358,17 +364,17 @@ def test_only_safe_supported_file_attachments_are_saved(mailbox, tmp_path):
 
 def test_attachment_names_are_cleaned_and_unique():
     taken: set[str] = set()
-    assert gm.safe_file_name("Factura:1?.PDF", taken) == "Factura_1_.pdf"
-    assert gm.safe_file_name("factura_1_.pdf", taken) == "factura_1_ (2).pdf"
-    assert gm.safe_file_name("../../", taken) == "adjunto"
+    assert mb.safe_file_name("Factura:1?.PDF", taken) == "Factura_1_.pdf"
+    assert mb.safe_file_name("factura_1_.pdf", taken) == "factura_1_ (2).pdf"
+    assert mb.safe_file_name("../../", taken) == "adjunto"
 
 
 def test_history_reads_only_authorized_folders(mailbox):
-    assert gm.read_history(mailbox, []) == []
-    history = gm.read_history(mailbox, ["Salud"])
+    assert mb.read_history(mailbox, []) == []
+    history = mb.read_history(mailbox, ["Salud"])
     assert [(item.sender, item.subject, item.folder) for item in history] == [(SENDER, "Factura antigua", "Salud")]
     with pytest.raises(ValueError, match="límite"):
-        gm.read_history(mailbox, ["Salud"], limit=6)
+        mb.read_history(mailbox, ["Salud"], limit=6)
 
 
 # ---------------------------------------------------------------- moving approved messages
@@ -385,16 +391,16 @@ def approved_data(**changes):
 @pytest.mark.parametrize("approved,eligible", [(False, True), (True, False), (False, False)])
 def test_movement_gate_never_touches_the_mailbox_without_both_approvals(approved, eligible):
     with pytest.raises(ValueError, match="registro verificado"):
-        gm.move_registered_message(None, {"eligible": eligible}, "Salud", approved=approved)
+        mb.move_registered_message(None, {"eligible": eligible}, "Salud", approved=approved)
 
 
 def test_an_approved_message_is_moved_once_and_verified(mailbox, graph):
     calls = []
     data = approved_data()
-    gm.move_registered_message(mailbox, data, "Salud/EPS", approved=True, before_move=lambda: calls.append(True))
+    mb.move_registered_message(mailbox, data, "Salud/EPS", approved=True, before_move=lambda: calls.append(True))
     assert graph.moves == [("m1", "id-eps")] and calls == [True]
     assert data["movement_status"] == "verified"
-    gm.verify_destination(mailbox, data, "Salud/EPS")
+    mb.verify_destination(mailbox, data, "Salud/EPS")
 
 
 @pytest.mark.parametrize("changes,error", [
@@ -402,20 +408,20 @@ def test_an_approved_message_is_moved_once_and_verified(mailbox, graph):
     ({"body_digest": "0" * 64}, "cambió después de revisarlo"),
 ])
 def test_a_message_that_changed_after_review_is_never_moved(mailbox, graph, changes, error):
-    with pytest.raises(gm.MessageChanged, match=error):
-        gm.move_registered_message(mailbox, approved_data(**changes), "Salud", approved=True)
+    with pytest.raises(mb.MessageChanged, match=error):
+        mb.move_registered_message(mailbox, approved_data(**changes), "Salud", approved=True)
     assert graph.moves == []
 
 
 def test_verification_fails_when_the_message_is_elsewhere(mailbox):
     with pytest.raises(LookupError, match="No se pudo verificar el destino"):
-        gm.verify_destination(mailbox, approved_data(), "Salud")
+        mb.verify_destination(mailbox, approved_data(), "Salud")
 
 
 def test_a_move_that_changes_the_identity_is_flagged(mailbox, graph):
     graph.post_json = lambda url, payload: {"id": "otro"}
     with pytest.raises(LookupError, match="identidad"):
-        gm.move_registered_message(mailbox, approved_data(), "Salud", approved=True)
+        mb.move_registered_message(mailbox, approved_data(), "Salud", approved=True)
 
 
 # ---------------------------------------------------------------- session
@@ -470,7 +476,7 @@ def test_the_saved_session_asks_only_for_mail_read_write(monkeypatch, tmp_path):
 ])
 def test_a_missing_or_expired_session_asks_for_login(monkeypatch, tmp_path, accounts, result, message):
     fake_msal(monkeypatch, accounts, result)
-    with pytest.raises(gm.MailboxError, match=message):
+    with pytest.raises(mb.MailboxError, match=message):
         gm.silent_token(CLIENT_ID, "consumers", tmp_path / "cache.bin")()
 
 
@@ -478,9 +484,9 @@ def test_login_returns_the_account_and_invalid_settings_stop(monkeypatch, tmp_pa
     fake_msal(monkeypatch, [{"username": "yo@example.test"}], {"access_token": "abc"})
     assert gm.interactive_login(CLIENT_ID, "consumers", tmp_path / "cache.bin") == "yo@example.test"
     fake_msal(monkeypatch, [], None)
-    with pytest.raises(gm.MailboxError, match="cancelado"):
+    with pytest.raises(mb.MailboxError, match="cancelado"):
         gm.interactive_login(CLIENT_ID, "consumers", tmp_path / "cache.bin")
-    with pytest.raises(gm.MailboxError, match="invalidos"):
+    with pytest.raises(mb.MailboxError, match="microsoft.client_id o microsoft.authority inválidos"):
         gm.silent_token("no-es-un-id", "consumers", tmp_path / "cache.bin")
 
 
@@ -558,7 +564,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
     from mail_invoices.settings import MailSettings
 
     def unavailable(identifier):
-        raise gm.MailboxError("Graph respondio 503")
+        raise mb.MailboxError("Graph respondio 503")
 
     mailbox = gm.GraphMailbox(graph)
     monkeypatch.setattr(mailbox, "message", unavailable)
@@ -567,7 +573,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
         CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
         tesseract_executable=tmp_path / "missing.exe",
     )
-    with pytest.raises(gm.MailboxError, match="503"):
+    with pytest.raises(mb.MailboxError, match="503"):
         classification.simulate_classification(settings, 30, [], False, mailbox=mailbox)
 
 
@@ -581,7 +587,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
 ])
 def test_an_unexpected_folder_answer_stops(graph, change, error):
     change(graph)
-    with pytest.raises((gm.MailboxError, LookupError), match=error):
+    with pytest.raises((mb.MailboxError, LookupError), match=error):
         gm.GraphMailbox(graph).folders()
 
 
@@ -592,14 +598,14 @@ def test_an_unexpected_folder_answer_stops(graph, change, error):
 ])
 def test_an_unexpected_candidate_answer_stops(graph, raw, error):
     graph.inbox = [raw]
-    with pytest.raises(gm.MailboxError, match=error):
+    with pytest.raises(mb.MailboxError, match=error):
         gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))
 
 
 def test_an_unbounded_candidate_list_stops(graph, monkeypatch):
     monkeypatch.setattr(gm, "CANDIDATE_SCAN_LIMIT", 1)
     graph.inbox = [message("m1"), message("m3")]
-    with pytest.raises(gm.MailboxError, match="reduce --days"):
+    with pytest.raises(mb.MailboxError, match="reduce --days"):
         gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))
 
 
@@ -611,7 +617,7 @@ def test_an_unbounded_candidate_list_stops(graph, monkeypatch):
 def test_the_scan_limit_counts_nonmatching_and_skipped_messages(graph, monkeypatch, first):
     monkeypatch.setattr(gm, "CANDIDATE_SCAN_LIMIT", 1)
     graph.inbox = [first, message("m2")]
-    with pytest.raises(gm.MailboxError, match="reduce --days"):
+    with pytest.raises(mb.MailboxError, match="reduce --days"):
         gm.GraphMailbox(graph).candidates(30, date(2026, 11, 16))
 
 
@@ -623,7 +629,7 @@ def test_the_real_scan_limit_accepts_500_messages_but_not_501(graph, count):
     ]
     mailbox = gm.GraphMailbox(graph)
     if count == 501:
-        with pytest.raises(gm.MailboxError, match="reduce --days"):
+        with pytest.raises(mb.MailboxError, match="reduce --days"):
             mailbox.candidates(30, date(2026, 11, 16))
     else:
         assert mailbox.candidates(30, date(2026, 11, 16)) == []
@@ -640,7 +646,7 @@ def test_the_scan_limit_is_enforced_across_pages(monkeypatch, limit):
     )
     mailbox = gm.GraphMailbox(graph_client)
     if limit == 1:
-        with pytest.raises(gm.MailboxError, match="reduce --days"):
+        with pytest.raises(mb.MailboxError, match="reduce --days"):
             mailbox.candidates(30, date(2026, 11, 16))
     else:
         assert [candidate.id for candidate in mailbox.candidates(30, date(2026, 11, 16))] == ["m2"]
@@ -664,7 +670,7 @@ def test_an_unexpected_message_answer_stops(graph, detail, error):
         return {**data, **detail} if url.endswith("/me/messages/m1") else data
 
     graph.get_json = answer
-    with pytest.raises((gm.MailboxError, LookupError), match=error):
+    with pytest.raises((mb.MailboxError, LookupError), match=error):
         gm.GraphMailbox(graph).message("m1")
 
 
@@ -672,16 +678,16 @@ def test_a_bad_page_link_or_a_bad_retry_after_are_handled(graph):
     graph.root = []
     original = graph.get_json
     graph.get_json = lambda url, params=None: {"value": [], "@odata.nextLink": 7} if url.endswith("/me/mailFolders") else original(url, params)
-    with pytest.raises(gm.MailboxError, match="Enlace"):
+    with pytest.raises(mb.MailboxError, match="Enlace"):
         gm.GraphMailbox(graph).folders()
-    assert gm._retry_after(SimpleNamespace(headers={"Retry-After": "pronto"})) == 5.0
+    assert mail_api.retry_after(SimpleNamespace(headers={"Retry-After": "pronto"})) == 5.0
     graph_client, http = client()
     graph_client.close()
 
 
 def test_a_missing_msal_package_is_reported(monkeypatch, tmp_path):
     monkeypatch.setitem(__import__("sys").modules, "msal", None)
-    with pytest.raises(gm.MailboxError, match="msal"):
+    with pytest.raises(mb.MailboxError, match="msal"):
         gm.silent_token(CLIENT_ID, "consumers", tmp_path / "cache.bin")
 
 
@@ -775,7 +781,7 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
 
 def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbox, graph, tmp_path, monkeypatch):
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "name": "FE.pdf", "size": "10"}]
-    with pytest.raises(gm.MailboxError, match="identificador o tamano"):
+    with pytest.raises(mb.MailboxError, match="identificador o tamano"):
         mailbox.download_attachments("m1", tmp_path / "a")
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE.pdf", "size": 10}]
     graph.files = {"a1": b"x" * (MAX_FILE_BYTES + 1)}  # Graph announced 10 bytes and sent more
@@ -783,22 +789,23 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
     assert saved == [] and errors == ["FE.pdf: supera los 10 MB"]
 
 
-def test_history_is_limited_to_five_messages_per_folder(mailbox):
+def test_history_is_limited_to_five_messages_per_folder(mailbox, graph):
     for limit in (0, 6):
         with pytest.raises(ValueError, match="entre 1 y 5"):
-            mailbox.history(["Salud"], limit)
+            mb.read_history(mailbox, ["Salud"], limit)
+    assert graph.requests == []
 
 
 def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
     monkeypatch.setattr(graph, "post_json", lambda url, payload: {"id": None})
-    with pytest.raises(gm.MailboxError, match="no confirmo"):
+    with pytest.raises(mb.MailboxError, match="no confirmo"):
         mailbox.move("m1", mailbox.folder("Salud"))
 
 
 def test_a_destination_with_another_sender_or_subject_is_flagged(mailbox, graph):
     graph.details["m1"]["folder"] = "id-salud"
     with pytest.raises(LookupError, match="no coinciden; revisa el buzón"):
-        gm.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
+        mb.verify_destination(mailbox, {"conversation": "m1", "sender": SENDER, "subject": "Otro asunto"}, "Salud")
 
 
 def test_an_unchanged_token_cache_is_not_rewritten(tmp_path):
@@ -883,9 +890,9 @@ def test_the_folder_of_a_message_is_read_and_a_deleted_one_is_none(graph, mailbo
 
     def missing(url, params=None):
         if url.endswith("/m-gone"):
-            raise gm.MailboxError("Graph respondio 404", status=404)
+            raise mb.MailboxError("Graph respondio 404", status=404)
         if url.endswith("/m-down"):
-            raise gm.MailboxError("Graph respondio 503", status=503)
+            raise mb.MailboxError("Graph respondio 503", status=503)
         if url.endswith("/m-other"):
             return {"id": "otro", "parentFolderId": "id-inbox"}
         if url.endswith("/m-bare"):
@@ -893,10 +900,10 @@ def test_the_folder_of_a_message_is_read_and_a_deleted_one_is_none(graph, mailbo
         return read(url, params)
     graph.get_json = missing
     assert mailbox.folder_of("m-gone") is None
-    with pytest.raises(gm.MailboxError, match="503"):
+    with pytest.raises(mb.MailboxError, match="503"):
         mailbox.folder_of("m-down")  # any other failure stops the run
     with pytest.raises(LookupError, match="otro correo"):
         mailbox.folder_of("m-other")
-    with pytest.raises(gm.MailboxError, match="sin carpeta"):
+    with pytest.raises(mb.MailboxError, match="sin carpeta"):
         mailbox.folder_of("m-bare")
     assert all(method == "GET" for method, _ in graph.requests) and graph.moves == []

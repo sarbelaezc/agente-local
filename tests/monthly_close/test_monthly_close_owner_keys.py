@@ -1,4 +1,4 @@
-"""Household members declared in runtime.json and the one-time change of their keys."""
+"""Household members declared in configuracion.yaml and the one-time change of their keys."""
 from __future__ import annotations
 
 import sqlite3

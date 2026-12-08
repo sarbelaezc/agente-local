@@ -4,11 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from shared.config import config_path
+from shared.config import config_path, is_azure_client_id
 from shared.diagnosis import Missing, ollama_has_model
 from monthly_close.domain import configure_owners, parse_owners
 from monthly_close.mailboxes import has_graph, load_mailboxes, unverified_mailboxes
-from monthly_close.runtime_config import close_settings, has_azure_client_id, open_store, runtime
+from monthly_close.runtime_config import close_settings, open_store, runtime
 
 CLOSE_ANCHOR = "6-cierre-mensual-monthly_close-y-paso-0"
 
@@ -33,7 +33,7 @@ def first_missing(
     # invalid owners list stops here with its own message.
     configure_owners(parse_owners(raw.get("owners")).owners)
     boxes = load_mailboxes(raw)
-    if has_graph(boxes) and not has_azure_client_id(raw.get("graph_client_id")):
+    if has_graph(boxes) and not is_azure_client_id(raw.get("graph_client_id")):
         return Missing(
             "microsoft.client_id en configuracion.yaml",
             "crea la app de Azure y copia su Application (client) ID",

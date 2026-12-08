@@ -94,13 +94,13 @@ def apply_cleanup(path: Path, plan: CleanupPlan, now: datetime) -> int:
             connection.executemany("DELETE FROM messages WHERE scope=? AND conversation=?", plan.keys)
             after = connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
             if before - after != len(plan.keys):
-                raise ValueError("La limpieza no borro exactamente lo previsto; no se aplico ningun cambio")
+                raise ValueError("La limpieza no borró exactamente lo previsto; no se aplicó ningún cambio")
         connection.execute("VACUUM")
     with closing(sqlite3.connect(path)) as connection:
         integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
         count = connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
     if integrity != "ok" or count != after:
-        raise ValueError(f"La base no quedo verificada tras la limpieza; se conserva la copia {backup.name}")
+        raise ValueError(f"La base no quedó verificada tras la limpieza; se conserva la copia {backup.name}")
     copies = cleanup_backups(path)
     for copy in copies:
         copy.unlink()
@@ -117,10 +117,10 @@ def cleanup_batches(
         plan = plan_cleanup(path, batch_scope(settings), older_than_days, settings.excluded_senders, moment)
         others = ", ".join(f"{state} {count}" for state, count in sorted(plan.other_states.items()))
         print(f"Limpieza de lotes de facturas ({'se aplica' if apply else 'vista previa, sin cambios'}):")
-        print(f"- Archivados hace mas de {older_than_days} dias: {len(plan.archived)}")
+        print(f"- Archivados hace más de {older_than_days} días: {len(plan.archived)}")
         print(f"- Pendientes de remitentes excluidos: {len(plan.excluded_pending)}")
         print(
-            f"- De otra configuracion (otra app, libro u hoja): "
+            f"- De otra configuración (otra app, libro u hoja): "
             f"{len(plan.other_configuration)}{f' ({others})' if others else ''}"
         )
         print(f"- Se conservan: {plan.kept}")
@@ -128,12 +128,12 @@ def cleanup_batches(
             print("Nada que borrar.")
             return 0
         if not apply:
-            print("Vista previa: no se borro nada. Para borrar, repite con -Apply.")
+            print("Vista previa: no se borró nada. Para borrar, repite con -Apply.")
             return 0
         deleted_copies = apply_cleanup(path, plan, moment)
         approver = settings.approver or "quien ejecuto el comando"
         print(
-            "Base verificada; se borro la copia de seguridad previa"
+            "Base verificada; se borró la copia de seguridad previa"
             + (f" y {deleted_copies - 1} de limpiezas anteriores." if deleted_copies > 1 else ".")
         )
         print(

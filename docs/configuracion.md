@@ -96,6 +96,9 @@ Las dos funcionalidades comparten **una sola instancia** de Ollama en
 ollama pull qwen2.5:7b
 ```
 
+Un modelo sin etiqueta en `ollama.model` (por ejemplo `qwen2.5`) equivale a
+`qwen2.5:latest`, como lo nombra Ollama.
+
 No hace falta iniciar Ollama a mano. El lanzador reutiliza la instancia activa o,
 si no hay ninguna, la inicia y al terminar cierra solo la que abrió. Nunca
 descarga modelos. Usa el almacén de modelos predeterminado de Ollama; si defines
@@ -185,7 +188,10 @@ otra persona), en [console.cloud.google.com](https://console.cloud.google.com):
      `invoices.gmail_client_secrets`.
 
    Puedes usar el mismo cliente en ambas rutas; el permiso se pide al iniciar
-   sesión y cada funcionalidad solo pide el suyo.
+   sesión y cada funcionalidad solo pide el suyo. Conserva el archivo aunque ya
+   hayas iniciado sesión: `check-config` lo exige, porque sin él no se puede
+   volver a iniciar sesión cuando la sesión vence (por ejemplo, desde la tarea
+   programada del cierre).
 
 Con la app en estado **Testing**, Google emite sesiones que
 [caducan a los 7 días](https://developers.google.com/identity/protocols/oauth2#expiration):
@@ -236,8 +242,11 @@ pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas
    | `folder_scan_verified` | Verificación del Outlook: `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada de ese buzón |
    | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
    | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-monthly_close). Sin ella se lee solo el Outlook del primer titular |
-   | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas, por ejemplo `Uber: [UBER]` o `La Tienda del Café: [LATIENDADELCAFE, LA TIENDA DEL CAFE]`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
+   | `merchant_aliases` | Opcional. Nombres con que «Comercios frecuentes» agrupa un comercio escrito de varias formas, por ejemplo `Uber: [UBER]` o `La Tienda del Café: [LATIENDADELCAFE, LA TIENDA DEL CAFE]`. Un comercio cuyo texto contiene uno de los textos (sin distinguir mayúsculas) se muestra con ese nombre; gana el primero que coincida. Hasta 200 nombres, 20 textos por nombre y 80 caracteres. Solo cambia el panel, no lo guardado, y editarlo no reinicia un escaneo interrumpido. Vive aquí y no en el código porque revela dónde compras. Un valor inválido detiene `serve` |
    | `statement_senders`, `credit_ledgers` | Opcionales: extractos y registros de créditos; ver la [sección 7](#7-extractos-créditos-e-informes-de-invesbot-opcional) |
+
+   Una clave que no está en esta tabla (por ejemplo, una mal escrita) detiene el
+   cierre con un mensaje que lista las claves válidas, en lugar de ignorarse.
 
    El Outlook usa la app de `microsoft.client_id`, que solo se exige si algún
    buzón es de Outlook.
@@ -632,7 +641,11 @@ El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
 que lo pidió. Solo cuenta como intento fallido un código equivocado del dispositivo
 que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
 gastar intentos. Tras 5 fallos seguidos el emparejamiento se bloquea hasta
-reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. La
+reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. Cada
+ejecución del panel muestra como máximo 10 códigos; después hay que reiniciarlo
+para pedir más. Si la lista de dispositivos emparejados está dañada, el panel no
+deja entrar a nadie, ni siquiera a emparejarse, y el detalle aparece solo en la
+terminal. La
 terminal avisa de cada código fallido, con los intentos que quedan, y de cada
 dispositivo que queda emparejado. Si aparece en la terminal una solicitud que no
 hiciste, no escribas el código y cierra el panel.

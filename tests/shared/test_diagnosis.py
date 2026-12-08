@@ -29,6 +29,19 @@ def test_ollama_has_model_reads_the_local_model_list():
     assert seen == ["http://127.0.0.1:11434/api/tags"] * 2
 
 
+@pytest.mark.parametrize("configured,listed,found", [
+    ("qwen2.5", "qwen2.5:latest", True),
+    ("qwen2.5:latest", "qwen2.5:latest", True),
+    ("qwen2.5", "qwen2.5:7b", False),
+    ("qwen2.5:7b", "qwen2.5", False),
+])
+def test_a_model_without_a_tag_is_the_latest_one(configured, listed, found):
+    def handler(request):
+        return httpx.Response(200, json={"models": [{"name": 5}, {"name": listed}]})
+
+    assert ollama_has_model("http://127.0.0.1:11434", configured, client(handler)) is found
+
+
 def test_ollama_has_model_is_none_when_ollama_does_not_answer():
     def refuse(request):
         raise httpx.ConnectError("sin conexion")

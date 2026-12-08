@@ -84,7 +84,7 @@ def test_a_preview_changes_nothing(settings, stored, capsys):
     assert cleanup_batches(settings, 30, apply=False, now=NOW) == 0
     out = capsys.readouterr().out
     assert "vista previa" in out and "repite con -Apply" in out
-    assert "Archivados hace mas de 30 dias: 1" in out
+    assert "Archivados hace más de 30 días: 1" in out
     assert "(moved 1, pending 1, registered 1)" in out
     assert stored.read_bytes() == before
     assert not list(stored.parent.glob("*.backup-*"))
@@ -96,7 +96,7 @@ def test_apply_deletes_exactly_the_plan_and_then_its_verified_copy(settings, sto
     # The copy held everything that was deleted, so it goes once the result is verified.
     assert not list(stored.parent.glob("invoice-batches.sqlite3.backup-*"))
     out = capsys.readouterr().out
-    assert "Base verificada; se borro la copia de seguridad previa." in out
+    assert "Base verificada; se borró la copia de seguridad previa." in out
     assert "Borrados 5 registros; aprobado por Persona Sintetica" in out
     # The output has counts only: no sender or subject of any message.
     assert "proveedor.example" not in out and "SYNTH" not in out and EXCLUDED not in out
@@ -120,7 +120,7 @@ def test_a_cleanup_that_fails_keeps_its_copy_and_every_record(settings, stored):
     earlier = stored.with_name("invoice-batches.sqlite3.backup-20261101-090000")
     earlier.write_bytes(stored.read_bytes())
     plan = CleanupPlan(archived=[(batch_scope(settings), "does-not-exist")])
-    with pytest.raises(ValueError, match="no se aplico ningun cambio"):
+    with pytest.raises(ValueError, match="no se aplicó ningún cambio"):
         apply_cleanup(stored, plan, NOW)
     assert len(remaining(stored)) == 12
     copies = cleanup_backups(stored)

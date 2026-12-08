@@ -15,7 +15,7 @@ from mail_invoices.batch_review import prepare_pdf_preview
 from mail_invoices.classification_decisions import ClassificationDecisionStore
 from mail_invoices.documents import InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
-from mail_invoices.graph_mailbox import MailboxError, MessageChanged
+from mail_invoices.mailbox import MailboxError, MessageChanged
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
 from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
@@ -746,7 +746,7 @@ def test_a_cleanup_that_would_delete_other_records_changes_nothing(tmp_path):
     journal.save([pending("TEST-1")])
     plan = batch_cleanup.CleanupPlan(archived=[("test", "TEST-1"), ("test", "NO-EXISTE")])
     before = journal.load()
-    with pytest.raises(ValueError, match="no borro exactamente"):
+    with pytest.raises(ValueError, match="no borró exactamente"):
         batch_cleanup.apply_cleanup(journal.path, plan, batch_cleanup.datetime.now())
     assert journal.load() == before
 
@@ -942,15 +942,15 @@ class BatchGmail:
 
 
 def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeypatch, tmp_path):
-    from mail_invoices import gmail_mailbox, graph_mailbox, mailbox
+    from mail_invoices import gmail_mailbox, mailbox
     from shared import gmail_auth
 
     journal, workbook, decisions = stores
     fake = BatchGmail()
     monkeypatch.setattr(gmail_auth, "silent_token", lambda path, scope: lambda: "token")
     monkeypatch.setattr(gmail_mailbox, "InvoiceGmailClient", lambda token: fake)
-    monkeypatch.setattr(batch_workflow, "discover_folders", graph_mailbox.discover_folders)
-    monkeypatch.setattr(batch_workflow, "verify_unchanged", graph_mailbox.verify_unchanged)
+    monkeypatch.setattr(batch_workflow, "discover_folders", mailbox.discover_folders)
+    monkeypatch.setattr(batch_workflow, "verify_unchanged", mailbox.verify_unchanged)
     settings = MailSettings(
         "x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json",
     )
@@ -958,7 +958,7 @@ def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeyp
     journal.save([message])
     with mailbox.open_mailbox(settings) as opened:
         with pytest.raises(ValueError, match="registro verificado"):
-            graph_mailbox.move_registered_message(
+            mailbox.move_registered_message(
                 opened, {"conversation": "m1", "sender": "sender@example.invalid", "subject": "Factura TEST-1", "eligible": True},
                 "Salud", approved=False,
             )
@@ -966,3 +966,11 @@ def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeyp
         batch_workflow.execute_message(message, journal, workbook, decisions, opened)
     assert fake.posts == [{"addLabelIds": ["Label_7"], "removeLabelIds": ["INBOX"]}]
     assert journal.load()[0].state == "moved"
+    book = load_workbook(workbook.path)
+    try:
+        written = [row for row in book["Hoja1"].iter_rows(min_row=3, min_col=2, max_col=6, values_only=True)]
+    finally:
+        book.close()
+    invoice = message.invoices[0]
+    assert written == [(invoice.company, invoice.legal_name, written[0][2], invoice.amount, invoice.number)]
+    assert written[0][2].date() == invoice.issued
