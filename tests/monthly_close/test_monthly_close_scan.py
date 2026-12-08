@@ -1049,3 +1049,4 @@ def test_an_ollama_failure_while_categorizing_notices_does_not_stop_the_import(
     rows = store.state()["transactions"]
     assert len(rows) == 2 and {row["category"] for row in rows} == {"Compras"}
     assert capsys.readouterr().out.count("Ollama no respondio") == 1
+    assert len(model.asked) == 1

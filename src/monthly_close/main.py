@@ -466,7 +466,8 @@ def _walk(
                 )
                 extraction_calls = recorder.calls if recorder else 0
                 suggestions, categories_failed = propose_purchase_categories(
-                    category_history(), preferences.categories, recorder or model, proposals,
+                    category_history(), preferences.categories,
+                    None if ollama_warned else (recorder or model), proposals,
                 )
                 if categories_failed and not ollama_warned:
                     ollama_warned = True
