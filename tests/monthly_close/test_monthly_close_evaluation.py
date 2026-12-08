@@ -39,7 +39,7 @@ class ExplodingModel:
 def test_a_correct_answer_scores_every_field():
     run = run_case(PURCHASE, FakeModel())
     result = score(PURCHASE, run)
-    assert run.outcome == "events" and run.model_calls == 1
+    assert run.outcome == "events" and run.model_calls == 2  # extraction + category
     assert result.passed and result.used_model and result.group == "synthetic"
     assert all(result.fields.values()) and result.mismatches == []
 
@@ -271,12 +271,14 @@ def test_a_rule_in_the_history_sets_the_category_without_asking_the_model():
     run = run_case(PURCHASE, model, _history_with_rule(category))
     assert run.events[0]["category"] == category
     assert model.suggested == 0 and run.model_calls == 1
+    assert not score(PURCHASE, run).passed
 
 
 def test_without_history_the_category_comes_from_the_model_step():
     model = CountingModel()
     run = run_case(PURCHASE, model)
     assert run.events[0]["category"] == "Mercado" and model.suggested == 1
+    assert run.model_calls == 2 and score(PURCHASE, run).used_model
 
 
 def test_a_failure_suggesting_categories_stops_the_evaluation():
@@ -292,7 +294,8 @@ def test_evaluate_gives_each_case_its_own_history():
         [PURCHASE], FakeModel(), "sinteticos", "m",
         history_for=lambda case: seen.append(case.id) or history,
     )
-    assert seen == ["compra-tarjeta"] and not report.scores[0].passed
+    assert seen == ["compra-tarjeta"]
+    assert report.scores[0].mismatches == [f"category: esperado Mercado, obtenido {category}"]
 
 
 def test_a_real_case_does_not_use_its_own_decision(tmp_path, monkeypatch):

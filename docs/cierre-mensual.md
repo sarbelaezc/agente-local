@@ -989,7 +989,7 @@ Si Ollama falla al sugerir categorías, la evaluación se detiene.
 El informe separa tres grupos: sintéticos, reales confirmados y reales sin
 confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
 los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
-modelo), los casos que lee un lector fijo (aparte, no miden al modelo) y, por
+modelo), los casos que lee un lector fijo (aparte, no miden la extracción del modelo; si Ollama sugiere su categoría, cuentan como casos con modelo) y, por
 cada caso que falla, qué campo difiere, sin el cuerpo del aviso. Un caso que falla
 la validación cuenta como resultado `error` y la evaluación continúa; si Ollama
 falla, la evaluación se detiene.

@@ -90,10 +90,10 @@ def run_case(case: Case, model: JsonModel, history: CategoryHistory | None = Non
     except ValueError:
         return CaseRun("error", None, [], recorder.calls)
     _, failed = propose_purchase_categories(
-        history or CategoryHistory.empty(preferences.categories), preferences.categories, model, events,
+        history or CategoryHistory.empty(preferences.categories), preferences.categories, recorder, events,
     )
     if failed:
-        raise LocalModelError("Ollama no respondió al sugerir categorías; evaluación detenida.")
+        raise LocalModelError("Ollama no respondio al sugerir categorias; evaluacion detenida.")
     reduced = [{name: event.get(name) for name in EVENT_FIELDS} for event in events]
     return CaseRun("events", None, reduced, recorder.calls)
 
