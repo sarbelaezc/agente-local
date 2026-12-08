@@ -965,17 +965,22 @@ Hay dos orígenes de casos:
   `.\scripts\agente-local.ps1 import -SaveCases`, que guarda el texto de cada
   aviso que lee el modelo y lo que extrajo en `.local/MonthlyCloseAgent/eval/real/`.
 
+`evaluate-model` necesita la misma configuración que `import` (buzones y sección
+`ollama`), incluso con `-Cases synthetic`.
+
 Un caso real nace sin confirmar: lo que extrajo el modelo es solo una propuesta.
 Para confirmarlo, abre su archivo, corrige el resultado esperado hasta que sea
 lo correcto y pon `"confirmed": true`. Las categorías esperadas de un caso real
 se toman de la categoría que el panel tiene hoy para ese movimiento, cuando
-existe.
+existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
+que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
+panel ya no lo reemplaza.
 
 El informe separa tres grupos: sintéticos, reales confirmados y reales sin
 confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
 los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
 modelo), los casos que lee un lector fijo (aparte, no miden al modelo) y, por
-cada caso que falla, qué campo difiere, sin citar el aviso. Un caso que falla
+cada caso que falla, qué campo difiere, sin el cuerpo del aviso. Un caso que falla
 la validación cuenta como resultado `error` y la evaluación continúa; si Ollama
 falla, la evaluación se detiene.
 
@@ -1402,6 +1407,12 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Evaluación del modelo (2026-12-08), corrida real con qwen2.5:7b y los 27 casos
+  sintéticos: 20 aprobados; acierto por campo en los 22 casos con modelo:
+  resultado 100 %, cantidad 100 %, comercio 95 %, monto 100 %, moneda 100 %, día
+  100 %, tipo 95 %, categoría 82 %, cuenta 91 %; los 5 casos del lector fijo
+  aprobados; idénticos en dos corridas; el aviso demasiado largo pasó a revisión
+  como `length`.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
@@ -1560,6 +1571,8 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
+- Captura con un `import -SaveCases` real y evaluación de casos reales: todavía no
+  se han ejercido.
 
 **Limitaciones conocidas**
 
