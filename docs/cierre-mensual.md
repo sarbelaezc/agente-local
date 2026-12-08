@@ -1430,6 +1430,11 @@ archivos de la carpeta nunca se tocan.
   100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
   panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
   la que propone el modelo, casi siempre «Compras».
+- Categoría de las compras de avisos con tus reglas y decisiones (2026-12-08):
+  sobre los mismos 28 casos reales, con tu historial sin el propio aviso, la
+  categoría pasó de 46 % a 71 % y los aprobados de 13 a 20 (9 casos mejoraron y
+  2 empeoraron); el resto de campos no cambió. En los 27 sintéticos, que no
+  tienen historial, 20 aprobados y categoría 83 %, como antes.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
