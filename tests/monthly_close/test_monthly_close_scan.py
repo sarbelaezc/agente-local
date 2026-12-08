@@ -948,6 +948,18 @@ def test_a_hard_failure_is_captured_and_still_stops_the_scan(tmp_path, preferenc
         app.scan(*args, capture_cases=True)
     [path] = _captured(tmp_path)
     assert json.loads(path.read_text(encoding="utf-8"))["expected"]["outcome"] == "error"
+    assert not store.seen("boom")
+
+
+def test_an_ollama_failure_during_capture_writes_no_case(tmp_path, preferences, monkeypatch):
+    class Failing:
+        def complete_json(self, system, user):
+            raise app.LocalModelError("Ollama no responde")
+
+    store, args = _capture_scan(tmp_path, preferences, monkeypatch, {"down": "Tienda $ 1.234,56"}, {"down": Failing()})
+    with pytest.raises(app.LocalModelError):
+        app.scan(*args, capture_cases=True)
+    assert _captured(tmp_path) == [] and not store.seen("down")
 
 
 @pytest.mark.parametrize("argv", [

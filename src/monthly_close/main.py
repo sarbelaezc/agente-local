@@ -448,6 +448,7 @@ def _walk(
             )
             recorder = RecordingModel(model) if mode.capture else None
             outcome = Expected("error", None, [])
+            local_model_failed = False
             try:
                 proposals = extract(
                     mail, preferences, recorder or model, context.own_accounts, context.known_credits,
@@ -475,9 +476,13 @@ def _walk(
                     }, ensure_ascii=True),
                 )
                 return
+            except LocalModelError:
+                # Ollama failing is not a property of the notice: a case saved now would spoil the reference.
+                local_model_failed = True
+                raise
             finally:
                 # Also runs when extract fails hard, so the failure is kept as a case before it propagates.
-                if recorder is not None and recorder.calls:
+                if recorder is not None and recorder.calls and not local_model_failed:
                     write_case(real_dir(data_dir), Case(
                         mail.id, "real", False, "", box.owner, mail, context, outcome,
                     ))
@@ -962,7 +967,7 @@ def evaluate_model(data_dir: Path, selection: str) -> None:
         if real and database.is_file():
             ids = [event["id"] for case in real for event in case.expected.events if "id" in event]
             categories = Store.attach(database).categories_of(ids)
-            real = [with_panel_categories(case, categories) for case in real]
+            real = [case if case.confirmed else with_panel_categories(case, categories) for case in real]
         cases += real
     if not cases:
         raise ValueError("No hay casos para evaluar: guarda avisos reales con import -SaveCases.")
