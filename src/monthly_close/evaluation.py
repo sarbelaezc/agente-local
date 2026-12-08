@@ -14,7 +14,6 @@ from monthly_close.extraction import EvidenceError, extract
 from monthly_close.model_cases import EVENT_FIELDS, Case, case_preferences
 from shared.local_model import JsonModel
 
-FIXED_READER_NOTE = "Lector fijo:"
 GROUP_LABELS = {
     "synthetic": "Sintéticos",
     "real-confirmed": "Reales confirmados",
@@ -79,18 +78,21 @@ def run_case(case: Case, model: JsonModel) -> CaseRun:
     return CaseRun("events", None, reduced, recorder.calls)
 
 
-def _pair(expected: list[dict], obtained: list[dict]) -> list[tuple[dict, dict]]:
-    """Pair events by (amount, currency) and, among ties, by order."""
+def _pair(expected: list[dict], obtained: list[dict]) -> tuple[list[tuple[dict, dict]], int]:
+    """Pair events by (amount, currency), then the leftovers by order; also count the unpaired expected ones."""
     remaining = list(obtained)
-    pairs = []
+    partners: list[dict | None] = []
     for event in expected:
         key = (event["amount_minor"], event["currency"])
-        for candidate in remaining:
-            if (candidate["amount_minor"], candidate["currency"]) == key:
-                pairs.append((event, candidate))
-                remaining.remove(candidate)
-                break
-    return pairs
+        match = next((c for c in remaining if (c["amount_minor"], c["currency"]) == key), None)
+        if match is not None:
+            remaining.remove(match)
+        partners.append(match)
+    for index, partner in enumerate(partners):
+        if partner is None and remaining:
+            partners[index] = remaining.pop(0)
+    pairs = [(want, got) for want, got in zip(expected, partners) if got is not None]
+    return pairs, len(expected) - len(pairs)
 
 
 def _group(case: Case) -> str:
@@ -112,14 +114,14 @@ def score(case: Case, run: CaseRun) -> CaseScore:
     fields["count"] = len(run.events) == len(expected.events)
     if not fields["count"]:
         mismatches.append(f"count: esperado {len(expected.events)}, obtenido {len(run.events)}")
-    pairs = _pair(expected.events, run.events)
+    pairs, unpaired = _pair(expected.events, run.events)
     for name in EVENT_FIELDS:
-        fields[name] = all(want[name] == got[name] for want, got in pairs)
+        fields[name] = not unpaired and all(want[name] == got[name] for want, got in pairs)
         mismatches.extend(
             f"{name}: esperado {want[name]}, obtenido {got[name]}" for want, got in pairs if want[name] != got[name]
         )
     return CaseScore(
-        case.id, _group(case), not case.note.startswith(FIXED_READER_NOTE),
+        case.id, _group(case), run.model_calls > 0,
         all(fields.values()), fields, mismatches,
     )
 

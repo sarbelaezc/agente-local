@@ -82,8 +82,19 @@ def test_recording_model_counts_calls():
 
 
 def test_accuracy_counts_only_model_cases():
-    report = evaluate(list(CASES.values()), FakeModel(), "sinteticos", "modelo")
-    assert accuracy(report.scores)["category"] == 1.0
+    right = score(PURCHASE, run_case(PURCHASE, FakeModel()))
+    wrong = score(PURCHASE, run_case(PURCHASE, FakeModel(category="Compras")))
+    fixed = score(FIXED, run_case(FIXED, ExplodingModel()))
+    rates = accuracy([right, wrong, fixed])
+    assert rates["category"] == 0.5 and rates["merchant"] == 1.0
+
+
+def test_a_wrong_amount_with_the_same_count_fails():
+    run = run_case(PURCHASE, FakeModel())
+    wrong = CaseRun("events", None, [{**run.events[0], "amount_minor": 1}], 1)
+    result = score(PURCHASE, wrong)
+    assert not result.passed and not result.fields["amount_minor"] and result.fields["count"]
+    assert "amount_minor: esperado 5490000, obtenido 1" in result.mismatches
 
 
 def test_reports_compare_only_with_the_same_case_set(tmp_path):
@@ -98,7 +109,9 @@ def test_reports_compare_only_with_the_same_case_set(tmp_path):
     assert previous["model"] == "m1"
     assert "anterior" not in format_report(good, None)
     text = format_report(bad, previous)
-    assert "m1" in text and "m2" in text and "compra-tarjeta" in text
+    assert "m1" in text and "m2" in text and "compra-tarjeta: pasó a fallar" in text
+    assert "compra-tarjeta: pasó a aprobar" in format_report(good, {**previous, "scores": [
+        {"case_id": "compra-tarjeta", "passed": False}]})
 
 
 def test_the_report_never_prints_the_notice_body():
