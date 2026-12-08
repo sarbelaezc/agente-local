@@ -1,0 +1,20 @@
+{
+  "id": "aporte-fondo-inversion",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Adición a un fondo de inversión colectiva (no Invesbot)",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Adición exitosa a tu fondo",
+    "received": "2026-10-03T16:30:00Z",
+    "body": "Adición exitosa a tu fondo de inversión colectiva. Fondo: HORIZONTE RENTA FIJA. Valor adicionado: $500.000. Cuenta origen: ahorros *0222. Fecha: 03/10/2026."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "HORIZONTE RENTA FIJA", "amount_minor": 50000000, "currency": "COP", "day": "2026-10-03", "kind": "investment", "category": "Inversiones", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

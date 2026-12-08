@@ -19,18 +19,24 @@ from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
 from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
 from shared.storage import data_root, synced_folder_warning
+from monthly_close.evaluation import (
+    RecordingModel, evaluate, format_report, previous_report, save_report, with_panel_categories,
+)
 from monthly_close.model import OllamaJsonModel
+from monthly_close.model_cases import (
+    EVENT_FIELDS, SYNTHETIC_DIR, Case, CaseContext, Expected, load_cases, real_dir, results_dir, write_case,
+)
 from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
 from monthly_close.domain import (
-    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, received_local,
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, configure_owners, received_local,
 )
 from monthly_close.extraction import TOO_LONG, EvidenceError, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
-from monthly_close.runtime_config import load_merchant_aliases, open_store, runtime
+from monthly_close.runtime_config import load_household, load_merchant_aliases, open_store, runtime
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
@@ -247,7 +253,7 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
 def scan(
     store: Store, data_dir: Path, settings: dict, preferences: Preferences,
     start: date, end: date, read_only: bool = False, reprocess_empty: bool = False,
-    incremental: bool = False, relogin_minutes: int | None = None,
+    incremental: bool = False, relogin_minutes: int | None = None, capture_cases: bool = False,
 ) -> None:
     """Read every configured mailbox; incremental reads only what changed since last time.
 
@@ -279,7 +285,7 @@ def scan(
                 "Otras carpetas y avisos borrados no estan cubiertos.",
             )
     model = None if read_only else OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
-    mode = ScanMode(read_only, reprocess_empty, incremental)
+    mode = ScanMode(read_only, reprocess_empty, incremental, capture_cases)
     progress = Progress(start, end, oldest_first=incremental, mailboxes=len(boxes))
     reports: list[dict] = []
     for position, box in enumerate(boxes):
@@ -331,6 +337,7 @@ class ScanMode:
     read_only: bool
     reprocess_empty: bool
     incremental: bool
+    capture: bool = False
 
 
 def _scan_mailbox(
@@ -434,13 +441,26 @@ def _walk(
                 store.scan_checkpoint(scope, checkpoint, "complete")
                 return
             assert model is not None
+            context = CaseContext(
+                preferences.to_dict(), store.own_account_suffixes(box.owner), owner_ledgers(),
+                card_accounts(store, box.owner, preferences),
+                sorted(store.other_member_cards(box.owner)), sorted(store.own_cards(box.owner)),
+            )
+            recorder = RecordingModel(model) if mode.capture else None
+            outcome = Expected("error", None, [])
+            local_model_failed = False
             try:
                 proposals = extract(
-                    mail, preferences, model, store.own_account_suffixes(box.owner), owner_ledgers(),
-                    card_accounts=card_accounts(store, box.owner, preferences),
-                    other_cards=store.other_member_cards(box.owner), own_cards=store.own_cards(box.owner),
+                    mail, preferences, recorder or model, context.own_accounts, context.known_credits,
+                    card_accounts=context.card_accounts,
+                    other_cards=frozenset(context.other_cards), own_cards=frozenset(context.own_cards),
                 )
+                outcome = Expected("events", None, [
+                    {**{name: proposal[name] for name in EVENT_FIELDS}, "id": proposal["id"]}
+                    for proposal in proposals
+                ])
             except EvidenceError as exc:
+                outcome = Expected("queued", exc.field, [])
                 folder = " / ".join(reader.active_folder or ())
                 store.record_extraction_failure(
                     mail.id, mail.sender, mail.subject, mail.received,
@@ -456,6 +476,16 @@ def _walk(
                     }, ensure_ascii=True),
                 )
                 return
+            except LocalModelError:
+                # Ollama failing is not a property of the notice: a case saved now would spoil the reference.
+                local_model_failed = True
+                raise
+            finally:
+                # Also runs when extract fails hard, so the failure is kept as a case before it propagates.
+                if recorder is not None and recorder.calls and not local_model_failed:
+                    write_case(real_dir(data_dir), Case(
+                        mail.id, "real", False, "", box.owner, mail, context, outcome,
+                    ))
             store.import_message(mail.id, proposals, reprocess=reprocess_empty, owner=box.owner)
             received_ids.add(mail.id)
             store.scan_checkpoint(scope, checkpoint, "complete")
@@ -920,6 +950,34 @@ def _report_credits(credits: list[CreditImport]) -> None:
             attention(credit.line)
 
 
+CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}
+
+
+def evaluate_model(data_dir: Path, selection: str) -> None:
+    """Score the extraction on the chosen cases and save the report; nothing else is written."""
+    configure_owners(load_household().owners)  # what open_store does, without opening the store
+    settings = runtime()
+    require_model(settings)
+    cases: list[Case] = []
+    if selection in {"synthetic", "all"}:
+        cases += load_cases(SYNTHETIC_DIR)
+    if selection in {"real", "all"}:
+        real = load_cases(real_dir(data_dir))
+        database = data_dir / "close.sqlite3"
+        if real and database.is_file():
+            ids = [event["id"] for case in real for event in case.expected.events if "id" in event]
+            categories = Store.attach(database).categories_of(ids)
+            real = [case if case.confirmed else with_panel_categories(case, categories) for case in real]
+        cases += real
+    if not cases:
+        raise ValueError("No hay casos para evaluar: guarda avisos reales con import -SaveCases.")
+    case_set = CASE_SETS[selection]
+    model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
+    report = evaluate(cases, model, case_set, settings["ollama_model"])
+    print(format_report(report, previous_report(results_dir(data_dir), case_set)))
+    print(f"Resultado guardado en {save_report(results_dir(data_dir), report, datetime.now())}")
+
+
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
@@ -933,6 +991,10 @@ def run(args: argparse.Namespace) -> None:
             print(missing.message, file=sys.stderr)
             raise SystemExit(1)
         print("Paso 0, remitentes y configuración presentes. El buzón aún requiere validación real.")
+        return
+    if args.command == "evaluate-model":
+        # Before opening the store: the evaluation only reads and must never migrate or create it.
+        evaluate_model(data_dir, args.cases or "all")
         return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
@@ -1028,7 +1090,7 @@ def run(args: argparse.Namespace) -> None:
     scan(
         store, data_dir, settings, preferences, start, end,
         read_only=args.read_only, reprocess_empty=args.reprocess_empty, incremental=incremental,
-        relogin_minutes=RELOGIN_MINUTES,
+        relogin_minutes=RELOGIN_MINUTES, capture_cases=getattr(args, "save_cases", False),
     )
     if not args.read_only:
         run_complements(store, data_dir, settings, preferences, start)
@@ -1047,7 +1109,7 @@ def main() -> None:
         "command",
         choices=[
             "serve", "login", "pilot", "scan", "summary", "scheduled", "check-config",
-            "owner-account", "payroll-deduction", "merge-category",
+            "owner-account", "payroll-deduction", "merge-category", "evaluate-model",
         ],
     )
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
@@ -1083,7 +1145,19 @@ def main() -> None:
         "--reprocess-empty", action="store_true",
         help="Con scan, vuelve a leer los avisos ya procesados que no dejaron movimientos.",
     )
+    parser.add_argument(
+        "--save-cases", action="store_true",
+        help="Con scan, guarda en los datos locales los avisos que lee el modelo para evaluarlo despues.",
+    )
+    parser.add_argument(
+        "--cases", choices=sorted(CASE_SETS),
+        help="Con evaluate-model, los casos a evaluar: synthetic, real o all (por defecto).",
+    )
     args = parser.parse_args()
+    if args.cases and args.command != "evaluate-model":
+        parser.error("--cases solo se permite con evaluate-model.")
+    if args.save_cases and (args.command != "scan" or args.read_only):
+        parser.error("--save-cases solo se permite con scan, sin --read-only.")
     if args.reprocess_empty and (args.command != "scan" or args.read_only):
         parser.error("--reprocess-empty solo se permite con scan, sin --read-only.")
     if args.mailbox and args.command != "login":

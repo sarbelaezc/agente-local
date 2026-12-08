@@ -1,0 +1,20 @@
+{
+  "id": "compra-usd",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra en dólares: se conserva USD sin convertir",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra internacional",
+    "received": "2026-10-22T03:41:00Z",
+    "body": "Compraste USD 19,99 en TIENDA DE LIBROS PAGINA ABIERTA con tu T.Cred *4321, el 21/10/2026 a las 22:40."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "TIENDA DE LIBROS PAGINA ABIERTA", "amount_minor": 1999, "currency": "USD", "day": "2026-10-21", "kind": "purchase", "category": "Compras", "account": "Tarjeta A"}
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "compra-sin-fecha",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra sin fecha en el aviso: el día es el de recepción en hora local",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Tu compra fue aprobada",
+    "received": "2026-10-03T02:10:00Z",
+    "body": "Tu compra en SUPERMERCADO LA COSECHA por $215.640 con la tarjeta *4321 fue aprobada. Gracias por usar nuestros servicios."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "SUPERMERCADO LA COSECHA", "amount_minor": 21564000, "currency": "COP", "day": "2026-10-02", "kind": "purchase", "category": "Mercado", "account": "Tarjeta A"}
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "transferencia-cuenta-propia",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Envío a una cuenta propia registrada en own_accounts",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Envío realizado",
+    "received": "2026-10-15T12:46:00Z",
+    "body": "Enviaste $300.000 desde tu cuenta de ahorros *0222 a la cuenta *7788. Fecha: 15/10/2026 07:45."
+  },
+  "context": {
+    "own_accounts": [
+      "7788"
+    ]
+  },
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "cuenta *7788", "amount_minor": 30000000, "currency": "COP", "day": "2026-10-15", "kind": "own_transfer", "category": "Otros gastos", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

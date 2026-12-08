@@ -1,0 +1,20 @@
+{
+  "id": "compra-debito-restaurante",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra con tarjeta débito de la cuenta de ahorros",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Realizaste una compra",
+    "received": "2026-10-16T01:40:00Z",
+    "body": "Realizaste una compra por $42.500,00 en RESTAURANTE EL FOGON DE LA ABUELA con tu tarjeta débito de la cuenta de ahorros *0222 el 15/10/2026 a las 20:38."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "RESTAURANTE EL FOGON DE LA ABUELA", "amount_minor": 4250000, "currency": "COP", "day": "2026-10-15", "kind": "purchase", "category": "Restaurantes", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

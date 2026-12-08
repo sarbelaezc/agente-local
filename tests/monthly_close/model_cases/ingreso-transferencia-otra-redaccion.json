@@ -1,0 +1,20 @@
+{
+  "id": "ingreso-transferencia-otra-redaccion",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Transferencia recibida con redacción distinta a la del lector fijo",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Nueva transferencia a tu cuenta",
+    "received": "2026-10-14T13:16:00Z",
+    "body": "Hola, te enviaron $150.000 por transferencia desde otro banco. Quién envía: JUAN CAMILO OSPINA. Producto destino: cuenta de ahorros *0222. Fecha: 14/10/2026 08:15."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "JUAN CAMILO OSPINA", "amount_minor": 15000000, "currency": "COP", "day": "2026-10-14", "kind": "income", "category": "Transferencia recibida", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

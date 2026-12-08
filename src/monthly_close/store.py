@@ -333,6 +333,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
             copy.close()
         return target
 
+    @classmethod
+    def attach(cls, path: Path) -> Store:
+        """An existing database as it is, without migrating it: for commands that only read."""
+        if not path.is_file():
+            raise FileNotFoundError(path.name)
+        store = cls.__new__(cls)
+        store.path = path
+        return store
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=15)
@@ -1033,6 +1042,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
             db.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps(settings, ensure_ascii=False),))
             self._audit(db, "category-merge-local-user", source, f"-> {target}: {len(moved)} movimientos, {rules} reglas")
         return {"movements": len(moved), "rules": rules}
+
+    def categories_of(self, ids: list[str]) -> dict[str, str]:
+        """The category each of these movements has now; ids that are not stored are left out."""
+        if not ids:
+            return {}
+        with self.connect() as db:
+            return {row["id"]: row["category"] for row in db.execute(
+                f"SELECT id, category FROM transactions WHERE id IN ({','.join('?' * len(ids))})", ids,
+            )}
 
     def own_account_suffixes(self, owner: str) -> list[str]:
         """Last four digits of the accounts registered as a member's own."""

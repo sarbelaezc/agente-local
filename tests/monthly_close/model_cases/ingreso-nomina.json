@@ -1,0 +1,20 @@
+{
+  "id": "ingreso-nomina",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Pago de nómina con redacción distinta a la del lector fijo",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Abono de nómina",
+    "received": "2026-10-30T14:02:00Z",
+    "body": "Abono de nómina: COMERCIALIZADORA ANDINA DEL SUR te pagó $3.250.000,00 en tu cuenta de ahorros *0222 el 30/10/2026."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "COMERCIALIZADORA ANDINA DEL SUR", "amount_minor": 325000000, "currency": "COP", "day": "2026-10-30", "kind": "income", "category": "Nómina", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "recarga-civica-fijo",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Lector fijo: recarga de la tarjeta Cívica desde la cuenta de ahorros",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Recarga exitosa",
+    "received": "2026-10-21T23:04:00Z",
+    "body": "Bancolombia le informa Recarga de Tarjeta Civica por $20.000 desde cta *0222. 21/10/2026 18:03."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "Recarga de Tarjeta Civica", "amount_minor": 2000000, "currency": "COP", "day": "2026-10-21", "kind": "purchase", "category": "Otros gastos", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

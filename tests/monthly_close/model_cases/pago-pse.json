@@ -1,0 +1,20 @@
+{
+  "id": "pago-pse",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Pago por PSE a una empresa de servicios",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Pago PSE exitoso",
+    "received": "2026-10-08T13:15:00Z",
+    "body": "Realizaste un pago PSE a EMPRESA DE ACUEDUCTO DE VILLAVERDE por $98.700,00 desde tu cuenta de ahorros. CUS 99887766. Fecha 08/10/2026."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "EMPRESA DE ACUEDUCTO DE VILLAVERDE", "amount_minor": 9870000, "currency": "COP", "day": "2026-10-08", "kind": "pse", "category": "Servicios", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

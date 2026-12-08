@@ -1,0 +1,20 @@
+{
+  "id": "compra-aprobada-drogueria",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra con tarjeta de crédito con redacción «Compra aprobada»",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra aprobada",
+    "received": "2026-10-11T19:22:00Z",
+    "body": "Compra aprobada por $87.300 en DROGUERIA SANTA LUCIA con tarjeta crédito terminada en 4321. 11/10/2026 14:22. Si no reconoces esta compra llama a la línea de atención."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "DROGUERIA SANTA LUCIA", "amount_minor": 8730000, "currency": "COP", "day": "2026-10-11", "kind": "purchase", "category": "Salud y farmacia", "account": "Tarjeta A"}
+    ]
+  }
+}

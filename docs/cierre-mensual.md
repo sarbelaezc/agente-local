@@ -24,6 +24,7 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
   - [Unir categorías](#unir-categorías)
   - [Cierre y tarea programada](#cierre-y-tarea-programada)
   - [Probar con un solo aviso](#probar-con-un-solo-aviso)
+  - [Evaluación del modelo](#evaluación-del-modelo)
 - Referencia:
   - [El panel](#el-panel)
   - [Lectura de los buzones](#lectura-de-los-buzones)
@@ -944,6 +945,49 @@ $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m monthly_close.main scan --read-only --start 2026-10-01 --end 2026-11-01
 ```
 
+## Evaluación del modelo
+
+`evaluate-model` mide cuánto acierta la extracción de avisos con el modelo de
+Ollama configurado. Solo lee y puntúa: no toca la base del cierre, el buzón ni
+ningún libro. Sirve para comparar un modelo o un cambio del prompt antes de
+adoptarlo.
+
+```powershell
+.\scripts\agente-local.ps1 evaluate-model                 # todos los casos
+.\scripts\agente-local.ps1 evaluate-model -Cases synthetic  # solo los del repositorio
+.\scripts\agente-local.ps1 evaluate-model -Cases real       # solo los guardados de tu buzón
+```
+
+Hay dos orígenes de casos:
+
+- Sintéticos: avisos inventados del repositorio (`tests/monthly_close/model_cases/`).
+- Reales: avisos de tu buzón. No existen hasta que los pides con
+  `.\scripts\agente-local.ps1 import -SaveCases`, que guarda el texto de cada
+  aviso que lee el modelo y lo que extrajo en `.local/MonthlyCloseAgent/eval/real/`.
+
+`evaluate-model` necesita la misma configuración que `import` (buzones y sección
+`ollama`), incluso con `-Cases synthetic`.
+
+Un caso real nace sin confirmar: lo que extrajo el modelo es solo una propuesta.
+Para confirmarlo, abre su archivo, corrige el resultado esperado hasta que sea
+lo correcto y pon `"confirmed": true`. Las categorías esperadas de un caso real
+se toman de la categoría que el panel tiene hoy para ese movimiento, cuando
+existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
+que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
+panel ya no lo reemplaza.
+
+El informe separa tres grupos: sintéticos, reales confirmados y reales sin
+confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
+los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
+modelo), los casos que lee un lector fijo (aparte, no miden al modelo) y, por
+cada caso que falla, qué campo difiere, sin el cuerpo del aviso. Un caso que falla
+la validación cuenta como resultado `error` y la evaluación continúa; si Ollama
+falla, la evaluación se detiene.
+
+Cada corrida se guarda en `.local/MonthlyCloseAgent/eval/resultados/` y se
+compara con la anterior del mismo conjunto de casos: muestra el modelo y el
+prompt de cada una y qué casos pasaron a aprobar o a fallar.
+
 ## El panel
 
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
@@ -1348,6 +1392,9 @@ archivos de la carpeta nunca se tocan.
 - `scan` lista remitente, asunto, fecha e identificador de los mensajes de las
   carpetas del alcance para verificar el recorrido. Solo abre el origen de los
   remitentes aprobados; los demás no se abren ni se envían a Ollama.
+- `import -SaveCases` guarda el texto de los avisos que van a Ollama en
+  `.local/MonthlyCloseAgent/eval/real/`, solo cuando lo pides. Borrar esa carpeta
+  los elimina.
 - No se guardan cuerpos de correo en la base ni en los registros. Se conservan los
   datos financieros, las decisiones y la auditoría hasta que los borres.
 - Para borrar todos los datos del cierre: detén el panel, las lecturas y la tarea,
@@ -1360,6 +1407,19 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Evaluación del modelo (2026-12-08), corrida real con qwen2.5:7b y los 27 casos
+  sintéticos: 20 aprobados; acierto por campo en los 22 casos con modelo:
+  resultado 100 %, cantidad 100 %, comercio 95 %, monto 100 %, moneda 100 %, día
+  100 %, tipo 95 %, categoría 82 %, cuenta 91 %; los 5 casos del lector fijo
+  aprobados; idénticos en dos corridas; el aviso demasiado largo pasó a revisión
+  como `length`.
+- Captura y evaluación de casos reales (2026-12-08): `import -SaveCases` sobre una
+  copia temporal de los datos, con los avisos de diciembre marcados como no
+  leídos, guardó 28 casos que llegaron a Ollama; la base real no cambió. Sin
+  confirmar, 13 aprobados: resultado, cantidad, monto, moneda, día, tipo y cuenta
+  100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
+  panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
+  la que propone el modelo, casi siempre «Compras».
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
@@ -1518,6 +1578,9 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
+- Captura en un `import -SaveCases` sobre la carpeta de datos real, con avisos
+  nuevos: solo se ejerció sobre una copia. Casos reales confirmados: todavía
+  ninguno.
 
 **Limitaciones conocidas**
 
