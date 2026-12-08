@@ -201,7 +201,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             backup = None
             if columns and not set(HOUSEHOLD_COLUMNS) <= columns:
                 backup = self._backup(db)
-            db.executescript(SCHEMA)
+            # One transaction each for the tables and for the added columns: otherwise every
+            # statement commits, and syncs to disk, on its own. Both end before any later copy.
+            db.executescript(f"BEGIN;\n{SCHEMA}\nCOMMIT;")
+            db.execute("BEGIN")
             if not columns:
                 columns = {row["name"] for row in db.execute("PRAGMA table_info(transactions)")}
             if "exchange_rate" not in columns:
@@ -229,6 +232,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             # The paired device a change came from (-Red); NULL when made on this computer.
             if "device" not in {row["name"] for row in db.execute("PRAGMA table_info(audit)")}:
                 db.execute("ALTER TABLE audit ADD COLUMN device TEXT")
+            db.commit()
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
             self._migrate_owner_keys(db, previous_keys or {})

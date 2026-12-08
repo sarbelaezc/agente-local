@@ -228,3 +228,12 @@ def test_a_text_body_whose_base64_is_broken_stops():
     raw = raw.replace("Compraste en Tienda $ 1.234,56.", "Q29tcHJhc3Rl=IGVu", 1)
     with pytest.raises(OutlookError, match="Cuerpo MIME defectuoso"):
         parse_source(raw, CANDIDATE, "outlook.live.com")
+
+
+def test_a_message_id_with_anything_around_the_id_is_refused():
+    # A comment before the id is valid RFC 5322, so the parser accepts it; the agent does not.
+    with pytest.raises(OutlookError, match="Message-ID no valido"):
+        parse_source(
+            source().replace("Message-ID: <transaction-1@example.test>", "Message-ID: (comentario) <transaction-1@example.test>"),
+            CANDIDATE, "outlook.live.com",
+        )

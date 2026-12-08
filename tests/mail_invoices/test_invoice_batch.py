@@ -891,6 +891,15 @@ def test_pending_messages_moved_or_deleted_in_outlook_leave_the_batch(stores, ca
     assert "2 pendientes quitados" in capsys.readouterr().err
 
 
+def test_pending_messages_still_in_the_inbox_stay_without_a_notice(stores, capsys):
+    journal, _, _ = stores
+    stored = {"OLD": pending("OLD")}
+    journal.save(list(stored.values()))
+    batch_workflow._forget_pending_out_of_inbox(stored, set(), WhereIs({"OLD": "id-inbox"}), journal)
+    assert set(stored) == {"OLD"} and [message.conversation for message in journal.load()] == ["OLD"]
+    assert capsys.readouterr().err == ""
+
+
 def test_without_missing_pending_messages_the_mailbox_is_not_asked(stores):
     journal, _, _ = stores
     stored = {"SEEN": pending("SEEN"), "APPROVED": approved("APPROVED")}

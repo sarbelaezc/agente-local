@@ -123,7 +123,7 @@ def _locked(path: Path) -> Iterator[None]:
             finally:
                 handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
+        else:  # pragma: no cover - the project runs on Windows; kept so the module stays portable
             import fcntl
             fcntl.flock(handle, fcntl.LOCK_EX)
             try:

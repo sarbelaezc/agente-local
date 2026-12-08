@@ -309,7 +309,7 @@ def paint(text: str, tone: str) -> str:
 @functools.cache
 def _ansi_ready() -> bool:
     """Whether the console shows color codes; Windows needs them turned on once."""
-    if os.name != "nt":
+    if os.name != "nt":  # pragma: no cover - the project runs on Windows
         return True
     import ctypes
 
