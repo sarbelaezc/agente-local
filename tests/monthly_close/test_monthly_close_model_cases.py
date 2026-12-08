@@ -56,6 +56,9 @@ class RefusingModel:
     def complete_json(self, system, user):
         raise AssertionError("Un caso de lector fijo no debe llamar al modelo.")
 
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": []}  # the category step is separate from the extraction
+
 
 class EmptyModel:
     def complete_json(self, system, user):

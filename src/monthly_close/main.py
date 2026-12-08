@@ -24,7 +24,8 @@ from monthly_close.evaluation import (
 )
 from monthly_close.model import OllamaJsonModel
 from monthly_close.model_cases import (
-    EVENT_FIELDS, SYNTHETIC_DIR, Case, CaseContext, Expected, load_cases, real_dir, results_dir, write_case,
+    EVENT_FIELDS, SYNTHETIC_DIR, Case, CaseContext, Expected, case_preferences, load_cases, real_dir, results_dir,
+    write_case,
 )
 from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
 from monthly_close import credit_ledger
@@ -984,6 +985,7 @@ def evaluate_model(data_dir: Path, selection: str) -> None:
     settings = runtime()
     require_model(settings)
     cases: list[Case] = []
+    history_store: Store | None = None
     if selection in {"synthetic", "all"}:
         cases += load_cases(SYNTHETIC_DIR)
     if selection in {"real", "all"}:
@@ -991,14 +993,26 @@ def evaluate_model(data_dir: Path, selection: str) -> None:
         database = data_dir / "close.sqlite3"
         if real and database.is_file():
             ids = [event["id"] for case in real for event in case.expected.events if "id" in event]
-            categories = Store.attach(database).categories_of(ids)
+            history_store = Store.attach(database)
+            categories = history_store.categories_of(ids)
             real = [case if case.confirmed else with_panel_categories(case, categories) for case in real]
         cases += real
     if not cases:
         raise ValueError("No hay casos para evaluar: guarda avisos reales con import -SaveCases.")
     case_set = CASE_SETS[selection]
     model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
-    report = evaluate(cases, model, case_set, settings["ollama_model"])
+
+    def history_for(case: Case) -> CategoryHistory | None:
+        """Real cases use the person's rules and decisions except the case's own notice."""
+        if case.origin == "synthetic" or history_store is None:
+            return None
+        try:
+            categories = case_preferences(case).categories
+        except ValueError:
+            return None  # the case itself scores as an error; there is no category list to build a history from
+        return CategoryHistory.from_store(history_store, categories, exclude_message=case.mail.id)
+
+    report = evaluate(cases, model, case_set, settings["ollama_model"], history_for=history_for)
     print(format_report(report, previous_report(results_dir(data_dir), case_set)))
     print(f"Resultado guardado en {save_report(results_dir(data_dir), report, datetime.now())}")
 

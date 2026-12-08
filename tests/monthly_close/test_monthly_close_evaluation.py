@@ -7,7 +7,8 @@ import pytest
 from monthly_close.evaluation import (
     CaseRun, RecordingModel, accuracy, evaluate, format_report, previous_report, run_case, save_report, score,
 )
-from monthly_close.model_cases import SYNTHETIC_DIR, Expected, load_cases
+from monthly_close.model_cases import SYNTHETIC_DIR, Expected, case_preferences, load_cases
+from monthly_close.rule_suggestions import CategoryHistory
 from shared.local_model import LocalModelError
 
 CASES = {case.id: case for case in load_cases(SYNTHETIC_DIR)}
@@ -25,6 +26,9 @@ class FakeModel:
 
     def complete_json(self, system, user):
         return {"events": [self.event]}
+
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": []}
 
 
 class ExplodingModel:
@@ -148,7 +152,7 @@ def test_a_confirmed_case_keeps_its_own_category(tmp_path, monkeypatch):
     for confirmed in (False, True):
         _write_real_case(tmp_path, confirmed)
         seen = []
-        monkeypatch.setattr(app, "evaluate", lambda cases, *args: seen.extend(cases) or evaluate(cases, *args))
+        monkeypatch.setattr(app, "evaluate", lambda cases, *args, **kwargs: seen.extend(cases) or evaluate(cases, *args, **kwargs))
         _run_main(monkeypatch, tmp_path, "evaluate-model", "--cases", "real")
         [case] = seen
         assert case.expected.events[0]["category"] == ("Mercado" if confirmed else "Hogar")
@@ -164,7 +168,7 @@ def _run_main(monkeypatch, tmp_path, *argv):
     app.main()
 
 
-def _write_real_case(tmp_path, confirmed=False):
+def _write_real_case(tmp_path, confirmed=False, preferences=None):
     import json
 
     from monthly_close.model_cases import SYNTHETIC_DIR, real_dir
@@ -172,6 +176,8 @@ def _write_real_case(tmp_path, confirmed=False):
     data = json.loads((SYNTHETIC_DIR / "compra-tarjeta.json").read_text(encoding="utf-8"))
     data.update(id="real-1", origin="real", confirmed=confirmed)
     data["expected"]["events"][0]["id"] = "titular1:real-1"
+    if preferences is not None:
+        data.setdefault("context", {})["preferences"] = preferences
     folder = real_dir(tmp_path)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "real-1.json").write_text(json.dumps(data), encoding="utf-8")
@@ -236,3 +242,80 @@ def test_evaluate_model_loads_the_household_before_reading_the_mailboxes(tmp_pat
     app.main()
     assert "Sintéticos" in capsys.readouterr().out
     assert set(OWNERS) == {"titular1", "titular2"}
+
+
+class CountingModel(FakeModel):
+    def __init__(self, **updates) -> None:
+        super().__init__(**updates)
+        self.suggested = 0
+
+    def suggest_categories(self, merchants, categories, examples=None):
+        self.suggested += 1
+        return {"suggestions": []}
+
+
+class SuggestionFailsModel(FakeModel):
+    def suggest_categories(self, merchants, categories, examples=None):
+        raise LocalModelError("Ollama no responde")
+
+
+def _history_with_rule(category):
+    categories = case_preferences(PURCHASE).categories
+    rule = {"pattern": "PANADERIA", "category": category, "decision": "personal"}
+    return CategoryHistory([], [rule], categories)
+
+
+def test_a_rule_in_the_history_sets_the_category_without_asking_the_model():
+    category = next(item for item in case_preferences(PURCHASE).categories if item != "Mercado")
+    model = CountingModel()
+    run = run_case(PURCHASE, model, _history_with_rule(category))
+    assert run.events[0]["category"] == category
+    assert model.suggested == 0 and run.model_calls == 1
+
+
+def test_without_history_the_category_comes_from_the_model_step():
+    model = CountingModel()
+    run = run_case(PURCHASE, model)
+    assert run.events[0]["category"] == "Mercado" and model.suggested == 1
+
+
+def test_a_failure_suggesting_categories_stops_the_evaluation():
+    with pytest.raises(LocalModelError):
+        run_case(PURCHASE, SuggestionFailsModel())
+
+
+def test_evaluate_gives_each_case_its_own_history():
+    category = next(item for item in case_preferences(PURCHASE).categories if item != "Mercado")
+    history = _history_with_rule(category)
+    seen = []
+    report = evaluate(
+        [PURCHASE], FakeModel(), "sinteticos", "m",
+        history_for=lambda case: seen.append(case.id) or history,
+    )
+    assert seen == ["compra-tarjeta"] and not report.scores[0].passed
+
+
+def test_a_real_case_does_not_use_its_own_decision(tmp_path, monkeypatch):
+    from builders import movement
+
+    from monthly_close import main as app
+    from monthly_close.store import Store
+
+    store = Store(tmp_path / "close.sqlite3")
+    store.import_message(
+        "real-1", [movement("titular1:real-1", merchant="PANADERIA EL TRIGO", category="Compras", message_id="real-1")],
+    )
+    store.decide("titular1:real-1", "personal", "Compras")
+    _write_real_case(tmp_path, preferences=PURCHASE.context.preferences)
+    database = tmp_path / "close.sqlite3"
+    before = database.read_bytes()
+    seen = []
+    monkeypatch.setattr(
+        app, "evaluate", lambda cases, *args, **kwargs: seen.append(kwargs["history_for"](cases[0])) or evaluate(cases, *args, **kwargs),
+    )
+    _run_main(monkeypatch, tmp_path, "evaluate-model", "--cases", "real")
+    [history] = seen
+    assert history.known("PANADERIA EL TRIGO") is None
+    own = CategoryHistory.from_store(Store.attach(database), case_preferences(PURCHASE).categories)
+    assert own.known("PANADERIA EL TRIGO") == ("Compras", "history")  # the decision exists; only the exclusion hides it
+    assert database.read_bytes() == before

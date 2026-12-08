@@ -980,6 +980,12 @@ existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
 que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
 panel ya no lo reemplaza.
 
+Las compras de los casos también pasan por la cadena de categorías (tus reglas,
+tus decisiones anteriores y Ollama con ejemplos), igual que al importar. Los
+casos reales usan tus reglas y decisiones guardadas, sin contar las del propio
+aviso del caso; los sintéticos no usan historial y la categoría la decide Ollama.
+Si Ollama falla al sugerir categorías, la evaluación se detiene.
+
 El informe separa tres grupos: sintéticos, reales confirmados y reales sin
 confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
 los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
