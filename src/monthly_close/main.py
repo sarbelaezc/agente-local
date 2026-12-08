@@ -31,12 +31,12 @@ from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
 from monthly_close.domain import (
-    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, received_local,
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, configure_owners, received_local,
 )
 from monthly_close.extraction import TOO_LONG, EvidenceError, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
-from monthly_close.runtime_config import load_merchant_aliases, open_store, runtime
+from monthly_close.runtime_config import load_household, load_merchant_aliases, open_store, runtime
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close import gmail_client
 from monthly_close.gmail_client import GmailClient
@@ -950,6 +950,7 @@ CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}
 
 def evaluate_model(data_dir: Path, selection: str) -> None:
     """Score the extraction on the chosen cases and save the report; nothing else is written."""
+    configure_owners(load_household().owners)  # what open_store does, without opening the store
     settings = runtime()
     require_model(settings)
     cases: list[Case] = []

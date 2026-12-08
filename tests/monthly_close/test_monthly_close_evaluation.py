@@ -190,3 +190,29 @@ def test_cases_option_is_refused_with_other_commands(command, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         app.main()
     assert stop.value.code == 2
+
+
+def test_evaluate_model_loads_the_household_before_reading_the_mailboxes(tmp_path, monkeypatch, capsys):
+    from monthly_close import main as app
+    from monthly_close.domain import OWNERS, PRIMARY_OWNER, configure_owners
+    from tests.local_config import write_close_settings
+
+    write_close_settings(
+        {
+            "ollama_url": "http://127.0.0.1:11434", "ollama_model": "local-test",
+            "graph_client_id": "11111111-2222-3333-4444-555555555555", "max_messages": 50,
+            "folder_scan_verified": True,
+        },
+        owners=[{"name": "Ana"}, {"name": "Luis"}],
+        mailboxes=[
+            {"name": "casa", "provider": "graph", "owner": "titular1"},
+            {"name": "personal", "provider": "gmail", "owner": "titular2", "verified": True},
+        ],
+    )
+    configure_owners({PRIMARY_OWNER: "Ana"})  # what a fresh process has before open_store
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeModel())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr("sys.argv", ["monthly_close", "evaluate-model", "--cases", "synthetic", "--data-dir", str(tmp_path)])
+    app.main()
+    assert "Sintéticos" in capsys.readouterr().out
+    assert set(OWNERS) == {"titular1", "titular2"}
