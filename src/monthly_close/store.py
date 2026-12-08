@@ -333,6 +333,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
             copy.close()
         return target
 
+    @classmethod
+    def attach(cls, path: Path) -> Store:
+        """An existing database as it is, without migrating it: for commands that only read."""
+        if not path.is_file():
+            raise FileNotFoundError(path.name)
+        store = cls.__new__(cls)
+        store.path = path
+        return store
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=15)

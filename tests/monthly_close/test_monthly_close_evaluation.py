@@ -131,3 +131,62 @@ def test_panel_category_replaces_the_captured_one_when_the_row_exists():
     result = with_panel_categories(case, {"present": "Hogar", "other": "Ocio"})
     assert [event["category"] for event in result.expected.events] == ["Hogar", "Mercado"]
     assert case.expected.events[0]["category"] == "Mercado"
+
+
+def _run_main(monkeypatch, tmp_path, *argv):
+    from monthly_close import main as app
+
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: FakeModel())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    monkeypatch.setattr(app, "runtime", lambda: {"ollama_url": "http://127.0.0.1:11434", "ollama_model": "test"})
+    monkeypatch.setattr("sys.argv", ["monthly_close", *argv, "--data-dir", str(tmp_path)])
+    app.main()
+
+
+def _write_real_case(tmp_path):
+    import json
+
+    from monthly_close.model_cases import SYNTHETIC_DIR, real_dir
+
+    data = json.loads((SYNTHETIC_DIR / "compra-tarjeta.json").read_text(encoding="utf-8"))
+    data.update(id="real-1", origin="real", confirmed=False)
+    data["expected"]["events"][0]["id"] = "titular1:real-1"
+    folder = real_dir(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "real-1.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_evaluate_model_reports_and_saves_without_touching_the_close(tmp_path, monkeypatch, capsys):
+    from builders import movement
+
+    from monthly_close.model_cases import results_dir
+    from monthly_close.store import Store
+
+    store = Store(tmp_path / "close.sqlite3")
+    store.import_message("m-real-1", [movement("titular1:real-1", category="Hogar")])
+    _write_real_case(tmp_path)
+    database = tmp_path / "close.sqlite3"
+    before = database.read_bytes()
+    _run_main(monkeypatch, tmp_path, "evaluate-model", "--cases", "all")
+    out = capsys.readouterr().out
+    assert database.read_bytes() == before
+    assert len(list(results_dir(tmp_path).glob("*-todos.json"))) == 1
+    assert "Sintéticos" in out and "Reales sin confirmar" in out
+
+
+
+def test_evaluate_model_without_real_cases_reports_only_synthetic(tmp_path, monkeypatch, capsys):
+    _run_main(monkeypatch, tmp_path, "evaluate-model")
+    out = capsys.readouterr().out
+    assert "Sintéticos" in out and "Reales" not in out
+    assert not (tmp_path / "close.sqlite3").exists()
+
+
+@pytest.mark.parametrize("command", ["scan", "summary"])
+def test_cases_option_is_refused_with_other_commands(command, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["monthly_close", command, "--cases", "real"])
+    from monthly_close import main as app
+
+    with pytest.raises(SystemExit) as stop:
+        app.main()
+    assert stop.value.code == 2

@@ -19,9 +19,13 @@ from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
 from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
 from shared.storage import data_root, synced_folder_warning
-from monthly_close.evaluation import RecordingModel
+from monthly_close.evaluation import (
+    RecordingModel, evaluate, format_report, previous_report, save_report, with_panel_categories,
+)
 from monthly_close.model import OllamaJsonModel
-from monthly_close.model_cases import EVENT_FIELDS, Case, CaseContext, Expected, real_dir, write_case
+from monthly_close.model_cases import (
+    EVENT_FIELDS, SYNTHETIC_DIR, Case, CaseContext, Expected, load_cases, real_dir, results_dir, write_case,
+)
 from monthly_close.rule_suggestions import propose_statement_categories
 from monthly_close import credit_ledger
 from monthly_close import invesbot
@@ -941,6 +945,33 @@ def _report_credits(credits: list[CreditImport]) -> None:
             attention(credit.line)
 
 
+CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}
+
+
+def evaluate_model(data_dir: Path, selection: str) -> None:
+    """Score the extraction on the chosen cases and save the report; nothing else is written."""
+    settings = runtime()
+    require_model(settings)
+    cases: list[Case] = []
+    if selection in {"synthetic", "all"}:
+        cases += load_cases(SYNTHETIC_DIR)
+    if selection in {"real", "all"}:
+        real = load_cases(real_dir(data_dir))
+        database = data_dir / "close.sqlite3"
+        if real and database.is_file():
+            ids = [event["id"] for case in real for event in case.expected.events if "id" in event]
+            categories = Store.attach(database).categories_of(ids)
+            real = [with_panel_categories(case, categories) for case in real]
+        cases += real
+    if not cases:
+        raise ValueError("No hay casos para evaluar: guarda avisos reales con import -SaveCases.")
+    case_set = CASE_SETS[selection]
+    model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
+    report = evaluate(cases, model, case_set, settings["ollama_model"])
+    print(format_report(report, previous_report(results_dir(data_dir), case_set)))
+    print(f"Resultado guardado en {save_report(results_dir(data_dir), report, datetime.now())}")
+
+
 def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
@@ -954,6 +985,10 @@ def run(args: argparse.Namespace) -> None:
             print(missing.message, file=sys.stderr)
             raise SystemExit(1)
         print("Paso 0, remitentes y configuración presentes. El buzón aún requiere validación real.")
+        return
+    if args.command == "evaluate-model":
+        # Before opening the store: the evaluation only reads and must never migrate or create it.
+        evaluate_model(data_dir, args.cases or "all")
         return
     store = open_store(data_dir)
     if getattr(args, "owner", None) not in (None, HOUSEHOLD, *OWNERS):
@@ -1068,7 +1103,7 @@ def main() -> None:
         "command",
         choices=[
             "serve", "login", "pilot", "scan", "summary", "scheduled", "check-config",
-            "owner-account", "payroll-deduction", "merge-category",
+            "owner-account", "payroll-deduction", "merge-category", "evaluate-model",
         ],
     )
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
@@ -1108,7 +1143,13 @@ def main() -> None:
         "--save-cases", action="store_true",
         help="Con scan, guarda en los datos locales los avisos que lee el modelo para evaluarlo despues.",
     )
+    parser.add_argument(
+        "--cases", choices=sorted(CASE_SETS),
+        help="Con evaluate-model, los casos a evaluar: synthetic, real o all (por defecto).",
+    )
     args = parser.parse_args()
+    if args.cases and args.command != "evaluate-model":
+        parser.error("--cases solo se permite con evaluate-model.")
     if args.save_cases and (args.command != "scan" or args.read_only):
         parser.error("--save-cases solo se permite con scan, sin --read-only.")
     if args.reprocess_empty and (args.command != "scan" or args.read_only):

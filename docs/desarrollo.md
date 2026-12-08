@@ -55,6 +55,7 @@ tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
   local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
   shared/  monthly_close/  mail_invoices/
+  monthly_close/model_cases/  casos sintéticos de la evaluación del modelo
 scripts/
   agente-local.ps1          lanzador único
   bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
@@ -76,6 +77,8 @@ Módulos del cierre mensual (`src/monthly_close/`):
 | `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
 | `source_reader.py` | Del mensaje en bruto al aviso que se extrae, y la clave de avance de cada carpeta |
 | `extraction.py`, `destinations.py`, `model.py` | Extracción de movimientos con evidencia literal (lectores fijos y Ollama), destinos de las salidas y cliente JSON de Ollama |
+| `model_cases.py` | Formato de los casos de evaluación del modelo (sintéticos y reales), su carga y escritura |
+| `evaluation.py` | Evaluación de la extracción sobre esos casos: puntaje por campo, informe y comparación con la corrida anterior |
 | `rule_suggestions.py` | Sugerencias de reglas y categorías con Ollama, filtradas a lo autorizado |
 | `statements.py` | Lectura, verificación y conciliación de los extractos en PDF |
 | `credit_ledger.py` | Excel de pagos de un crédito como evidencia complementaria |
