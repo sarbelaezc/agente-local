@@ -14,7 +14,7 @@
   "expected": {
     "outcome": "events",
     "events": [
-      {"merchant": "Pago de tarjeta", "amount_minor": 12050000, "currency": "COP", "day": "2026-10-20", "kind": "card_payment", "category": "Pago de tarjeta", "account": "Desconocida"}
+      {"merchant": "tarjeta de credito *4321", "amount_minor": 12050000, "currency": "COP", "day": "2026-10-20", "kind": "card_payment", "category": "Pago de tarjeta", "account": "Desconocida"}
     ]
   }
 }
