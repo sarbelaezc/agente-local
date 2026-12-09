@@ -100,6 +100,7 @@ estas opciones a los comandos de Python.
 | `invoices-evaluate-model [-Cases synthetic\|real\|all]` | Mide los prompts de facturas con esos casos, sin buzón ni Excel | Sí |
 | `devices [-Revoke <nombre> \| -RevokeAll]` | Lista o revoca los dispositivos emparejados con los paneles | No |
 | `lan-firewall [-Remove]` | Como administrador, crea (o quita) la regla del firewall que deja entrar a los paneles desde tu red privada | No |
+
 Si la política de PowerShell bloquea los scripts, ejecútalo así desde CMD o Git
 Bash:
 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts\agente-local.ps1 <comando>`.
@@ -177,7 +178,9 @@ También puedes habilitarlo solo para la terminal actual con
 - **Seguridad.** Con Outlook la app tiene `Mail.ReadWrite` y con Gmail el permiso
   es `gmail.modify`; en ambos el cliente solo lee y mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
   correo se mueve solo después de verificar su registro en el Excel, y si su
-  cuerpo cambió desde la aprobación, se bloquea. Cerrar cancela solo antes de
+  cuerpo cambió desde la aprobación, se bloquea. Solo si lo pides,
+  `invoices-capture-cases` guarda el texto de facturas y correos archivados en
+  `.local\MailInvoiceAgent\eval\real\`; borrar esa carpeta los elimina. Cerrar cancela solo antes de
   guardar la aprobación; una aprobación guardada continúa aunque cierres el panel.
 
 ## Datos locales y privacidad
@@ -192,7 +195,7 @@ que apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-
 | `.local\configuracion.yaml` | La configuración de las dos funcionalidades ([archivos de configuración](docs/configuracion.md#archivos-de-configuración)) |
 | `.local\secretos.yaml` | Solo si el cierre lee extractos: la contraseña de los extractos de cada titular |
 | `.local\MonthlyCloseAgent\` | `close.sqlite3` (movimientos, decisiones, reglas y auditoría) y sus 3 copias más recientes, sesiones de Microsoft y Google, `invesbot\` (los informes PDF de Invesbot, en una carpeta por titular), `last-close.txt` y `eval\` (los casos reales guardados con `-SaveCases` y los resultados de `evaluate-model`) |
-| `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes), `tessdata` y `attachments\` (los adjuntos de la ejecución en curso, que se borran al terminar) |
+| `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes), `tessdata`, `attachments\` (los adjuntos de la ejecución en curso, que se borran al terminar) y `eval\` (los casos reales guardados con `invoices-capture-cases` y los resultados de `invoices-evaluate-model`) |
 | `.local\red-local\` | Solo si usas `-Red`: el certificado de la red de casa y su clave, el certificado del servidor y los dispositivos emparejados de cada panel (solo un resumen de su sesión) |
 | `…\logs\` (en cada carpeta) | Un registro por ejecución; se conservan los 10 más recientes |
 
