@@ -48,7 +48,8 @@ src/
                      comando que los lista o revoca
     pairing.html     página de emparejamiento
     prompts.py       carga los prompts del modelo desde la carpeta prompts/ de cada
-                     funcionalidad (UTF-8, sin línea final; un archivo vacío o ausente
+                     funcionalidad (UTF-8; se quita un solo salto de línea final, por
+                     eso extraction.txt termina en una línea vacía; un archivo vacío o ausente
                      detiene la ejecución)
     diagnosis.py     formato de «qué falta» (Falta…, Siguiente paso…, sección de la
                      guía) y comprobación de Ollama local
