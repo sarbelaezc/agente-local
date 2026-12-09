@@ -1399,7 +1399,6 @@ etiquetas principales:
 | `scheduled-close` | Cierre de la tarea programada |
 | `coverage`, `coverage-reconciled`, `coverage-reconcile-revoked` | Mes revisado a mano; mes conciliado automáticamente; conciliación retirada |
 | `migrate-household` | Migración de una base anterior |
-| `migrate-owner-key` | Claves de un titular cambiadas de su `previous_key` a `titularN` (con la copia de la base) |
 
 **Migración de bases anteriores.** Al abrir una base de una versión anterior, el
 agente la copia a `close.sqlite3.backup-<fecha UTC>` antes de añadir columnas y
@@ -1580,10 +1579,9 @@ archivos de la carpeta nunca se tocan.
   para un mismo pago detienen la ejecución sin perder datos.
 - Unir categorías actualiza las sugerencias guardadas sin cambiar decisiones,
   importes ni el origen de las sugerencias.
-- Al cambiar la clave de un titular (`previous_key`), la base se copia y se migra
-  una sola vez; sus extractos, pagos de créditos, informes de Invesbot y movimientos
-  de archivo conservan sus identificadores y no se importan dos veces. Datos de un
-  titular no declarado, o una clave que contradice la migración hecha, detienen todo.
+- Los extractos, pagos de créditos, informes de Invesbot y movimientos de archivo
+  de un titular conservan los identificadores con que se guardaron y no se importan
+  dos veces. Datos de un titular no declarado en `monthly_close.owners` detienen todo.
 - Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
   cada movimiento, tomado del aviso o del extracto.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
@@ -1596,8 +1594,8 @@ archivos de la carpeta nunca se tocan.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
-- Titulares declarados en `monthly_close.owners` y migración de sus claves anteriores
-  (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
+- Titulares declarados en `monthly_close.owners` sobre la base real: verificados solo
+  con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.

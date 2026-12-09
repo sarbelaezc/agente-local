@@ -31,7 +31,7 @@ def first_missing(
     raw = close_settings()
     # Mailbox owners are checked against the household, so it is configured first; an
     # invalid owners list stops here with its own message.
-    configure_owners(parse_owners(raw.get("owners")).owners)
+    configure_owners(parse_owners(raw.get("owners")))
     boxes = load_mailboxes(raw)
     if has_graph(boxes) and not is_azure_client_id(raw.get("graph_client_id")):
         return Missing(

@@ -78,9 +78,9 @@ CREATE TABLE IF NOT EXISTS owner_identity (
     owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
 );
 """
-# owner_identity: the key an owner had before monthly_close.owners renamed it. Identifiers already
-# stored (statement identities, register payments, file imports) were built with it, so new
-# ones keep using it and nothing is imported twice. Owner keys of every table change.
+# owner_identity: the key a member had before its keys were renamed to titularN. Identifiers
+# already stored (statement identities, register payments, file imports) were built with it,
+# so new ones keep using it and nothing is imported twice.
 OWNER_TABLES = (
     "transactions", "group_rules", "owner_accounts", "payroll_deductions", "statement_checks", "card_series",
 )
@@ -192,8 +192,8 @@ class Store(CreditLedgerMixin, StatementsMixin):
     Credit registers live in store_credits and statements in store_statements.
     """
 
-    def __init__(self, path: Path, previous_keys: dict[str, str] | None = None) -> None:
-        """Open (and migrate) the database; previous_keys maps a member's key to the one it replaced."""
+    def __init__(self, path: Path) -> None:
+        """Open (and migrate) the database; stop if it holds a member owners does not declare."""
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
@@ -235,44 +235,12 @@ class Store(CreditLedgerMixin, StatementsMixin):
             db.commit()
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
-            self._migrate_owner_keys(db, previous_keys or {})
+            self._require_declared_owners(db)
             self._reclassify_unregistered_own_transfers(db)
         self._prune_backups()
 
-    def _migrate_owner_keys(self, db: sqlite3.Connection, previous_keys: dict[str, str]) -> None:
-        """Rename each member's previous key to its new one, once, after copying the database.
-
-        The previous key is remembered as the member's identity key (see owner_identity).
-        Anything ambiguous stops before changing a row.
-        """
-        pending: dict[str, str] = {}
-        for new, old in previous_keys.items():
-            if old == new:
-                continue
-            for row in db.execute(
-                "SELECT owner, identity_key FROM owner_identity WHERE owner=? OR identity_key=?", (new, old),
-            ):
-                if (row["owner"], row["identity_key"]) != (new, old):
-                    raise ValueError(
-                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa monthly_close.owners en configuracion.yaml."
-                    )
-            if any(
-                db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (old,)).fetchone()
-                for table in OWNER_TABLES
-            ):
-                if any(
-                    db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (new,)).fetchone()
-                    for table in OWNER_TABLES
-                ):
-                    raise ValueError(f"Hay datos con la clave anterior y con {new}; no se migra.")
-                pending[new] = old
-        if pending:
-            backup = self._backup(db)
-            for new, old in pending.items():
-                for table in OWNER_TABLES:
-                    db.execute(f"UPDATE {table} SET owner=? WHERE owner=?", (new, old))
-                db.execute("INSERT OR IGNORE INTO owner_identity VALUES (?,?)", (new, old))
-                self._audit(db, "migrate-owner-key", new, backup.name)
+    def _require_declared_owners(self, db: sqlite3.Connection) -> None:
+        """Stop when a table holds a member that monthly_close.owners does not declare."""
         unknown = sorted({
             row["owner"] for table in OWNER_TABLES
             for row in db.execute(f"SELECT DISTINCT owner FROM {table}") if row["owner"] not in OWNERS
@@ -280,7 +248,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         if unknown:
             raise ValueError(
                 "La base tiene titulares que monthly_close.owners no declara (" + ", ".join(unknown)
-                + "): declara owners con su previous_key."
+                + "): declara todos los titulares en monthly_close.owners."
             )
 
     def identity_key(self, owner: str) -> str:

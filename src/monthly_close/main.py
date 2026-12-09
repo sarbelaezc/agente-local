@@ -982,7 +982,7 @@ CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}
 
 def evaluate_model(data_dir: Path, selection: str) -> None:
     """Score the extraction on the chosen cases and save the report; nothing else is written."""
-    configure_owners(load_household().owners)  # what open_store does, without opening the store
+    configure_owners(load_household())  # what open_store does, without opening the store
     settings = runtime()
     require_model(settings)
     cases: list[Case] = []
