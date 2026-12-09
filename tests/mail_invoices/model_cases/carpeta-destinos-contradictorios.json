@@ -1,0 +1,34 @@
+{
+  "id": "destinos-contradictorios",
+  "kind": "folder",
+  "origin": "synthetic",
+  "note": "Dos facturas de destinos distintos en un correo: no hay una carpeta clara.",
+  "folders": [
+    "Hogar/Servicios",
+    "Salud",
+    "Vehículo",
+    "Compras"
+  ],
+  "message": {
+    "sender": "facturas@plataforma-ficticia.example",
+    "subject": "Documentos electrónicos",
+    "supplier": "EPS Ficticia S.A.",
+    "body": "Adjuntamos dos documentos.",
+    "invoices": [
+      {
+        "supplier": "EPS Ficticia S.A.",
+        "descriptions": "Consulta de medicina general",
+        "evidence": ""
+      },
+      {
+        "supplier": "Taller Vehicular Ficticio SAS",
+        "descriptions": "Cambio de aceite",
+        "evidence": ""
+      }
+    ]
+  },
+  "examples": [],
+  "expected": {
+    "folder": null
+  }
+}

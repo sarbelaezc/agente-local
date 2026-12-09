@@ -1,0 +1,13 @@
+{
+  "id": "sin-moneda",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "El documento no dice la moneda: no se debe suponer COP.",
+  "text": "Factura No. A-77\nPapelería Ficticia\nFecha de emisión: 2026-02-10\nTotal: 45.500",
+  "expected": {
+    "number": "A-77",
+    "legal_name": "Papelería Ficticia",
+    "issued": "2026-02-10",
+    "amount": "45500"
+  }
+}

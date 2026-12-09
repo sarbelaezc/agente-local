@@ -1,0 +1,14 @@
+{
+  "id": "ocr-con-ruido",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "Texto de OCR con saltos y espacios de más.",
+  "text": "FACTURA  ELECTRONICA\nDE VENTA\nNo .  EPS-55012\nEPS   Ficticia   S.A.\nFecha  de  emision :  2026-08-21\nTOTAL  A  PAGAR   $ 152.300,00   COP\nGracias por su pago",
+  "expected": {
+    "number": "EPS-55012",
+    "legal_name": "EPS Ficticia S.A.",
+    "issued": "2026-08-21",
+    "amount": "152300.00",
+    "currency": "COP"
+  }
+}

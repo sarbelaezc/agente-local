@@ -1,0 +1,46 @@
+{
+  "id": "intermediario-taller",
+  "kind": "folder",
+  "origin": "synthetic",
+  "note": "Un intermediario de facturación envía la factura de un taller.",
+  "folders": [
+    "Hogar/Servicios",
+    "Salud",
+    "Vehículo",
+    "Compras"
+  ],
+  "message": {
+    "sender": "facturas@plataforma-ficticia.example",
+    "subject": "Documento electrónico TV-88",
+    "supplier": "Taller Vehicular Ficticio SAS",
+    "body": "Ha recibido un documento electrónico.",
+    "invoices": [
+      {
+        "supplier": "Taller Vehicular Ficticio SAS",
+        "descriptions": "Cambio de aceite y alineación",
+        "evidence": ""
+      }
+    ]
+  },
+  "examples": [
+    {
+      "message": {
+        "sender": "facturas@plataforma-ficticia.example",
+        "subject": "Documento electrónico FE-1001",
+        "supplier": "Ferretería Ficticia S.A.S.",
+        "body": "Ha recibido un documento electrónico.",
+        "invoices": [
+          {
+            "supplier": "Ferretería Ficticia S.A.S.",
+            "descriptions": "Tornillos y pintura",
+            "evidence": ""
+          }
+        ]
+      },
+      "folder": "Compras"
+    }
+  ],
+  "expected": {
+    "folder": "Vehículo"
+  }
+}

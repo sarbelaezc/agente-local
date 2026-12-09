@@ -1,0 +1,29 @@
+{
+  "id": "salud-eps",
+  "kind": "folder",
+  "origin": "synthetic",
+  "note": "Una EPS factura una consulta.",
+  "folders": [
+    "Hogar/Servicios",
+    "Salud",
+    "Vehículo",
+    "Compras"
+  ],
+  "message": {
+    "sender": "facturacion@eps-ficticia.example",
+    "subject": "Factura electrónica EPS-55012",
+    "supplier": "EPS Ficticia S.A.",
+    "body": "Adjuntamos la factura de su consulta médica.",
+    "invoices": [
+      {
+        "supplier": "EPS Ficticia S.A.",
+        "descriptions": "Consulta de medicina general",
+        "evidence": ""
+      }
+    ]
+  },
+  "examples": [],
+  "expected": {
+    "folder": "Salud"
+  }
+}

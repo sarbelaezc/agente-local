@@ -42,6 +42,30 @@ def test_approved_commit_adds_number_column_and_preserves_existing_cells(store):
     workbook.close()
 
 
+def test_registered_rows_are_read_without_changing_the_workbook(store):
+    from mail_invoices.workbook import RegisteredRow
+
+    store.record([invoice()])
+    workbook = load_workbook(store.path)
+    sheet = workbook["Hoja1"]
+    for values in (
+        ("Old", "  Antigua   SAS ", date(2023, 5, 6), 50, None),  # an older row without a number
+        ("Old", "Sin valor SAS", date(2023, 5, 6), "cincuenta", None),
+        ("Old", "Sin fecha SAS", None, 50, None),
+        ("Old", None, date(2023, 5, 6), 50, None),
+        ("Old", "Booleano SAS", date(2023, 5, 6), True, None),
+    ):
+        sheet.append((None, *values))
+    workbook.save(store.path)
+    workbook.close()
+    before = store.path.read_bytes()
+    assert store.registered_rows() == [
+        RegisteredRow("Example SAS", date(2024, 1, 2), Decimal("1234.56"), "TEST-001"),
+        RegisteredRow("Antigua SAS", date(2023, 5, 6), Decimal("50"), ""),
+    ]
+    assert store.path.read_bytes() == before
+
+
 def test_commit_keeps_only_the_five_newest_backups_of_this_workbook(store):
     store.backup_dir.mkdir()
     for day in range(1, 8):

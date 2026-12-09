@@ -4,6 +4,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet(
         "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup", "invoices-check-config",
+        "invoices-capture-cases", "invoices-evaluate-model",
         "owner-account", "payroll-deduction", "merge-category", "evaluate-model",
         "devices", "lan-firewall"
     )]
@@ -26,7 +27,7 @@ param(
     [switch]$ReprocessEmpty,
     # import: also keep the notices the model reads, for evaluate-model.
     [switch]$SaveCases,
-    # evaluate-model: which cases to score.
+    # evaluate-model / invoices-evaluate-model: which cases to score.
     [ValidateSet("synthetic", "real", "all")]
     [string]$Cases,
     [ValidateRange(1, 20)]
@@ -189,6 +190,9 @@ if ($Red -and ($Command -notin @("serve", "import", "invoices") -or ($Command -e
 if ($SaveCases -and ($Command -ne "import" -or $ReadOnly)) {
     throw "-SaveCases solo aplica a import sin -ReadOnly."
 }
+if ($Cases -and $Command -notin @("evaluate-model", "invoices-evaluate-model")) {
+    throw "-Cases solo aplica a evaluate-model e invoices-evaluate-model."
+}
 if ($PSBoundParameters.ContainsKey("Port") -and $Command -ne "serve") {
     throw "-Port solo aplica a serve."
 }
@@ -217,6 +221,15 @@ function Get-OllamaSettings {
     if ($LASTEXITCODE -ne 0 -or $lines.Count -ne 2) { throw "No se pudo leer la seccion ollama de configuracion.yaml." }
     return @("$($lines[0])".Trim().TrimEnd("/"), "$($lines[1])".Trim())
 }
+function Assert-ModelInstalled {
+    # Ollama lists a model pulled without a tag as name:latest.
+    param($Models, [string]$Model)
+    function Get-TaggedModel([string]$Name) { if ($Name -like "*:*") { $Name } else { "${Name}:latest" } }
+    $wanted = Get-TaggedModel $Model
+    if (-not ($Models | Where-Object { (Get-TaggedModel $_.name) -ceq $wanted })) {
+        throw "El modelo configurado no esta instalado. No se descargara automaticamente."
+    }
+}
 $python = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) {
     throw "Falta .venv. Ejecuta scripts\bootstrap.ps1."
@@ -224,9 +237,9 @@ if (-not (Test-Path -LiteralPath $python)) {
 # One log per execution in each feature's local data folder; Python keeps the last 10.
 # "login -Mailbox facturas" signs in to the invoice mailbox; the name is reserved for it.
 $invoiceLogin = $Command -eq "login" -and $Mailbox -eq "facturas"
-if ($Command -in @("invoices", "invoices-cleanup", "invoices-check-config") -or $invoiceLogin) {
+if ($Command -like "invoices*" -or $invoiceLogin) {
     $logDir = Join-Path $localData "MailInvoiceAgent\logs"
-    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -eq "invoices-cleanup") { "cleanup" } elseif ($Command -eq "invoices-check-config") { "check-config" } elseif ($Resume) { "resume" } else { "batch" }
+    $logCommand = if ($invoiceLogin) { "login" } elseif ($Command -ne "invoices") { $Command.Substring(9) } elseif ($Resume) { "resume" } else { "batch" }
 } else {
     $logDir = Join-Path $DataDir "logs"
     $logCommand = $Command
@@ -274,6 +287,24 @@ try {
         exit $LASTEXITCODE
     }
 
+    if ($Command -eq "invoices-capture-cases") {
+        # Reads the filed messages and the workbook into evaluation cases; no Ollama, nothing moved or written.
+        & $python -u -m mail_invoices.main --capture-cases --log-file $script:logFile
+        exit $LASTEXITCODE
+    }
+
+    if ($Command -eq "invoices-evaluate-model") {
+        # Scores the invoice prompts with the saved cases; no mailbox, no workbook.
+        $endpoint, $model = Get-OllamaSettings
+        $ollamaProcess = Start-SharedOllama $endpoint
+        Assert-ModelInstalled (Wait-OllamaModels $endpoint $ollamaProcess) $model
+        $evaluation = @("-u", "-m", "mail_invoices.main", "--evaluate-model", "--log-file", $script:logFile)
+        if ($Cases) { $evaluation += @("--cases", $Cases) }
+        & $python @evaluation
+        $exitCode = $LASTEXITCODE
+        exit $exitCode
+    }
+
     if ($Command -eq "invoices") {
         $endpoint = (Get-OllamaSettings)[0]
         $ollamaProcess = Start-SharedOllama $endpoint
@@ -318,13 +349,7 @@ try {
     if ($needsOllama) {
         $endpoint, $model = Get-OllamaSettings
         $ollamaProcess = Start-SharedOllama $endpoint
-        $models = Wait-OllamaModels $endpoint $ollamaProcess
-        # Ollama lists a model pulled without a tag as name:latest.
-        function Get-TaggedModel([string]$Name) { if ($Name -like "*:*") { $Name } else { "${Name}:latest" } }
-        $wanted = Get-TaggedModel $model
-        if (-not ($models | Where-Object { (Get-TaggedModel $_.name) -ceq $wanted })) {
-            throw "El modelo configurado no esta instalado. No se descargara automaticamente."
-        }
+        Assert-ModelInstalled (Wait-OllamaModels $endpoint $ollamaProcess) $model
     }
 
     $pythonCommand = if ($Command -eq "import") { "scan" } else { $Command }

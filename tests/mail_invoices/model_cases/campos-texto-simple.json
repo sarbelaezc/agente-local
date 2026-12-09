@@ -1,0 +1,14 @@
+{
+  "id": "texto-simple",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "Factura en PDF con cada dato rotulado.",
+  "text": "FACTURA ELECTRÓNICA DE VENTA No. FE-1001\nFerretería Ficticia S.A.S.\nNIT 900.000.001-1\nFecha de emisión: 2026-03-15\nCliente: Persona Ficticia\nDescripción: Tornillos y pintura\nTotal a pagar: $ 1.250.000,00 COP",
+  "expected": {
+    "number": "FE-1001",
+    "legal_name": "Ferretería Ficticia S.A.S.",
+    "issued": "2026-03-15",
+    "amount": "1250000.00",
+    "currency": "COP"
+  }
+}

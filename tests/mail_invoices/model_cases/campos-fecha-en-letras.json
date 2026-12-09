@@ -1,0 +1,14 @@
+{
+  "id": "fecha-en-letras",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "La fecha viene escrita con el mes en letras.",
+  "text": "Laboratorio Clínico Ficticio Ltda.\nFactura electrónica de venta SETT-4521\nBogotá, 7 de abril de 2026\nExamen de sangre ........ 89.900\nTotal a pagar 89.900 pesos colombianos",
+  "expected": {
+    "number": "SETT-4521",
+    "legal_name": "Laboratorio Clínico Ficticio Ltda.",
+    "issued": "2026-04-07",
+    "amount": "89900",
+    "currency": "COP"
+  }
+}

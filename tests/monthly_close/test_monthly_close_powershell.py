@@ -480,6 +480,30 @@ def test_evaluate_model_passes_the_case_set_and_uses_ollama(tmp_path):
     assert args[3] == "evaluate-model" and args[args.index("--cases") + 1] == "real"
 
 
+def test_invoice_evaluation_uses_ollama_and_the_invoice_log(tmp_path):
+    result, args = _launcher_with_ollama(tmp_path, ["invoices-evaluate-model", "-Cases", "synthetic"])
+    assert result.returncode == 0, result.stderr
+    assert args[2] == "mail_invoices.main" and "--evaluate-model" in args
+    assert args[args.index("--cases") + 1] == "synthetic"
+    log = Path(args[args.index("--log-file") + 1])
+    assert log.parent.parts[-2:] == ("MailInvoiceAgent", "logs") and log.name.endswith("-evaluate-model.log")
+
+
+def test_invoice_capture_reads_without_starting_ollama(tmp_path):
+    result, args = _launcher_with_ollama(tmp_path, ["invoices-capture-cases"])
+    assert result.returncode == 0, result.stderr
+    assert args[2] == "mail_invoices.main" and "--capture-cases" in args
+    assert Path(args[args.index("--log-file") + 1]).name.endswith("-capture-cases.log")
+    assert "Ollama" not in result.stdout
+
+
+@pytest.mark.parametrize("arguments", [["invoices-capture-cases", "-Cases", "real"], ["import", "-Cases", "real"]])
+def test_cases_fails_outside_the_evaluations(tmp_path, arguments):
+    result, args = _launcher_with_ollama(tmp_path, arguments)
+    assert result.returncode != 0 and args is None
+    assert "-Cases" in result.stderr
+
+
 def test_import_save_cases_passes_it_to_the_scan(tmp_path):
     result, args = _launcher_with_ollama(tmp_path, ["import", "-SaveCases"])
     assert result.returncode == 0, result.stderr
