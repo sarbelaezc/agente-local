@@ -142,6 +142,14 @@ def test_panel_category_replaces_the_captured_one_when_the_row_exists():
     assert case.expected.events[0]["category"] == "Mercado"
 
 
+def test_a_category_set_by_a_decision_is_not_taken_from_the_panel():
+    from monthly_close.evaluation import with_panel_categories
+
+    case = replace(PURCHASE, expected=Expected("events", None, [{**PURCHASE.expected.events[0], "id": "fund"}]))
+    result = with_panel_categories(case, {"fund": "Retiros de inversión"})
+    assert result.expected.events[0]["category"] == PURCHASE.expected.events[0]["category"]
+
+
 def test_a_confirmed_case_keeps_its_own_category(tmp_path, monkeypatch):
     from builders import movement
 

@@ -614,17 +614,22 @@ CARD_PURCHASE = re.compile(
 
 FUND_WITHDRAWAL = re.compile(
     r"retiraste\s+(?P<amount>\$\s?\d[\d.,]*\d)\s+de\s+tu\s+cuenta\s+de\s+inversi[oó]n\s+\*\s?\w+?\s*"
-    r"del\s+fondo\s+de\s+inversi[oó]n\s+colectiva\s+(?P<fund>[^\n$]{2,60}?)\s+el\s+\d",
+    r"del\s+fondo\s+de\s+inversi[oó]n\s+colectiva\s+(?P<name>[^\n$]{2,60}?)\s+el\s+\d",
+    re.IGNORECASE,
+)
+PAYMENT_RECEIVED = re.compile(
+    r"recibiste\s+un\s+pago\s+(?:de\s+)?(?:n[oó]mina|proveedor)\s+de\s+(?P<name>[^\n$]{2,60}?)"
+    r"\s+por\s+(?P<amount>\$\s?\d[\d.,]*\d)",
     re.IGNORECASE,
 )
 
 
-def _fund_withdrawal(source: str, amount: str) -> str | None:
-    """The fund the notice's only withdrawal sentence names, when it states this same amount.
+def _named_by_bank(source: str, amount: str) -> str | None:
+    """The fund or payer the notice's only fixed sentence names, when it states this same amount.
 
-    The model may name the fund with the words around it; the sentence settles it.
+    The model may name it with the words around it («Nomina de X», «PROVEEDOR»); the sentence settles it.
     """
-    found = list(FUND_WITHDRAWAL.finditer(source))
+    found = list(FUND_WITHDRAWAL.finditer(source)) + list(PAYMENT_RECEIVED.finditer(source))
     if len(found) != 1:
         return None
     try:
@@ -632,7 +637,7 @@ def _fund_withdrawal(source: str, amount: str) -> str | None:
             return None
     except ValueError:
         return None
-    return clean_text(" ".join(found[0]["fund"].split()), 150)
+    return clean_text(" ".join(found[0]["name"].split()), 150)
 
 
 def _card_purchase(source: str, amount: str) -> str | None:
@@ -683,11 +688,11 @@ def _proposals(
         bought = _card_purchase(source, amount) if len(events) == 1 else None
         if bought and kind not in {"rejected", "promotion", "verification"}:
             kind = "purchase"
-        fund = _fund_withdrawal(source, amount) if len(events) == 1 else None
+        named = _named_by_bank(source, amount) if len(events) == 1 else None
         no_merchant = last_attempt and kind in NO_MERCHANT_KINDS
         try:
             # The sentence names the merchant; the model may copy the bank's name instead.
-            merchant = bought or fund or _literal_merchant(merchant, source, no_merchant)
+            merchant = bought or named or _literal_merchant(merchant, source, no_merchant)
         except EvidenceError:
             # e.g. a transfer to an account number: the notice names nobody. Keep what
             # the notice says right after the amount rather than the model's wording.

@@ -511,6 +511,11 @@ local):
 - Si el aviso dice a qué cuenta se envió («… a la cuenta *N»), el comercio de esa
   transferencia es «cuenta *N» (los cuatro últimos dígitos), como en la frase fija,
   aunque Ollama haya copiado la cuenta de origen.
+- En un aviso de un solo movimiento, el comercio sale de la frase fija del banco
+  cuando dice el mismo monto: el fondo en «Retiraste $X de tu cuenta de inversión
+  *N del fondo de inversión colectiva F» y quien paga en «Recibiste un pago de
+  Nomina de X por $Y» o «Recibiste un pago PROVEEDOR de X por $Y», aunque Ollama
+  haya escrito «Nomina de X» o «PROVEEDOR».
 
 **Destino completo.** Cada aviso guarda el destino del pago al importarse, con
 la cuenta o la llave Bre-B o QR completa (o los dígitos que el aviso escriba).
@@ -987,7 +992,9 @@ Un caso real nace sin confirmar: lo que extrajo el modelo es solo una propuesta.
 Para confirmarlo, abre su archivo, corrige el resultado esperado hasta que sea
 lo correcto y pon `"confirmed": true`. Las categorías esperadas de un caso real
 se toman de la categoría que el panel tiene hoy para ese movimiento, cuando
-existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
+existe: el `id` de cada evento esperado es el vínculo con el panel. Las
+categorías que pone una decisión («Retiros de inversión», «Retiro en efectivo»)
+no se toman, porque la extracción no puede proponerlas. Una vez
 que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
 panel ya no lo reemplaza.
 
