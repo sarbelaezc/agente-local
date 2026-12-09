@@ -48,7 +48,6 @@ class FakeGraph:
             {"@odata.type": "#microsoft.graph.fileAttachment", "id": "a5", "name": "enorme.zip", "size": 3 * MAX_FILE_BYTES},
         ]}
         self.files = {"a1": b"<xml/>", "a2": b"%PDF-1.4"}
-        self.history = {"id-salud": [message("h1", subject="Factura antigua")]}
         self.requests: list[tuple[str, str]] = []
         self.moves: list[tuple[str, str]] = []
 
@@ -67,9 +66,7 @@ class FakeGraph:
                 return {"id": self.system[folder]}
             if parts[2] == "childFolders":
                 return {"value": self.children.get(folder, [])}
-            if folder == "inbox":
-                return {"value": self.inbox}
-            return {"value": self.history.get(folder, [])}
+            return {"value": self.inbox}
         identifier = parts[1]
         if len(parts) == 2:
             detail = self.details[identifier]
@@ -360,14 +357,6 @@ def test_attachment_names_are_cleaned_and_unique():
     assert mb.safe_file_name("../../", taken) == "adjunto"
 
 
-def test_history_reads_only_authorized_folders(mailbox):
-    assert mb.read_history(mailbox, []) == []
-    history = mb.read_history(mailbox, ["Salud"])
-    assert [(item.sender, item.subject, item.folder) for item in history] == [(SENDER, "Factura antigua", "Salud")]
-    with pytest.raises(ValueError, match="límite"):
-        mb.read_history(mailbox, ["Salud"], limit=6)
-
-
 # ---------------------------------------------------------------- moving approved messages
 
 
@@ -504,6 +493,20 @@ def test_the_mailbox_session_always_closes_its_client(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- classification over Graph
 
 
+class _NoSuggestionModel:
+    def __init__(self, *args):
+        pass
+
+    def complete_json(self, system, user):
+        return {"folder": None, "reason": ""}
+
+
+@pytest.fixture(autouse=True)
+def _local_model_stub(monkeypatch):
+    from mail_invoices import classification
+
+    monkeypatch.setattr(classification, "OllamaJsonModel", _NoSuggestionModel)
+
 def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_path, monkeypatch):
     from datetime import date as day
     from decimal import Decimal
@@ -536,18 +539,17 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
         CLIENT_ID, book, tmp_path / "backups", "Hoja1", attachments_dir=tmp_path / "tmp",
         tesseract_executable=tmp_path / "missing.exe", folder_rules={SENDER: "Salud"},
     )
-    report = classification.simulate_classification(
-        settings, 30, [], False, limit=5, include_review_items=True, mailbox=gm.GraphMailbox(graph),
+    report = classification.classify_messages(
+        settings, 30, limit=5, attachment_dir=tmp_path / "run", mailbox=gm.GraphMailbox(graph),
     )
     [result] = report["messages"]
-    assert report["moved"] == 0 and graph.moves == []
+    assert graph.moves == []
     assert seen == ["FE-1.xml"]  # the loose PDF with the same name is the XML's rendering
     assert (result["conversation"], result["sender"], result["subject"]) == ("m1", SENDER, "Factura FE-1")
-    # Sender rules never impose an invoice destination and the model is off: no suggestion.
+    # Sender rules never impose an invoice destination and the stub model proposes nothing.
     assert result["folder"] is None and result["errors"] == ["enorme.zip: supera los 10 MB"]
     assert result["body_digest"] == sha256("Cuerpo de la factura FE-1".encode()).hexdigest()
     assert [invoice["status"] for invoice in result["invoices"]] == ["not_registered"]
-    assert not (tmp_path / "tmp").exists() or list((tmp_path / "tmp").iterdir()) == []
 
 
 def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path, monkeypatch):
@@ -565,7 +567,7 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
         tesseract_executable=tmp_path / "missing.exe",
     )
     with pytest.raises(mb.MailboxError, match="503"):
-        classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=mailbox)
+        classification.classify_messages(settings, 30, limit=5, attachment_dir=tmp_path / "run", mailbox=mailbox)
 
 
 # ---------------------------------------------------------------- unexpected Graph answers stop
@@ -728,7 +730,7 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
     settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
                             tesseract_executable=tmp_path / "missing.exe")
-    report = classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=gm.GraphMailbox(graph))
+    report = classification.classify_messages(settings, 30, limit=5, attachment_dir=tmp_path / "run", mailbox=gm.GraphMailbox(graph))
     assert seen == read
     # A paired PDF that could not be read never blocks its valid XML.
     if names == ["FE-1.xml", "Representacion grafica FE-1.pdf"]:
@@ -742,7 +744,7 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
     settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
                             tesseract_executable=tmp_path / "missing.exe", excluded_senders=("@proveedor.example",))
-    report = classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=gm.GraphMailbox(graph))
+    report = classification.classify_messages(settings, 30, limit=5, attachment_dir=tmp_path / "run", mailbox=gm.GraphMailbox(graph))
     assert report["messages"] == [] and not any("/me/messages/m1" in url for _, url in graph.requests)
 
 
@@ -757,13 +759,6 @@ def test_an_attachment_without_identity_or_too_large_once_read_is_refused(mailbo
     graph.files = {"a1": b"x" * (MAX_FILE_BYTES + 1)}  # Graph announced 10 bytes and sent more
     saved, errors = mailbox.download_attachments("m1", tmp_path / "b")
     assert saved == [] and errors == ["FE.pdf: supera los 10 MB"]
-
-
-def test_history_is_limited_to_five_messages_per_folder(mailbox, graph):
-    for limit in (0, 6):
-        with pytest.raises(ValueError, match="entre 1 y 5"):
-            mb.read_history(mailbox, ["Salud"], limit)
-    assert graph.requests == []
 
 
 def test_a_move_without_a_confirmed_id_stops(mailbox, graph, monkeypatch):
@@ -815,7 +810,8 @@ def classify(graph, tmp_path, monkeypatch):
         monkeypatch.setattr(workflow, "_extract_file", extract)
         settings = _classification_settings(tmp_path)
         options.setdefault("limit", 5)
-        return classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph), **options)
+        options.setdefault("attachment_dir", tmp_path / "run")
+        return classification.classify_messages(settings, 30, mailbox=gm.GraphMailbox(graph), **options)
     return run
 
 

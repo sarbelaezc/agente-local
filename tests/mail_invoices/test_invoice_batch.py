@@ -475,7 +475,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(None))
     mock_folders(monkeypatch)
     current = pending()
-    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *args, **kwargs: {"messages": [{
+    monkeypatch.setattr(batch_workflow, "classify_messages", lambda *args, **kwargs: {"messages": [{
         "conversation": current.conversation, "sender": current.sender, "subject": current.subject,
         "errors": [], "review_items": current.items, "classification_context": asdict(current.context),
         "folder": "Salud", "body_digest": "new",
@@ -548,15 +548,15 @@ def test_batch_orchestrator_limits_execution_and_resumes_without_scan(
     scanned = []
     mailbox = SimpleNamespace()
 
-    def simulate(config, days, history, use_model, *, limit, include_review_items, attachment_dir, mailbox):
-        assert limit == 2 and use_model and include_review_items
+    def simulate(config, days, *, limit, attachment_dir, mailbox):
+        assert limit == 2
         assert attachment_dir.is_dir()
         assert mailbox is shared_mailbox
         scanned.append(True)
         return {"folders": ["Salud"], "messages": []}
 
     shared_mailbox = mailbox
-    monkeypatch.setattr(batch_workflow, "simulate_classification", simulate)
+    monkeypatch.setattr(batch_workflow, "classify_messages", simulate)
     mock_folders(monkeypatch)
     closed, launched = [], []
 
@@ -791,7 +791,7 @@ def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, m
     monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(SimpleNamespace()))
     unnamed = {"conversation": "", "errors": ["Sin identificador"]}
-    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": [unnamed]})
+    monkeypatch.setattr(batch_workflow, "classify_messages", lambda *a, **kw: {"messages": [unnamed]})
     assert batch_workflow.process_invoice_batch(settings, 30, 3) == 1
     output = capsys.readouterr()
     assert '"untracked_errors"' in output.out and "No hay correos pendientes" in output.out
@@ -802,7 +802,7 @@ def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, m
         "conversation": "TEST-1", "sender": pending().sender, "subject": pending().subject, "errors": [],
         "review_items": pending().items, "classification_context": asdict(pending().context),
     }
-    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": [again]})
+    monkeypatch.setattr(batch_workflow, "classify_messages", lambda *a, **kw: {"messages": [again]})
     monkeypatch.setattr(batch_workflow, "discover_folders", lambda mailbox: [SimpleNamespace(path="Salud")])
 
     class Closed:
@@ -918,7 +918,7 @@ def test_a_batch_run_drops_a_pending_message_moved_in_outlook(stores, monkeypatc
     journal.save([pending("RECIBO")])
     monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(WhereIs({"RECIBO": "id-otra"})))
-    monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": []})
+    monkeypatch.setattr(batch_workflow, "classify_messages", lambda *a, **kw: {"messages": []})
     monkeypatch.setattr(batch_workflow, "BatchReviewPanel", lambda *a, **kw: pytest.fail("Panel opened"))
     assert batch_workflow.process_invoice_batch(settings, 30, 3) == 0
     assert journal.load() == []

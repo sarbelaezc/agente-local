@@ -13,7 +13,7 @@ from mail_invoices.batch_review import (
 from mail_invoices.batch_state import (
     BatchMessage, BatchStateStore, batch_lock, batch_scope, batch_state_path,
 )
-from mail_invoices.classification import simulate_classification
+from mail_invoices.classification import classify_messages
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
 from mail_invoices.mailbox import (
@@ -257,9 +257,8 @@ def _process_invoice_batch(
                 progress(f"Retomando {_plural(len(active), 'correo guardado', 'correos guardados')}.")
             else:
                 progress(f"Buscando facturas de los últimos {days} días (lote de hasta {batch_size}).")
-                report = simulate_classification(
-                    settings, days, [], True, limit=batch_size,
-                    include_review_items=True, attachment_dir=attachment_dir, mailbox=mailbox,
+                report = classify_messages(
+                    settings, days, limit=batch_size, attachment_dir=attachment_dir, mailbox=mailbox,
                 )
                 for raw in report["messages"]:
                     if not raw.get("conversation"):

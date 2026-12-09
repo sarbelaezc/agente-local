@@ -13,7 +13,6 @@ import time
 from html.parser import HTMLParser
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from itertools import islice
 from datetime import date, datetime, timezone
 from email.message import Message
 from email.utils import parseaddr
@@ -23,7 +22,6 @@ from urllib.parse import quote, unquote, urlparse
 import httpx
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
-from mail_invoices.folders import FiledMessage
 from mail_invoices.mailbox import (
     BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxApiClient,
     MailboxError, MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
@@ -365,16 +363,6 @@ class GmailMailbox:
             path.write_bytes(data)
             saved.append(path)
         return saved, errors
-
-    def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
-        """Sender and subject of the latest messages in explicitly authorized labels."""
-        history = []
-        for path in authorized:
-            folder = self.folder(path)
-            for entry in islice(self._listed({"labelIds": folder.id, "maxResults": limit}), limit):
-                raw = self._metadata(entry.get("id"))
-                history.append(FiledMessage(_sender(raw), _subject(raw), path))
-        return history
 
     def move(self, identifier: str, folder: MailFolder) -> str:
         moved = self.client.post_json(

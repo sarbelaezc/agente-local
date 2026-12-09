@@ -55,27 +55,6 @@ def test_a_damaged_file_is_reported_for_review(monkeypatch, tmp_path):
     }]
 
 
-def test_classification_cleans_run_attachments(tmp_path, monkeypatch):
-    attachments = tmp_path / "attachments"
-    settings = MailSettings(
-        "11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=attachments,
-    )
-    created = []
-
-    def simulate(run_settings, *args, **kwargs):
-        path = run_settings.attachments_dir / "classification-1" / "invoice.zip"
-        path.parent.mkdir()
-        path.write_bytes(b"synthetic")
-        created.append(path)
-        return {"messages": []}
-
-    monkeypatch.setattr(classification, "_simulate_classification", simulate)
-
-    assert classification.simulate_classification(settings, 30, [], False, limit=1) == {"messages": []}
-    assert not created[0].exists()
-    assert list(attachments.iterdir()) == []
-
-
 def test_classification_report_uses_relative_archive_source(tmp_path):
     candidate = InvoiceCandidate(
         source="invoice.zip:invoice.xml", digest="synthetic", number="TEST-1",

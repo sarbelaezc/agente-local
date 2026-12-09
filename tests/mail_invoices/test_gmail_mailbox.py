@@ -326,19 +326,6 @@ def test_gmail_attachment_with_inline_data_is_saved_under_the_same_limits(box, g
     assert errors == ["enorme.zip: supera los 10 MB"]
 
 
-def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
-    history = box.history(["Salud"], 3)
-    assert [(item.sender, item.subject, item.folder) for item in history] == [("facturas@tienda.example", "Factura FE-1", "Salud")]
-    assert gmail.requests[1][2]["labelIds"] == "Label_2" and gmail.requests[1][2]["maxResults"] == 3
-
-
-@pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
-def test_gmail_history_stops_on_an_unrecognized_list(box, gmail, listed):
-    gmail.listed_raw = listed
-    with pytest.raises(MailboxError, match="Respuesta de lista no reconocida"):
-        box.history(["Salud"], 3)
-
-
 def test_gmail_body_uses_the_charset_of_its_part(box, gmail):
     text = "Factura de Peña por 5 pesos"
     gmail.messages["m1"]["payload"]["parts"] = [{
@@ -566,6 +553,13 @@ def test_gmail_candidates_skip_a_message_without_sender_or_subject(box, gmail):
 def test_gmail_candidates_start_at_midnight_utc_like_graph(box, gmail):
     box.candidates(30, date(2026, 12, 7))
     assert gmail.requests[0][2]["q"] == f"after:{int(datetime(2026, 11, 7, tzinfo=timezone.utc).timestamp())} has:attachment"
+
+
+@pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
+def test_gmail_candidates_stop_on_an_unrecognized_list(box, gmail, listed):
+    gmail.listed_raw = listed
+    with pytest.raises(MailboxError, match="Respuesta de lista no reconocida"):
+        box.candidates(30, date.today())
 
 
 @pytest.mark.parametrize("date_value", [None, "no-es-fecha", str(10**30)])
