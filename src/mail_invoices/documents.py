@@ -254,6 +254,28 @@ def rendered_xml(pdf_name: str, xmls: list[tuple[str, set[str]]]) -> int | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def zip_documents(archive: ZipFile) -> list[tuple[str, ZipInfo]]:
+    """The PDF and XML entries of a ZIP as (suffix, entry), or DocumentError if any limit is exceeded."""
+    entries = archive.infolist()
+    if len(entries) > 100 or sum(entry.file_size for entry in entries) > MAX_ZIP_BYTES:
+        raise DocumentError("El ZIP supera los límites")
+    documents = []
+    for entry in entries:
+        if entry.is_dir():
+            continue
+        path = PurePosixPath(entry.filename.replace("\\", "/"))
+        if path.is_absolute() or ".." in path.parts:
+            raise DocumentError("El ZIP contiene una ruta insegura")
+        if path.suffix.lower() not in (".pdf", ".xml"):
+            continue
+        if entry.flag_bits & 1 or entry.file_size > MAX_FILE_BYTES:
+            raise DocumentError("El ZIP contiene un documento cifrado o demasiado grande")
+        if entry.file_size > max(entry.compress_size, 1) * 200:
+            raise DocumentError("La compresión del ZIP supera el límite")
+        documents.append((path.suffix.lower(), entry))
+    return documents
+
+
 def parse_document(
     data: bytes, source: str, ocr: PdfOcr | None = None,
     member_errors: list[tuple[str, str]] | None = None,
@@ -278,23 +300,7 @@ def parse_document(
     containers: list[DocumentError] = []
     try:
         with ZipFile(BytesIO(data)) as archive:
-            entries = archive.infolist()
-            if len(entries) > 100 or sum(entry.file_size for entry in entries) > MAX_ZIP_BYTES:
-                raise DocumentError("El ZIP supera los límites")
-            documents = []
-            for entry in entries:
-                if entry.is_dir():
-                    continue
-                path = PurePosixPath(entry.filename.replace("\\", "/"))
-                if path.is_absolute() or ".." in path.parts:
-                    raise DocumentError("El ZIP contiene una ruta insegura")
-                if path.suffix.lower() not in (".pdf", ".xml"):
-                    continue
-                if entry.flag_bits & 1 or entry.file_size > MAX_FILE_BYTES:
-                    raise DocumentError("El ZIP contiene un documento cifrado o demasiado grande")
-                if entry.file_size > max(entry.compress_size, 1) * 200:
-                    raise DocumentError("La compresión del ZIP supera el límite")
-                documents.append((path.suffix.lower(), entry))
+            documents = zip_documents(archive)
             xmls: list[tuple[str, set[str]]] = []
             for entry in [entry for suffix, entry in documents if suffix == ".xml"]:
                 parsed = _zip_member(archive, entry, source, ocr, failures, containers)

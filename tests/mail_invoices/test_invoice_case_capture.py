@@ -5,13 +5,14 @@ from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
+import pytest
 from openpyxl import Workbook
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from mail_invoices.case_capture import capture_cases, expected_fields
+from mail_invoices.case_capture import _pdfs, capture_cases, expected_fields
 from mail_invoices.mailbox import InboxCandidate, MailFolder, MessageDetail
 from mail_invoices.model_cases import FieldCase, FolderCase, load_cases, real_dir
 from mail_invoices.settings import MailSettings
@@ -144,6 +145,49 @@ def test_capture_writes_folder_and_field_cases_without_keeping_attachments(tmp_p
     assert not any(config.attachments_dir.iterdir())
     again = capture_cases(config, FakeMailbox(), tmp_path / "datos", date(2026, 12, 9), None)
     assert (again.folder_cases, again.field_cases, again.existing) == (0, 0, 4)
+
+
+def _damaged_zip() -> bytes:
+    """A ZIP whose PDF member's compressed data is corrupt."""
+    stream = BytesIO()
+    with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("factura.pdf", b"%PDF-1.4 " + b"texto " * 200)
+    data = bytearray(stream.getvalue())
+    start = data.index(b"factura.pdf") + len("factura.pdf")
+    data[start:start + 20] = b"\xff" * 20
+    return bytes(data)
+
+
+@pytest.mark.parametrize("data", [
+    zipped(**{f"f{index}_pdf": b"x" for index in range(101)}),  # more entries than a batch admits
+    zipped(**{"../fuera_pdf": b"x"}),  # unsafe path
+    _damaged_zip(),
+    b"no es zip",
+])
+def test_a_zip_a_batch_would_refuse_or_cannot_read_gives_no_pdf(tmp_path, data):
+    path = tmp_path / "adjunto.zip"
+    path.write_bytes(data)
+    assert list(_pdfs([path])) == []
+
+
+def test_only_the_pdfs_of_a_zip_within_the_limits_are_read(tmp_path, monkeypatch):
+    path = tmp_path / "adjunto.zip"
+    path.write_bytes(zipped(factura_pdf=b"%PDF", factura_xml=XML))
+    loose = tmp_path / "suelta.pdf"
+    loose.write_bytes(b"%PDF suelto")
+    assert list(_pdfs([path, loose])) == [("adjunto.zip:factura.pdf", b"%PDF"), ("suelta.pdf", b"%PDF suelto")]
+    monkeypatch.setattr("mail_invoices.case_capture.MAX_FILE_BYTES", 3)
+    assert list(_pdfs([path, loose])) == []
+
+
+def test_a_folder_case_keeps_only_what_the_model_reads(tmp_path):
+    config, mailbox = settings(tmp_path), FakeMailbox()
+    long_text = "Factura No. TEST-001 Example supplier SAS " + "relleno " * 400
+    mailbox.messages = {"m1": ("Salud", "f@proveedor.example", {"factura.pdf": text_pdf(long_text[:200])})}
+    mailbox.message = lambda identifier: MessageDetail(identifier, "f@proveedor.example", "Factura", "cuerpo " * 2000, "x")
+    capture_cases(config, mailbox, tmp_path / "datos", date(2026, 12, 9), None)
+    [case] = [case for case in load_cases(real_dir(tmp_path / "datos")) if isinstance(case, FolderCase)]
+    assert len(case.message.body) == 6000 and all(len(item["evidence"]) <= 1000 for item in case.message.invoices)
 
 
 def test_expected_fields_need_one_matching_invoice():

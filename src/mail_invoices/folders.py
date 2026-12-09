@@ -152,6 +152,19 @@ def _from_confirmed_suppliers(
     return FolderSuggestion(folder, "confirmed", f"tus decisiones anteriores con {names}")
 
 
+def model_view(message: IncomingMessage) -> IncomingMessage:
+    """Exactly what the model reads of a new message: nothing beyond these limits is sent."""
+    return IncomingMessage(
+        _clean(message.sender, 120), _clean(message.subject, 200),
+        _clean(message.supplier, 150), _clean(message.body, 6000),
+        tuple({
+            "supplier": _clean(invoice.get("supplier", ""), 200),
+            "descriptions": _clean(invoice.get("descriptions", ""), 1000),
+            "evidence": _clean(invoice.get("evidence", ""), 1000),
+        } for invoice in message.invoices[:10]),
+    )
+
+
 def suggest_folder(
     message: IncomingMessage,
     folders: Sequence[str],
@@ -183,22 +196,16 @@ def suggest_folder(
             if content_based else "Sin regla suficiente"
         )
         return FolderSuggestion(None, "none", reason)
+    seen = model_view(message)
     user = json.dumps(
         {
             "carpetas": sorted(available),
             "decisiones_confirmadas": _confirmed_examples(message, available, confirmed_examples),
             "correo_nuevo": {
-                "remitente": _clean(message.sender, 120),
-                "asunto": _clean(message.subject, 200),
-                "proveedor": _clean(message.supplier, 150),
-                "cuerpo": _clean(message.body, 6000),
+                "remitente": seen.sender, "asunto": seen.subject, "proveedor": seen.supplier, "cuerpo": seen.body,
                 "facturas": [
-                    {
-                        "proveedor": _clean(invoice.get("supplier", ""), 200),
-                        "conceptos": _clean(invoice.get("descriptions", ""), 1000),
-                        "texto": _clean(invoice.get("evidence", ""), 1000),
-                    }
-                    for invoice in message.invoices[:10]
+                    {"proveedor": invoice["supplier"], "conceptos": invoice["descriptions"], "texto": invoice["evidence"]}
+                    for invoice in seen.invoices
                 ],
             },
         },
