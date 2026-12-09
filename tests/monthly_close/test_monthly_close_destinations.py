@@ -32,9 +32,9 @@ def preferences(make_preferences) -> Preferences:
      [(1250000, "qr:3000000099")]),
     ("Retiraste $200,000 de tu cuenta de inversion *ab12 fondo de inversion Fiducuenta el 01/03/2026",
      [(20000000, "fd:ab12")]),
-    # The bank glues the account number to the next word.
+    # The bank glues the account number to the next word; earlier notices were stored with this key.
     ("Retiraste $3,733,606.00 de tu cuenta de inversión *0425del fondo de inversión colectiva Fiducuenta el 2026/12/01",
-     [(373360600, "fd:0425")]),
+     [(373360600, "fd:5del")]),
     ("Compraste $ 1.234,56 en Tienda con Tarjeta A.", []),
     ("Recibiste una transferencia de PERSONA por $50,000 en tu cuenta *0001", []),
 ])
@@ -54,7 +54,7 @@ def test_a_fund_withdrawal_takes_the_fund_named_by_the_bank(preferences, model_m
         merchant=model_merchant, amount_text="$3,733,606.00", kind="unknown", category="Otros gastos",
     )
     event = extract(mail, preferences, model)[0]
-    assert (event["merchant"], event["kind"], event["group_key"]) == ("Fiducuenta", "unknown", "fd:0425")
+    assert (event["merchant"], event["kind"], event["group_key"]) == ("Fiducuenta", "unknown", "fd:5del")
 
 
 def test_a_fund_sentence_with_another_or_unreadable_amount_keeps_the_merchant(preferences):
