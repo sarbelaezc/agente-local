@@ -13,6 +13,7 @@ from typing import Callable
 from monthly_close.extraction import EvidenceError, extract
 from monthly_close.model_cases import EVENT_FIELDS, Case, case_preferences
 from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
+from monthly_close.store import SPECIAL_CATEGORIES
 from shared.local_model import JsonModel, LocalModelError
 from shared.prompts import load_prompt
 
@@ -71,8 +72,17 @@ class Report:
 
 
 def with_panel_categories(case: Case, categories: dict[str, str]) -> Case:
-    """Replace each expected category by the one the panel stores for that movement, when it exists."""
-    events = [{**event, "category": categories.get(event.get("id"), event["category"])} for event in case.expected.events]
+    """Replace each expected category by the one the panel stores for that movement, when it exists.
+
+    A category a decision sets (an investment withdrawal, a cash withdrawal) is not one the
+    extraction can propose, so the captured category stays.
+    """
+    decided = set(SPECIAL_CATEGORIES.values())
+    events = [
+        {**event, "category": category if (category := categories.get(event.get("id"))) and category not in decided
+         else event["category"]}
+        for event in case.expected.events
+    ]
     return replace(case, expected=replace(case.expected, events=events))
 
 
