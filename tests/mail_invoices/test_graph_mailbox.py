@@ -558,7 +558,6 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     # Sender rules never impose an invoice destination and the stub model proposes nothing.
     assert result["folder"] is None and result["errors"] == ["enorme.zip: supera los 10 MB"]
     assert result["body_digest"] == sha256("Cuerpo de la factura FE-1".encode()).hexdigest()
-    assert [invoice["status"] for invoice in result["invoices"]] == ["not_registered"]
 
 
 def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path, monkeypatch):
@@ -735,7 +734,6 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
         return [(InvoiceCandidate(path.name, "d", "FE-1" if path.suffix == ".xml" else "", method=path.suffix[1:]), (), None)], []
 
     monkeypatch.setattr(workflow, "_extract_file", extract)
-    monkeypatch.setattr(classification, "InvoiceWorkbook", lambda *a: type("Book", (), {"registration_status": lambda *x, **k: "not_registered"})())
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
     settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
                             tesseract_executable=tmp_path / "missing.exe")
@@ -804,9 +802,6 @@ def classify(graph, tmp_path, monkeypatch):
     from mail_invoices.documents import InvoiceCandidate
 
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
-    monkeypatch.setattr(classification, "InvoiceWorkbook", lambda *a: SimpleNamespace(
-        registration_status=lambda *x, **k: "not_registered",
-    ))
     graph.attachments["m1"] = [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "a1", "name": "FE-1.xml", "size": 10}]
     graph.files = {"a1": b"<xml/>"}
 
@@ -846,7 +841,6 @@ def test_classification_opens_up_to_the_limit_and_flags_messages_without_attachm
 def test_a_message_that_fails_to_classify_is_reported_and_the_run_continues(classify):
     report = classify(error=ValueError("XML ilegible"))
     assert report["messages"][0]["errors"][-1] == "XML ilegible"
-    assert report["messages"][0]["eligible"] is False
 
 
 def test_a_downloaded_file_larger_than_the_limit_is_removed(classify, monkeypatch):
