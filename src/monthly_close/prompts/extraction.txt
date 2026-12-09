@@ -23,7 +23,7 @@ En cambio, "Compraste [monto] en [comercio] con tu tarjeta de credito [tarjeta]"
 es una compra que si debe extraerse. No excluyas un aviso solo por mencionar
 una tarjeta o sus ultimos digitos. Si no queda claro que se pago la deuda de
 la tarjeta, no lo supongas: usa unknown y dejalo para decision humana.
-No inventes una categoria para esos avisos. Extrae las salidas de dinero que
+Extrae las salidas de dinero que
 puedan ser gastos y el dinero recibido. Copia el monto literalmente, sin agregar ni quitar espacios,
 simbolos, separadores o decimales. Copia la categoria de la lista autorizada.
 amount_text debe ser una subcadena exacta del correo: no antepongas COP ni otra
