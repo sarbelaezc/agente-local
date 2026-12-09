@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import pytest
 
-from monthly_close.destinations import assign_destinations, notice_destinations
+from monthly_close.destinations import (
+    OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON, assign_destinations, notice_destinations,
+)
 from monthly_close.domain import Preferences
 from monthly_close.extraction import Mail, extract
 from monthly_close.store import Store
@@ -209,6 +211,78 @@ def test_qr_payment_to_a_key_that_is_not_own_is_never_an_own_transfer(preference
     assert own_key["kind"] == "own_transfer"
 
 
+def test_a_transfer_to_a_person_is_never_an_own_transfer(preferences):
+    """«desde tu cuenta» names where the money leaves from, not where it arrives."""
+    mail = notice("Transferiste $85.000 a PERSONA FICTICIA desde tu cuenta de ahorros *0222 el 12/10/2026.")
+    model = FakeExtractionModel(
+        merchant="PERSONA FICTICIA", amount_text="$85.000", kind="own_transfer", category="Otros gastos",
+    )
+    for own_accounts in (None, ["0222"], ["7788"]):
+        event = extract(mail, preferences, model, own_accounts)[0]
+        assert event["kind"] == "transfer"
+        assert "no es una cuenta tuya registrada" in event["reason"]
+
+
+def test_an_own_transfer_needs_a_registered_destination_the_notice_names(preferences):
+    mail = notice("Enviaste $300.000 desde tu cuenta de ahorros *0222 a la cuenta *7788. Fecha: 15/10/2026.")
+    model = FakeExtractionModel(
+        merchant="cuenta *7788", amount_text="$300.000", kind="own_transfer", category="Otros gastos",
+    )
+    assert extract(mail, preferences, model, ["7788"])[0]["kind"] == "own_transfer"
+    assert extract(mail, preferences, model, ["5555"])[0]["kind"] == "transfer"
+    assert extract(mail, preferences, model)[0]["kind"] == "transfer"
+    # The notice's destination decides even when the model copies the source account.
+    source_copied = FakeExtractionModel(
+        merchant="cuenta de ahorros *0222", amount_text="$300.000", kind="own_transfer", category="Otros gastos",
+    )
+    event = extract(mail, preferences, source_copied, ["7788"])[0]
+    assert (event["kind"], event["group_key"]) == ("own_transfer", "tr:7788")
+    # The merchant is the destination the notice names, as the fixed reader writes it.
+    assert event["merchant"] == "cuenta *7788"
+
+
+def test_the_source_account_never_makes_an_own_transfer(preferences):
+    """The model often copies the source account, which is usually a registered own one."""
+    to_person = notice("Transferiste $85.000 a PERSONA FICTICIA desde tu cuenta de ahorros *0222 el 12/10/2026.")
+    model = FakeExtractionModel(
+        merchant="cuenta de ahorros *0222", amount_text="$85.000", kind="own_transfer", category="Otros gastos",
+    )
+    assert extract(to_person, preferences, model, ["0222"])[0]["kind"] == "transfer"
+    qr = Mail(
+        "m-qr", SENDER, "Alertas", RECEIVED,
+        "Pagaste $ 1.234,56 por codigo QR desde tu cuenta *0222 a la llave 3000009999",
+    )
+    model = FakeExtractionModel(merchant="cuenta *0222", kind="own_transfer", category="Otros gastos")
+    event = extract(qr, preferences, model, ["0222"])[0]
+    assert (event["kind"], event["reason"]) == ("transfer", QR_NOT_OWN_REASON)
+
+
+def test_a_short_destination_number_keeps_the_merchant(preferences):
+    mail = notice("Enviaste $300.000 desde tu cuenta corriente *0222 a la cuenta *12. Fecha: 15/10/2026.")
+    model = FakeExtractionModel(
+        merchant="cuenta corriente *0222", amount_text="$300.000", kind="transfer", category="Otros gastos",
+    )
+    event = extract(mail, preferences, model)[0]
+    assert (event["merchant"], event["group_key"]) == ("cuenta corriente *0222", "tr:12")
+
+
+def test_a_current_account_source_still_finds_the_destination(preferences):
+    mail = notice("Enviaste $300.000 desde tu cuenta corriente *0222 a la cuenta *7788. Fecha: 15/10/2026.")
+    model = FakeExtractionModel(
+        merchant="cuenta corriente *0222", amount_text="$300.000", kind="transfer", category="Otros gastos",
+    )
+    event = extract(mail, preferences, model)[0]
+    assert (event["merchant"], event["group_key"]) == ("cuenta *7788", "tr:7788")
+
+
+def test_a_transfer_merchant_that_names_the_destination_is_kept(preferences):
+    mail = notice("Enviaste $300.000 desde tu cuenta de ahorros *0222 a la cuenta *7788. Fecha: 15/10/2026.")
+    model = FakeExtractionModel(
+        merchant="la cuenta *7788", amount_text="$300.000", kind="transfer", category="Otros gastos",
+    )
+    assert extract(mail, preferences, model)[0]["merchant"] == "la cuenta *7788"
+
+
 def test_stored_qr_own_transfers_become_transfers_keeping_the_decision(preferences, tmp_path):
     path = tmp_path / "close.sqlite3"
     store = Store(path)
@@ -219,12 +293,17 @@ def test_stored_qr_own_transfers_become_transfers_keeping_the_decision(preferenc
         {**titular1_row("f", 200, kind="own_transfer"), "group_key": "qr:9966", "decision": "family"},
         {**titular1_row("o", 300, kind="own_transfer"), "group_key": "qr:3000000099"},
         {**titular1_row("t", 400, kind="own_transfer"), "group_key": "tr:5555"},
+        {**titular1_row("r", 500, kind="own_transfer"), "group_key": "tr:3000000099"},
+        {**titular1_row("n", 600, kind="own_transfer")},
     ])
     rows = {row["id"]: row for row in Store(path).state()["transactions"]}
     assert {key: (row["kind"], row["decision"]) for key, row in rows.items()} == {
         "q": ("transfer", None), "f": ("transfer", "family"),
-        "o": ("own_transfer", None), "t": ("own_transfer", None),
+        "o": ("own_transfer", None), "t": ("transfer", None),
+        "r": ("own_transfer", None), "n": ("own_transfer", None),
     }
+    assert rows["q"]["reason"] == QR_NOT_OWN_REASON
+    assert rows["t"]["reason"] == OWN_NOT_REGISTERED_REASON
     Store(path).decide("q", "personal", "Otros gastos")
     assert {row["id"]: row["decision"] for row in Store(path).state()["transactions"]}["q"] == "personal"
 

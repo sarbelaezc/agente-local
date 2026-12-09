@@ -10,7 +10,9 @@ from datetime import date, datetime
 
 from shared.local_model import JsonModel, PromptTooLongError
 from shared.prompts import load_prompt
-from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations
+from monthly_close.destinations import (
+    OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON, assign_destinations, notice_destinations,
+)
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
     INCOME_CATEGORIES, KINDS, NON_EXPENSES, Preferences, amount_minor, clean_text,
@@ -239,11 +241,36 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
     return list(proposals.values())
 
 
+def _destination_merchant(kind: str, merchant: str, minor: int, destinations: list[tuple[int, str]]) -> str:
+    """The account a transfer goes to, when the notice states it for this amount.
+
+    The model sometimes copies the source account («desde tu cuenta de ahorros *N»);
+    the destination read from the notice's fixed sentence is the evidence, written
+    as the fixed reader writes it.
+    """
+    if kind not in ("transfer", "own_transfer"):
+        return merchant
+    keys = {key for amount, key in destinations if amount == minor and key.startswith("tr:")}
+    digits = keys.pop().split(":", 1)[1][-4:] if len(keys) == 1 else ""
+    return "cuenta *" + digits if len(digits) == 4 and digits not in merchant else merchant
+
+
+def _registered_destination(event: dict, own: set[str]) -> bool:
+    """Whether the destination the notice states is a registered own account.
+
+    Only the key read from the notice counts: the merchant may be the source account,
+    which is usually the person's own.
+    """
+    key = event.get("group_key") or ""
+    return ":" in key and key.split(":", 1)[1][-4:] in own
+
+
 def _mark_own_transfers(events: list[dict], own_accounts: list[str] | None) -> list[dict]:
     """A transfer to one of the person's own accounts is money moved, not spent.
 
-    The model may also call a QR payment an own transfer because the notice names the
-    payer; a QR key that is not a registered own account is a payment to someone else.
+    Only a destination registered as the person's own makes an own transfer. The model
+    may call a transfer own because the notice says «desde tu cuenta» or names the payer;
+    any other destination is money sent to someone else, pending for the person.
     """
     own = set(own_accounts or [])
     for event in events:
@@ -251,9 +278,9 @@ def _mark_own_transfers(events: list[dict], own_accounts: list[str] | None) -> l
         if event["kind"] == "transfer" and key.startswith("tr:") and key[-4:] in own:
             event["kind"] = "own_transfer"
             event["reason"] = "Transferencia a una cuenta tuya registrada: confirma que no cuenta."
-        elif event["kind"] == "own_transfer" and key.startswith("qr:") and key[-4:] not in own:
+        elif event["kind"] == "own_transfer" and not _registered_destination(event, own):
             event["kind"] = "transfer"
-            event["reason"] = QR_NOT_OWN_REASON
+            event["reason"] = QR_NOT_OWN_REASON if key.startswith("qr:") else OWN_NOT_REGISTERED_REASON
     return events
 
 
@@ -611,6 +638,7 @@ def _proposals(
         raise ValueError("Ollama no devolvio una lista valida de movimientos.")
     proposals = []
     fingerprints: set[str] = set()
+    destinations = notice_destinations(source)
     for event in events:
         if not isinstance(event, dict):
             raise ValueError("Movimiento de Ollama invalido.")
@@ -684,6 +712,7 @@ def _proposals(
             # that is not a real amount is missing evidence: queue the notice for review
             # instead of stopping the whole scan.
             raise EvidenceError("amount_text") from exc
+        merchant = _destination_merchant(kind, merchant, minor, destinations)
         identity = json.dumps([day, merchant, account, minor, currency], ensure_ascii=False)
         if identity in fingerprints:
             raise ValueError("Dos movimientos indistinguibles en un correo; revisar el hilo.")

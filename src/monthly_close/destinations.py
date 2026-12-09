@@ -14,11 +14,15 @@ from monthly_close.domain import amount_minor
 QR_NOT_OWN_REASON = (
     "Pago por QR a una llave que no es una cuenta tuya registrada: confirma si es gasto personal o familiar."
 )
+OWN_NOT_REGISTERED_REASON = (
+    "Transferencia a un destino que no es una cuenta tuya registrada: confirma si es gasto "
+    "personal, familiar o no cuenta."
+)
 AMOUNT = r"(?P<amount>\$\s?\d[\d.,]*\d|\$\s?\d)"
 ACCOUNT = r"\*?\s?\d[\d\s]*?"
 PATTERNS = (
     ("tr", re.compile(
-        r"(?:transferiste|enviaste)\s+" + AMOUNT + r"(?:\s+por\s+qr)?\s+desde\s+tu\s+cuenta\s+"
+        r"(?:transferiste|enviaste)\s+" + AMOUNT + r"(?:\s+por\s+qr)?\s+desde\s+tu\s+cuenta\s+(?:(?:de\s+)?\w+\s+)?"
         + ACCOUNT + r"\s+a\s+la\s+cuenta\s+(?P<key>\*?\s?\d[\d\s]*\d)(?=[\s,.]|$)",
         re.IGNORECASE,
     )),

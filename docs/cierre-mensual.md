@@ -500,6 +500,17 @@ local):
   ejemplo, porque el aviso nombra a quien paga), queda como transferencia pendiente,
   que admite Gasto personal. Al abrir el cierre se corrigen igual los ya guardados,
   sin cambiar su decisión, y cada cambio queda en la auditoría.
+- Lo mismo vale para cualquier aviso: solo queda como transferencia propia si el
+  destino que el aviso escribe («a la cuenta *N», «a la llave K») termina en una
+  cuenta registrada del titular; la cuenta de origen («desde tu cuenta *N») no
+  cuenta. «Transferiste $X a NOMBRE desde tu cuenta…» o una cuenta no registrada
+  quedan como transferencia pendiente para que decidas. Al abrir el cierre se
+  corrigen igual las transferencias propias ya guardadas con destino de cuenta no
+  registrado, sin cambiar su decisión; las que no tienen destino legible quedan como
+  están.
+- Si el aviso dice a qué cuenta se envió («… a la cuenta *N»), el comercio de esa
+  transferencia es «cuenta *N» (los cuatro últimos dígitos), como en la frase fija,
+  aunque Ollama haya copiado la cuenta de origen.
 
 **Destino completo.** Cada aviso guarda el destino del pago al importarse, con
 la cuenta o la llave Bre-B o QR completa (o los dígitos que el aviso escriba).
@@ -1374,6 +1385,7 @@ etiquetas principales:
 | `group-rule-key-backfill` | Regla de un destino pasada de la llave corta a la completa |
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
+| `tr-not-own-transfer` | Transferencia guardada como propia hacia una cuenta no registrada, vuelta transferencia |
 | `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
 | `card-from-notice` | Número de la tarjeta de un movimiento importado antes de guardar las tarjetas, tomado de su aviso al releerlo |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
@@ -1436,6 +1448,12 @@ archivos de la carpeta nunca se tocan.
   categoría pasó de 46 % a 71 % y los aprobados de 13 a 20 (9 casos mejoraron y
   2 empeoraron); el resto de campos no cambió. En los 27 sintéticos, que no
   tienen historial, 20 aprobados y categoría 83 %, como antes.
+- Limpieza del prompt de extracción y validaciones de transferencias (2026-12-08),
+  cada cambio medido por separado: en los 27 sintéticos, de 20 a 24 aprobados
+  (comercio, tipo y cuenta 100 %; categoría 87 %); los 3 que fallan son de
+  categoría. En los 28 reales, 20 aprobados como antes, sin ningún caso nuevo
+  fallido. Una reescritura completa del prompt empeoraba: con qwen2.5:7b el orden
+  y el énfasis de las reglas pesan, así que se cambia de a una regla.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator
 
 from shared.local_panel import remote_device
-from monthly_close.destinations import QR_NOT_OWN_REASON
+from monthly_close.destinations import OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON
 from monthly_close.statements import TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, MONTH, NON_EXPENSES,
@@ -236,7 +236,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
             self._migrate_owner_keys(db, previous_keys or {})
-            self._reclassify_qr_own_transfers(db)
+            self._reclassify_unregistered_own_transfers(db)
         self._prune_backups()
 
     def _migrate_owner_keys(self, db: sqlite3.Connection, previous_keys: dict[str, str]) -> None:
@@ -301,23 +301,28 @@ class Store(CreditLedgerMixin, StatementsMixin):
             except PermissionError:
                 continue  # open elsewhere; the next start removes it
 
-    def _reclassify_qr_own_transfers(self, db: sqlite3.Connection) -> int:
-        """Turn QR payments the model called own transfers back into transfers.
+    def _reclassify_unregistered_own_transfers(self, db: sqlite3.Connection) -> int:
+        """Turn own transfers to a destination that is not a registered own account into transfers.
 
-        Only a QR key that is not a registered account of the same owner changes; the
-        decision, amount and category stay, and each change is audited.
+        Only rows with a QR (``qr:``) or account (``tr:``) destination change: without a
+        readable destination nothing can be checked. The decision, amount and category
+        stay, and each change is audited.
         """
         rows = db.execute(
-            """SELECT id FROM transactions t WHERE kind='own_transfer' AND group_key LIKE 'qr:%'
+            """SELECT id, group_key FROM transactions t WHERE kind='own_transfer'
+            AND (group_key LIKE 'qr:%' OR group_key LIKE 'tr:%')
             AND NOT EXISTS (SELECT 1 FROM owner_accounts a
                 WHERE a.owner=t.owner AND a.suffix=substr(t.group_key, -4))""",
         ).fetchall()
         for row in rows:
+            qr = row["group_key"].startswith("qr:")
             db.execute(
                 "UPDATE transactions SET kind='transfer', reason=? WHERE id=?",
-                (QR_NOT_OWN_REASON, row["id"]),
+                (QR_NOT_OWN_REASON if qr else OWN_NOT_REGISTERED_REASON, row["id"]),
             )
-            self._audit(db, "qr-not-own-transfer", row["id"], "own_transfer -> transfer")
+            self._audit(
+                db, "qr-not-own-transfer" if qr else "tr-not-own-transfer", row["id"], "own_transfer -> transfer",
+            )
         return len(rows)
 
     def _backup(self, db: sqlite3.Connection) -> Path:
