@@ -210,13 +210,14 @@ def test_cli_defaults_to_a_thirty_day_preview(settings, monkeypatch):
     assert calls == [(settings, 30, False)]
 
 
-@pytest.mark.parametrize("arguments", [
-    ["--process-invoice-batch", "--apply"],
-    ["--scan-inbox", "--older-than-days", "10"],
-    ["--cleanup-batches", "--older-than-days", "-1"],
+@pytest.mark.parametrize("arguments,message", [
+    (["--process-invoice-batch", "--apply"], "requieren --cleanup-batches"),
+    (["--login", "--older-than-days", "10"], "requieren --cleanup-batches"),
+    (["--cleanup-batches", "--older-than-days", "-1"], "entre 0 y 3650"),
 ])
-def test_cli_rejects_cleanup_options_out_of_place(monkeypatch, arguments):
+def test_cli_rejects_cleanup_options_out_of_place(monkeypatch, capsys, arguments, message):
     monkeypatch.setattr("sys.argv", ["mail-invoices", *arguments])
     with pytest.raises(SystemExit) as error:
         main.main()
     assert error.value.code == 2
+    assert message in capsys.readouterr().err
