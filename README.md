@@ -188,7 +188,7 @@ que apunten a `.local` (ver [Carpeta de datos](docs/configuracion.md#11-carpeta-
 | `.local\configuracion.yaml` | La configuración de las dos funcionalidades ([archivos de configuración](docs/configuracion.md#archivos-de-configuración)) |
 | `.local\secretos.yaml` | Solo si el cierre lee extractos: la contraseña de los extractos de cada titular |
 | `.local\MonthlyCloseAgent\` | `close.sqlite3` (movimientos, decisiones, reglas y auditoría) y sus 3 copias más recientes, sesiones de Microsoft y Google, `invesbot\` (los informes PDF de Invesbot, en una carpeta por titular), `last-close.txt` y `eval\` (los casos reales guardados con `-SaveCases` y los resultados de `evaluate-model`) |
-| `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes) y `tessdata` |
+| `.local\MailInvoiceAgent\` | Sesión de Microsoft o de Gmail de facturas, estados de lotes, decisiones de carpetas, copias del Excel (las 5 más recientes), `tessdata` y `attachments\` (los adjuntos de la ejecución en curso, que se borran al terminar) |
 | `.local\red-local\` | Solo si usas `-Red`: el certificado de la red de casa y su clave, el certificado del servidor y los dispositivos emparejados de cada panel (solo un resumen de su sesión) |
 | `…\logs\` (en cada carpeta) | Un registro por ejecución; se conservan los 10 más recientes |
 

@@ -26,6 +26,11 @@ def _path(value: str) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+def default_attachments_dir() -> Path:
+    """Where each run downloads its attachments (and deletes them): inside the local data folder."""
+    return data_root() / "MailInvoiceAgent" / "attachments"
+
+
 @dataclass(frozen=True)
 class MailSettings:
     """Invoice settings. With provider "graph", graph_client_id is the Azure app shared with
@@ -46,7 +51,7 @@ class MailSettings:
     # Exact addresses or "@domain" whose mail is never an invoice to register, such as
     # foreign receipts in another currency; they are filed by hand.
     excluded_senders: tuple[str, ...] = ()
-    attachments_dir: Path = Path("tmp")
+    attachments_dir: Path = field(default_factory=default_attachments_dir)
     approver: str = ""
     provider: str = "graph"
     gmail_client_secrets: Path | None = None
@@ -115,7 +120,7 @@ def load_settings(path: Path) -> MailSettings:
         tessdata_dir=_path(str(tessdata)) if tessdata else None,
         ocr_languages=str(ocr.get("languages", "spa+eng")),
         folder_rules={str(key): str(value) for key, value in rules.items()},
-        attachments_dir=_path(str(raw.get("attachments_dir", "tmp"))),
+        attachments_dir=_path(str(raw["attachments_dir"])) if raw.get("attachments_dir") else default_attachments_dir(),
         approver=" ".join(str(raw.get("approver") or "").split())[:100],
         excluded_senders=_excluded_senders(raw.get("excluded_senders")),
         provider=provider,

@@ -34,7 +34,8 @@ invoices:
   backup_dir: ".local\\MailInvoiceAgent\\Backups"
   sheet: Hoja1
   approver: ""
-  attachments_dir: tmp
+  # Adjuntos de cada ejecución (se borran al terminar); por defecto .local\MailInvoiceAgent\attachments
+  # attachments_dir: ".local\\MailInvoiceAgent\\attachments"
   ocr:
     tesseract_executable: "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
     tessdata_dir: ".local\\MailInvoiceAgent\\tessdata"

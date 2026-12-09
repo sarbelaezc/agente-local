@@ -397,8 +397,9 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |
 
-Los adjuntos solo existen durante la ejecución y se borran al terminar, cancelar
-o fallar. No se guardan cuerpos completos. Las dos bases contienen datos
+Los adjuntos se descargan en `.local\MailInvoiceAgent\attachments` (o en
+`invoices.attachments_dir`), solo existen durante la ejecución y se borran al
+terminar, cancelar o fallar. No se guardan cuerpos completos. Las dos bases contienen datos
 personales: no las subas a Git.
 
 ## Estado

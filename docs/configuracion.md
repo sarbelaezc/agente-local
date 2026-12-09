@@ -472,7 +472,7 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    | `ocr` | Ruta de Tesseract, de `tessdata` e idiomas (`spa+eng`) |
    | `excluded_senders` | Direcciones exactas o `@dominio` cuyos correos nunca son facturas para registrar (por ejemplo, recibos en USD, porque el libro solo admite COP). Se archivan a mano |
    | `folder_rules` | Opcional. Carpeta por remitente exacto o `@dominio`; solo se usa cuando un correo no trae contenido que analizar |
-   | `attachments_dir` | Carpeta temporal de adjuntos; cada ejecución borra lo suyo |
+   | `attachments_dir` | Opcional. Carpeta temporal de adjuntos (por defecto `.local\MailInvoiceAgent\attachments`); cada ejecución borra lo suyo |
 
    `ollama`, `graph_client_id` y `graph_authority` dentro de `invoices` detienen
    el comando: van en las secciones compartidas. Las rutas relativas se resuelven
