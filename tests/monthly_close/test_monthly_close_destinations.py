@@ -32,11 +32,65 @@ def preferences(make_preferences) -> Preferences:
      [(1250000, "qr:3000000099")]),
     ("Retiraste $200,000 de tu cuenta de inversion *ab12 fondo de inversion Fiducuenta el 01/03/2026",
      [(20000000, "fd:ab12")]),
+    # The bank glues the account number to the next word; earlier notices were stored with this key.
+    ("Retiraste $3,733,606.00 de tu cuenta de inversión *0425del fondo de inversión colectiva Fiducuenta el 2026/12/01",
+     [(373360600, "fd:5del")]),
     ("Compraste $ 1.234,56 en Tienda con Tarjeta A.", []),
     ("Recibiste una transferencia de PERSONA por $50,000 en tu cuenta *0001", []),
 ])
 def test_destination_is_read_only_from_fixed_sentences(text, expected):
     assert notice_destinations(text) == expected
+
+
+@pytest.mark.parametrize("model_merchant", [
+    "fondo de inversión colectiva Fiducuenta", "Fiducuenta", "Bancolombia",
+])
+def test_a_fund_withdrawal_takes_the_fund_named_by_the_bank(preferences, model_merchant):
+    mail = notice(
+        "Novedades en tu inversión. Retiraste $3,733,606.00 de tu cuenta de inversión *0425del fondo "
+        "de inversión colectiva Fiducuenta el 2026/12/01 a las 12:10:05."
+    )
+    model = FakeExtractionModel(
+        merchant=model_merchant, amount_text="$3,733,606.00", kind="unknown", category="Otros gastos",
+    )
+    event = extract(mail, preferences, model)[0]
+    assert (event["merchant"], event["kind"], event["group_key"]) == ("Fiducuenta", "unknown", "fd:5del")
+
+
+def test_a_fund_sentence_with_another_or_unreadable_amount_keeps_the_merchant(preferences):
+    mail = notice(
+        "Retiraste $1,23,4 de tu cuenta de inversión *0425del fondo de inversión colectiva Fiducuenta "
+        "el 2026/12/01. Saldo retirado: $500.000."
+    )
+    model = FakeExtractionModel(merchant="Fiducuenta", amount_text="$500.000", kind="unknown", category="Otros gastos")
+    assert extract(mail, preferences, model)[0]["merchant"] == "Fiducuenta"
+    other = notice(
+        "Retiraste $300.000 de tu cuenta de inversión *0425del fondo de inversión colectiva Fiducuenta "
+        "el 2026/12/01. Ajuste: $500.000 de tu fondo."
+    )
+    model = FakeExtractionModel(merchant="tu fondo", amount_text="$500.000", kind="unknown", category="Otros gastos")
+    assert extract(other, preferences, model)[0]["merchant"] == "tu fondo"
+
+
+@pytest.mark.parametrize(("sentence", "model_merchant"), [
+    ("Recibiste un pago de Nomina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "Nomina de EMPRESA FICTICIA SAS"),
+    ("Recibiste un pago de Nómina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "Bancolombia"),
+    ("Recibiste un pago PROVEEDOR de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "PROVEEDOR de EMPRESA FICTICIA SAS"),
+    ("Recibiste un pago proveedor de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "PROVEEDOR"),
+])
+def test_a_received_payment_takes_the_payer_named_by_the_bank(preferences, sentence, model_merchant):
+    mail = notice(f"Bancolombia te informa. {sentence} el 01/03/2026 a las 10:00.")
+    model = FakeExtractionModel(merchant=model_merchant, amount_text="$2,500,000", kind="income", category="Nómina")
+    assert extract(mail, preferences, model)[0]["merchant"] == "EMPRESA FICTICIA SAS"
+
+
+def test_a_payment_sentence_with_another_amount_keeps_the_merchant(preferences):
+    mail = notice(
+        "Recibiste un pago de Nomina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001. "
+        "Ajuste de $40,000 de PERSONA FICTICIA."
+    )
+    model = FakeExtractionModel(merchant="PERSONA FICTICIA", amount_text="$40,000", kind="income", category="Otros ingresos")
+    assert extract(mail, preferences, model)[0]["merchant"] == "PERSONA FICTICIA"
 
 
 def test_ambiguous_destination_is_left_empty():

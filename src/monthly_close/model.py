@@ -33,7 +33,7 @@ SCHEMA = {
 }
 
 
-SUGGEST_SYSTEM = load_prompt("monthly_close", "category_suggestion.txt")
+SUGGEST_SYSTEM = load_prompt("monthly_close", "category_suggestion.md")
 # The examples travel as data (confirmed_examples) without being named in the instruction:
 # measured on real decisions, naming them made the model answer nothing when there were none,
 # and did not improve accuracy when there were.

@@ -7,9 +7,6 @@ from monthly_close.graph_client import GraphClient, GraphError
 from shared import gmail_auth
 from shared.mail_api import GMAIL_QUOTA_WAITS, GMAIL_ROOT, gmail_quota_exceeded, gmail_quota_wait, is_gmail_url
 
-# Read-only: this scope cannot send, label, archive or delete messages.
-SCOPES = [gmail_auth.READONLY]
-
 
 class GmailError(GraphError):
     """Gmail failure; the CLI stops the same way as for Microsoft Graph."""

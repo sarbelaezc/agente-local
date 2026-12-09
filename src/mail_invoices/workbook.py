@@ -51,6 +51,16 @@ class ReviewedInvoice:
 
 
 @dataclass(frozen=True)
+class RegisteredRow:
+    """An invoice already in the workbook, as the person approved it."""
+
+    legal_name: str
+    issued: date
+    amount: Decimal
+    number: str
+
+
+@dataclass(frozen=True)
 class RecordResult:
     number: str
     row: int
@@ -107,7 +117,7 @@ def _rows_with_number(sheet: Worksheet, legal_name: str, number: str) -> list[in
     ]
 
 
-def _place(sheet: Worksheet, invoice: ReviewedInvoice, restore_amount_format: bool) -> tuple[RecordResult, str | None]:
+def _place(sheet: Worksheet, invoice: ReviewedInvoice) -> tuple[RecordResult, str | None]:
     """Put one reviewed invoice in the sheet: its existing row, a confirmed historical row or a new one.
 
     Returns the result and the amount format the saved row must have (None when it is not checked).
@@ -121,13 +131,7 @@ def _place(sheet: Worksheet, invoice: ReviewedInvoice, restore_amount_format: bo
             raise WorkbookError("El número de factura coincide, pero su fecha o valor no")
         if _normalized(sheet.cell(row, 2).value) != _normalized(invoice.company):
             raise WorkbookError("El número de factura coincide, pero su empresa aprobada no")
-        if not restore_amount_format:
-            return RecordResult(invoice.number, row, False), None
-        previous_format = _previous_amount_format(sheet, row)
-        sheet.cell(row, 5).number_format = previous_format
-        return RecordResult(invoice.number, row, False), previous_format
-    if restore_amount_format:
-        raise WorkbookError("Restaurar el formato requiere una factura existente que coincida exactamente")
+        return RecordResult(invoice.number, row, False), None
     legacy = [
         row for row in range(3, sheet.max_row + 1)
         if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
@@ -193,6 +197,27 @@ class InvoiceWorkbook:
                 row for row in range(3, sheet.max_row + 1)
                 if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
             )
+        finally:
+            workbook.close()
+
+    def registered_rows(self) -> list[RegisteredRow]:
+        """Every row with a supplier, a date and a numeric amount; read-only.
+
+        Older rows have no invoice number: their number is empty.
+        """
+        workbook = _open(self.path)
+        try:
+            sheet = self._sheet(workbook)
+            rows = []
+            for row in range(3, sheet.max_row + 1):
+                legal_name = " ".join(str(sheet.cell(row, 3).value or "").split())
+                issued = _cell_date(sheet.cell(row, 4).value)
+                amount = sheet.cell(row, 5).value
+                if not legal_name or issued is None or isinstance(amount, bool) or not isinstance(amount, (int, float, Decimal)):
+                    continue
+                number = " ".join(str(sheet.cell(row, 6).value or "").split())
+                rows.append(RegisteredRow(legal_name, issued, Decimal(str(amount)), number))
+            return rows
         finally:
             workbook.close()
 
@@ -263,9 +288,7 @@ class InvoiceWorkbook:
             except OSError:
                 continue
 
-    def record(
-        self, invoices: list[ReviewedInvoice], *, restore_amount_format: bool = False,
-    ) -> list[RecordResult]:
+    def record(self, invoices: list[ReviewedInvoice]) -> list[RecordResult]:
         """Commit only reviewed records, with backup, conflict detection and verification."""
         if not invoices:
             raise WorkbookError("No hay facturas aprobadas para registrar")
@@ -293,7 +316,7 @@ class InvoiceWorkbook:
             results = []
             expected_formats: dict[int, str] = {}
             for invoice in invoices:
-                result, amount_format = _place(sheet, invoice, restore_amount_format)
+                result, amount_format = _place(sheet, invoice)
                 if amount_format is not None:
                     expected_formats[result.row] = amount_format
                 results.append(result)

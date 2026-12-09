@@ -574,7 +574,7 @@ def test_gmail_session_is_required_and_only_read_only_scopes_are_kept(tmp_path):
 
     with pytest.raises(gmail_auth.GoogleAuthError, match="gmail.readonly"):
         gmail_auth._only_scope(Credentials(), gmail_auth.READONLY)
-    Credentials.granted_scopes = list(gmail_client.SCOPES)
+    Credentials.granted_scopes = [gmail_auth.READONLY]
     gmail_auth._only_scope(Credentials(), gmail_auth.READONLY)
 
 

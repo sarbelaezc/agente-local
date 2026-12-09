@@ -770,19 +770,17 @@ class Store(CreditLedgerMixin, StatementsMixin):
     def decide(
         self, event_id: str, decision: str, category: str | None = None, *,
         currency: str | None = None, exchange_rate: str | None = None, rule: str | None = None,
-        audit: tuple[str, str] | None = None,
     ) -> None:
         """Record a decision (by the user, or by one of their rules) and an optional USD/COP rate.
 
-        A person deciding one movement also confirms its category; audit names a
-        non-interactive origin such as an approved import, which confirms nothing.
+        A person deciding one movement also confirms its category; a rule confirms nothing.
         """
         with self.connect() as db:
             self._decide(
                 db, event_id, decision, category, currency=currency,
-                exchange_rate=exchange_rate, rule=rule, audit=audit,
+                exchange_rate=exchange_rate, rule=rule,
             )
-            if rule is None and audit is None:
+            if rule is None:
                 db.execute("UPDATE transactions SET category_uncertain=0 WHERE id=?", (event_id,))
             self._sync_payroll_income(db)
 

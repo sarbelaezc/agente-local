@@ -200,7 +200,8 @@ def test_the_client_id_step_is_told_by_error_type_not_by_message(tmp_path, monke
 
 def _check_config(monkeypatch, config: Path) -> int:
     monkeypatch.setattr(invoice_diagnosis.first_missing, "__defaults__", (ANSWERS_OK,))
-    monkeypatch.setattr("sys.argv", ["mail-invoices", "--check-config", "--config", str(config)])
+    monkeypatch.setattr(main, "config_path", lambda: config)
+    monkeypatch.setattr("sys.argv", ["mail-invoices", "--check-config"])
     return main.main()
 
 

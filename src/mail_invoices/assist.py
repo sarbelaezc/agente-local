@@ -18,7 +18,7 @@ MONTHS = (
     "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 )
 
-SYSTEM_PROMPT = load_prompt("mail_invoices", "invoice_fields.txt")
+SYSTEM_PROMPT = load_prompt("mail_invoices", "invoice_fields.md")
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,8 @@ def _ground_currency(value: object, text: str) -> str:
     return "COP" if re.search(r"\bCOP\b|\bpesos\b", text, flags=re.I) else ""
 
 
-def _grounded(field: str, value: object, text: str) -> object:
+def grounded(field: str, value: object, text: str) -> object:
+    """The value as the workbook keeps it, only if it can be found in the text; else empty."""
     grounders = {
         "number": _ground_number,
         "legal_name": _ground_legal_name,
@@ -108,6 +109,11 @@ def _grounded(field: str, value: object, text: str) -> object:
         "currency": _ground_currency,
     }
     return grounders[field](value, text)
+
+
+def ask_fields(text: str, model: JsonModel) -> dict[str, Any]:
+    """The model's untrusted answer for the five fields of this document text."""
+    return model.complete_json(SYSTEM_PROMPT, f"<documento>\n{text}\n</documento>")
 
 
 def complete_candidate(candidate: InvoiceCandidate, model: JsonModel) -> AssistResult:
@@ -119,15 +125,14 @@ def complete_candidate(candidate: InvoiceCandidate, model: JsonModel) -> AssistR
     missing = candidate.missing_fields
     if candidate.method == "xml" or not missing or not candidate.evidence.strip():
         return AssistResult(candidate)
-    user = f"<documento>\n{candidate.evidence}\n</documento>"
-    answer: dict[str, Any] = model.complete_json(SYSTEM_PROMPT, user)
+    answer = ask_fields(candidate.evidence, model)
     updates: dict[str, object] = {}
     rejected = []
     for field in missing:
         proposed = answer.get(field)
         if proposed in (None, ""):
             continue
-        value = _grounded(field, proposed, candidate.evidence)
+        value = grounded(field, proposed, candidate.evidence)
         if value:
             updates[field] = value
         else:

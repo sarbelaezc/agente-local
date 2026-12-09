@@ -1,1 +1,1 @@
-src/*/prompts/*.txt text eol=lf
+src/*/prompts/*.md text eol=lf

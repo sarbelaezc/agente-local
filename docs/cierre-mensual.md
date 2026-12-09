@@ -511,6 +511,11 @@ local):
 - Si el aviso dice a qué cuenta se envió («… a la cuenta *N»), el comercio de esa
   transferencia es «cuenta *N» (los cuatro últimos dígitos), como en la frase fija,
   aunque Ollama haya copiado la cuenta de origen.
+- En un aviso de un solo movimiento, el comercio sale de la frase fija del banco
+  cuando dice el mismo monto: el fondo en «Retiraste $X de tu cuenta de inversión
+  *N del fondo de inversión colectiva F» y quien paga en «Recibiste un pago de
+  Nomina de X por $Y» o «Recibiste un pago PROVEEDOR de X por $Y», aunque Ollama
+  haya escrito «Nomina de X» o «PROVEEDOR».
 
 **Destino completo.** Cada aviso guarda el destino del pago al importarse, con
 la cuenta o la llave Bre-B o QR completa (o los dígitos que el aviso escriba).
@@ -987,7 +992,9 @@ Un caso real nace sin confirmar: lo que extrajo el modelo es solo una propuesta.
 Para confirmarlo, abre su archivo, corrige el resultado esperado hasta que sea
 lo correcto y pon `"confirmed": true`. Las categorías esperadas de un caso real
 se toman de la categoría que el panel tiene hoy para ese movimiento, cuando
-existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
+existe: el `id` de cada evento esperado es el vínculo con el panel. Las
+categorías que pone una decisión («Inversiones», «Retiros de inversión»,
+«Retiro en efectivo») no se toman, porque la extracción no puede proponerlas. Una vez
 que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
 panel ya no lo reemplaza.
 
@@ -1430,30 +1437,24 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
-- Evaluación del modelo (2026-12-08), corrida real con qwen2.5:7b y los 27 casos
-  sintéticos: 20 aprobados; acierto por campo en los 22 casos con modelo:
-  resultado 100 %, cantidad 100 %, comercio 95 %, monto 100 %, moneda 100 %, día
-  100 %, tipo 95 %, categoría 82 %, cuenta 91 %; los 5 casos del lector fijo
-  aprobados; idénticos en dos corridas; el aviso demasiado largo pasó a revisión
-  como `length`.
-- Captura y evaluación de casos reales (2026-12-08): `import -SaveCases` sobre una
-  copia temporal de los datos, con los avisos de diciembre marcados como no
-  leídos, guardó 28 casos que llegaron a Ollama; la base real no cambió. Sin
-  confirmar, 13 aprobados: resultado, cantidad, monto, moneda, día, tipo y cuenta
-  100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
-  panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
-  la que propone el modelo, casi siempre «Compras».
-- Categoría de las compras de avisos con tus reglas y decisiones (2026-12-08):
-  sobre los mismos 28 casos reales, con tu historial sin el propio aviso, la
-  categoría pasó de 46 % a 71 % y los aprobados de 13 a 20 (9 casos mejoraron y
-  2 empeoraron); el resto de campos no cambió. En los 27 sintéticos, que no
-  tienen historial, 20 aprobados y categoría 83 %, como antes.
-- Limpieza del prompt de extracción y validaciones de transferencias (2026-12-08),
-  cada cambio medido por separado: en los 27 sintéticos, de 20 a 24 aprobados
-  (comercio, tipo y cuenta 100 %; categoría 87 %); los 3 que fallan son de
-  categoría. En los 28 reales, 20 aprobados como antes, sin ningún caso nuevo
-  fallido. Una reescritura completa del prompt empeoraba: con qwen2.5:7b el orden
-  y el énfasis de las reglas pesan, así que se cambia de a una regla.
+- Evaluación del modelo con qwen2.5:7b (2026-12-09):
+  - 27 casos sintéticos: 24 aprobados; comercio, tipo y cuenta 100 %, categoría
+    87 %; los casos del lector fijo, todos aprobados. Los 3 fallos son de
+    categoría.
+  - 30 avisos reales capturados con `import -SaveCases` sobre la carpeta real y
+    confirmados con tus decisiones del panel (monto, moneda, día, tipo y cuenta
+    coincidían en todos; se tomó la categoría del panel en 15): 23 aprobados,
+    todos los campos al 100 % salvo la categoría (77 %). Los 7 fallos son de
+    categoría.
+  - Tus reglas y decisiones por comercio suben la categoría de las compras de
+    avisos de 46 % a 71 % en los casos reales.
+  - Un aviso demasiado largo pasa a revisión como `length`.
+  - Con qwen2.5:7b el orden y el énfasis de las reglas del prompt pesan: una
+    reescritura completa empeoraba, así que se cambia de a una regla y se mide.
+- Comparación de modelos (2026-12-09), con los mismos casos y antes de leer quien
+  paga de la frase del banco: qwen2.5:7b (24/27 y 22/30) superó a gemma3:12b,
+  qwen2.5:14b, qwen3.5:9b, llama3.1:8b, phi4:14b y qwen3.5:4b, y está entre los
+  más rápidos; se mantiene.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
@@ -1611,9 +1612,6 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
-- Captura en un `import -SaveCases` sobre la carpeta de datos real, con avisos
-  nuevos: solo se ejerció sobre una copia. Casos reales confirmados: todavía
-  ninguno.
 
 **Limitaciones conocidas**
 

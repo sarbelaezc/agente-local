@@ -182,11 +182,12 @@ class MailboxApiClient:
 
 
 class InvoiceMailbox(Protocol):
-    """Read candidates, download attachments and move approved messages; nothing else."""
+    """Read candidates and filed messages, download attachments and move approved messages; nothing else."""
 
     def folders(self) -> list[MailFolder]: ...
     def folder(self, path: str) -> MailFolder: ...
     def candidates(self, days: int, today: date) -> list[InboxCandidate]: ...
+    def folder_messages(self, folder: MailFolder, days: int, today: date, limit: int) -> list[InboxCandidate]: ...
     def message(self, identifier: str) -> MessageDetail: ...
     def inbox_id(self) -> str: ...
     def folder_of(self, identifier: str) -> str | None: ...
@@ -268,10 +269,7 @@ def move_registered_message(
     # No retries after this side effect: a verification failure requires manual review.
     if before_move is not None:
         before_move()
-    message["movement_attempted"] = True
-    message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
         raise LookupError("El buzón cambió la identidad del correo al moverlo; revisa el buzón a mano")
     verify_destination(mailbox, message, folder)
-    message["movement_status"] = "verified"

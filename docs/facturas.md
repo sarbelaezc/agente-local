@@ -14,6 +14,7 @@ Para instalar y configurar, ver
   - [Corregir un correo bloqueado](#corregir-un-correo-bloqueado)
   - [Comprobar la configuración](#comprobar-la-configuración)
   - [Limpiar lotes](#limpiar-lotes)
+  - [Evaluar los prompts del modelo](#evaluar-los-prompts-del-modelo)
 - Referencia:
   - [El panel de revisión](#el-panel-de-revisión)
   - [Extracción de las facturas](#extracción-de-las-facturas)
@@ -299,6 +300,53 @@ se crean carpetas. Las decisiones confirmadas en el lote son ejemplos y
 antecedentes por proveedor, no entrenamiento del modelo; siempre puedes cambiar la
 carpeta antes de aprobar.
 
+## Evaluar los prompts del modelo
+
+Dos comandos miden los dos prompts de facturas (completar campos y sugerir carpeta)
+con casos de respuesta conocida, sin mover correos ni escribir en el Excel.
+
+**Capturar casos reales.**
+
+```powershell
+.\scripts\agente-local.ps1 invoices-capture-cases
+```
+
+- Lee los correos ya archivados en tus carpetas: hasta 20 por carpeta, de los
+  últimos 365 días, que parezcan facturas y tengan adjuntos. Solo lee (Graph o
+  Gmail); no mueve, no etiqueta y no usa Ollama.
+- **Caso de carpeta:** el correo como lo ve la sugerencia de carpeta (remitente,
+  asunto, proveedor, cuerpo y facturas leídas sin el modelo), con la carpeta donde
+  está como respuesta correcta.
+- **Caso de campos:** el texto de cada PDF de factura, suelto o dentro de un ZIP
+  (también los que acompañan un XML), cuando coincide con una sola fila del Excel:
+  por número y razón social, o en las filas antiguas sin número, por razón social,
+  fecha y valor. Lo esperado son los valores de esa fila que aparecen en el texto;
+  en las filas antiguas no se mide el número.
+- Los adjuntos se descargan en una carpeta temporal que se borra al terminar. Un
+  caso ya guardado no se reescribe. La terminal solo muestra cuántos casos se
+  guardaron.
+
+**Medir.**
+
+```powershell
+.\scripts\agente-local.ps1 invoices-evaluate-model [-Cases synthetic|real|all]
+```
+
+- Usa los casos sintéticos de `tests\mail_invoices\model_cases\` y los reales de
+  `.local\MailInvoiceAgent\eval\real\`; por defecto, todos. Necesita Ollama con el
+  modelo configurado.
+- **Campos:** pide siempre los cinco campos y juzga cada uno como la app: un valor
+  que no está en el texto se descarta. Cada campo sale como acierto, otro valor,
+  descartado o sin respuesta. La razón social se compara sin tildes, mayúsculas ni
+  puntuación («S.A.» y «S.A» son iguales).
+- **Carpeta:** sugiere la carpeta como un lote, con tus decisiones confirmadas. En
+  los casos reales se quita la decisión sobre ese mismo correo. El informe separa
+  los aciertos del modelo de los que resolvieron tus decisiones por proveedor.
+- La terminal muestra tasas y los identificadores de los casos que fallan, nunca
+  textos ni valores de las facturas. El resultado se guarda en
+  `.local\MailInvoiceAgent\eval\resultados\` y se compara con la corrida anterior
+  del mismo conjunto. Una falla de Ollama detiene la evaluación.
+
 ## Estados de un lote
 
 | Estado | Significado |
@@ -396,16 +444,29 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 | `.local\MailInvoiceAgent\graph_token_cache.bin` | Sesión de Microsoft de facturas |
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |
+| `.local\MailInvoiceAgent\eval\real\` | Casos de evaluación reales, solo si ejecutas `invoices-capture-cases`: texto de PDF de facturas con los valores aprobados, y correos archivados con su carpeta, recortados a lo que lee el modelo (remitente, asunto, hasta 6000 caracteres del cuerpo y de cada factura hasta 1000 del texto). Bórralos cuando quieras |
+| `.local\MailInvoiceAgent\eval\resultados\` | Resultados de `invoices-evaluate-model`: tasas y resultado por caso, sin textos |
 
 Los adjuntos se descargan en `MailInvoiceAgent\attachments` dentro de la carpeta
 de datos (`.local` por defecto, o `AGENTE_LOCAL_DATA`), o en
 `invoices.attachments_dir`, solo existen durante la ejecución y se borran al
-terminar, cancelar o fallar. No se guardan cuerpos completos. Las dos bases contienen datos
+terminar, cancelar o fallar. No se guardan cuerpos completos, salvo en los casos de
+`invoices-capture-cases`, solo cuando lo ejecutas. Las dos bases contienen datos
 personales: no las subas a Git.
 
 ## Estado
 
 **Verificado con datos reales**
+
+- Lote real (2026-12-03): 3 de 4 correos registrados y archivados con
+  verificación; el cuarto, un recibo de cobro de Sura sin la palabra «factura»,
+  quedó pendiente como se espera. El texto de ese PDF es idéntico con y sin
+  `fontTools`.
+- Pendiente movido en Outlook (2026-12-03): en el lote siguiente salió de la base
+  de lotes («1 pendiente quitado») y la ejecución terminó sin errores.
+- Cambios de presentación del panel (vista previa del valor, carpeta sugerida,
+  barra compacta en el móvil) y aprobación desde el celular (2026-11-25): usados
+  por el usuario con lotes reales.
 
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
@@ -422,9 +483,18 @@ personales: no las subas a Git.
   respuesta de Ollama a la lista de carpetas no cambió el resultado (el modelo
   nunca propuso una carpeta inexistente) y no se aplicó.
 
+- Evaluación de los prompts (2026-12-09), con qwen2.5:7b: se capturaron 129
+  casos de carpeta y 58 de campos de 135 correos archivados en 63 carpetas. Campos:
+  53 de 58 aprobados (número, valor y moneda 100 %, fecha 98 %, razón social 93 %),
+  después de pedir en el prompt la razón social del emisor y nunca la del cliente
+  (antes, 51 y 88 %). Carpeta: 106 de 129 (tus decisiones por proveedor, 78 de 79;
+  el modelo, 28 de 50, casi siempre por elegir la carpeta madre o una subcarpeta
+  vecina). Pedir la subcarpeta más específica empeoró y no se aplicó.
+
 **Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
-(`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento
-y verificación. Solo está cubierto por pruebas con respuestas simuladas.
+(`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, lectura de
+los correos de una etiqueta (`invoices-capture-cases`), movimiento y verificación.
+Solo está cubierto por pruebas con respuestas simuladas.
 
 **Cubierto por pruebas** (`pytest tests\mail_invoices`): Graph simulado (lista de
 operaciones permitidas, reintentos, errores de carpetas, límite de mensajes
@@ -436,22 +506,11 @@ Chromium (incluido un contraste mínimo de 4,5:1 en ambos temas y que la vista
 previa del valor lee los montos igual que el escritor del Excel) y el escritor de
 Excel con libros sintéticos.
 
-- Lote real (2026-12-03) con las correcciones de la versión 0.7.1: 3 de 4 correos
-  registrados y archivados con verificación; el cuarto, un recibo de cobro de Sura
-  sin la palabra «factura», quedó pendiente como se espera. El texto de ese PDF es
-  idéntico con y sin `fontTools`.
-- Pendiente movido en Outlook (2026-12-03): en el lote siguiente salió de la base
-  de lotes («1 pendiente quitado») y la ejecución terminó sin errores.
-
-- Cambios de presentación del panel (vista previa del valor, carpeta sugerida,
-  barra compacta en el móvil) y aprobación desde el celular (2026-11-25): usados
-  por el usuario con lotes reales.
-
 **Pendiente**
 
 - Los nombres de archivo que usan los proveedores reales para emparejar XML y PDF
   sueltos (probado con archivos sintéticos). No se han visto en datos reales: las
   facturas llegan en ZIP.
 - No consta una prueba con un PDF escaneado real (OCR).
-- Las pruebas no miden la precisión general del modelo: cada campo se revisa en el
-  panel.
+- La sugerencia de carpeta del modelo entre una carpeta madre y sus subcarpetas:
+  solo se midió con qwen2.5:7b, y sus fallos son de ese tipo.

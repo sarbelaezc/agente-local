@@ -36,6 +36,8 @@ PATTERNS = (
         re.IGNORECASE,
     )),
     ("fd", re.compile(
+        # The bank may glue the account number to the next word («*0425del fondo» gives fd:5del):
+        # stored movements and destination rules already use that key, so it is kept as is.
         r"retiraste\s+" + AMOUNT + r"\s+de\s+tu\s+cuenta\s+de\s+\w+\s*\*\s*(?P<key>\w+)",
         re.IGNORECASE,
     )),

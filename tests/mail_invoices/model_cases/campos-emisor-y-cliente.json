@@ -1,0 +1,14 @@
+{
+  "id": "emisor-y-cliente",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "El cliente también es una empresa: la razón social es la del emisor.",
+  "text": "EMISOR: Servicios de Aseo Ficticios S.A.S. NIT 900.111.222\nADQUIRIENTE: Conjunto Residencial Ficticio NIT 800.333.444\nFACTURA ELECTRÓNICA No. SA-3090\nFecha de emisión 2026-06-30\nValor total $ 2.380.000 COP",
+  "expected": {
+    "number": "SA-3090",
+    "legal_name": "Servicios de Aseo Ficticios S.A.S.",
+    "issued": "2026-06-30",
+    "amount": "2380000",
+    "currency": "COP"
+  }
+}

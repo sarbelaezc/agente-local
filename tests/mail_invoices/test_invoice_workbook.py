@@ -42,6 +42,30 @@ def test_approved_commit_adds_number_column_and_preserves_existing_cells(store):
     workbook.close()
 
 
+def test_registered_rows_are_read_without_changing_the_workbook(store):
+    from mail_invoices.workbook import RegisteredRow
+
+    store.record([invoice()])
+    workbook = load_workbook(store.path)
+    sheet = workbook["Hoja1"]
+    for values in (
+        ("Old", "  Antigua   SAS ", date(2023, 5, 6), 50, None),  # an older row without a number
+        ("Old", "Sin valor SAS", date(2023, 5, 6), "cincuenta", None),
+        ("Old", "Sin fecha SAS", None, 50, None),
+        ("Old", None, date(2023, 5, 6), 50, None),
+        ("Old", "Booleano SAS", date(2023, 5, 6), True, None),
+    ):
+        sheet.append((None, *values))
+    workbook.save(store.path)
+    workbook.close()
+    before = store.path.read_bytes()
+    assert store.registered_rows() == [
+        RegisteredRow("Example SAS", date(2024, 1, 2), Decimal("1234.56"), "TEST-001"),
+        RegisteredRow("Antigua SAS", date(2023, 5, 6), Decimal("50"), ""),
+    ]
+    assert store.path.read_bytes() == before
+
+
 def test_commit_keeps_only_the_five_newest_backups_of_this_workbook(store):
     store.backup_dir.mkdir()
     for day in range(1, 8):
@@ -133,39 +157,6 @@ def test_empty_workbook_uses_default_numeric_format(store):
         assert workbook["Hoja1"]["E3"].number_format == "#,##0.00"
     finally:
         workbook.close()
-
-
-def test_explicit_format_restoration_keeps_values_and_creates_backup(store):
-    workbook = load_workbook(store.path)
-    sheet = workbook["Hoja1"]
-    sheet["E3"] = 42
-    sheet["E3"].number_format = '"$" #,##0.00'
-    workbook.save(store.path)
-    workbook.close()
-    result = store.record([invoice()])[0]
-    workbook = load_workbook(store.path)
-    sheet = workbook["Hoja1"]
-    sheet.cell(result.row, 5).number_format = "#,##0.00"
-    workbook.save(store.path)
-    workbook.close()
-    before = store.path.read_bytes()
-    result = store.record([invoice()], restore_amount_format=True)[0]
-    assert not result.inserted
-    workbook = load_workbook(store.path)
-    try:
-        assert workbook["Hoja1"].max_row == 4
-        assert workbook["Hoja1"]["E4"].value == 1234.56
-        assert workbook["Hoja1"]["E4"].number_format == '"$" #,##0.00'
-    finally:
-        workbook.close()
-    assert any(path.read_bytes() == before for path in store.backup_dir.glob("*.xlsx"))
-
-
-def test_restoration_does_not_insert_an_unknown_invoice(store):
-    before = store.path.read_bytes()
-    with pytest.raises(WorkbookError, match="coincida exactamente"):
-        store.record([invoice()], restore_amount_format=True)
-    assert store.path.read_bytes() == before
 
 
 def test_existing_invoice_cannot_silently_ignore_approved_company(store):

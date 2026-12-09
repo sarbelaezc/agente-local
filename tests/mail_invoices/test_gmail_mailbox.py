@@ -283,6 +283,18 @@ def test_gmail_candidates_come_from_inbox_within_days(box, gmail):
     assert params["labelIds"] == "INBOX" and params["q"] == f"after:{since} has:attachment"
 
 
+def test_gmail_folder_messages_list_one_label_up_to_the_limit(box, gmail, monkeypatch):
+    for identifier in ("m2", "m3"):
+        gmail.messages[identifier] = raw_message(identifier)
+    gmail.listed = ["m1", "m2", "m3"]
+    found = box.folder_messages(box.folder("Salud"), 365, date.today(), 2)
+    assert [c.id for c in found] == ["m1", "m2"]
+    assert gmail.requests[1][2]["labelIds"] == "Label_2"
+    # A label full of other attachments stops at the scan limit instead of failing.
+    monkeypatch.setattr("mail_invoices.gmail_mailbox.CANDIDATE_SCAN_LIMIT", 1)
+    assert [c.id for c in box.folder_messages(box.folder("Salud"), 365, date.today(), 5)] == ["m1"]
+
+
 def test_gmail_message_reads_body_and_labels(box):
     detail = box.message("m1")
     assert (detail.sender, detail.subject, detail.body) == ("facturas@tienda.example", "Factura FE-1", "Cuerpo de la factura FE-1")
@@ -346,7 +358,7 @@ def test_gmail_body_with_an_unknown_charset_falls_back_to_utf8(box, gmail):
 def test_gmail_move_adds_target_label_removes_inbox_and_verifies(box, gmail):
     data = approved()
     gm_move(box, data)
-    assert gmail.moves == [("m1", "Label_2")] and data["movement_status"] == "verified"
+    assert gmail.moves == [("m1", "Label_2")]
     assert gmail.messages["m1"]["labelIds"] == ["UNREAD", "Label_2"]
 
 
