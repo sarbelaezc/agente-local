@@ -16,7 +16,7 @@ from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_cat
 from shared.local_model import JsonModel, LocalModelError
 from shared.prompts import load_prompt
 
-PROMPT_FILES = ("category_suggestion.txt", "extraction.txt", "extraction_correction.txt")
+PROMPT_FILES = ("category_suggestion.md", "extraction.md", "extraction_correction.md")
 
 GROUP_LABELS = {
     "synthetic": "Sintéticos",

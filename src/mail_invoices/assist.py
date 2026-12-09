@@ -18,7 +18,7 @@ MONTHS = (
     "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 )
 
-SYSTEM_PROMPT = load_prompt("mail_invoices", "invoice_fields.txt")
+SYSTEM_PROMPT = load_prompt("mail_invoices", "invoice_fields.md")
 
 
 @dataclass(frozen=True)

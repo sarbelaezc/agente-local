@@ -367,5 +367,5 @@ def test_prompt_hash_covers_every_monthly_close_prompt(monkeypatch):
         return evaluation.evaluate([], Silent(), "synthetic", "m").prompt_hash
 
     base = version()
-    for name in ("extraction.txt", "extraction_correction.txt", "category_suggestion.txt"):
+    for name in ("extraction.md", "extraction_correction.md", "category_suggestion.md"):
         assert version(name) != base

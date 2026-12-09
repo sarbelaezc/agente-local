@@ -19,8 +19,8 @@ from monthly_close.domain import (
     decision_reason, notice_currency, received_local,
 )
 
-SYSTEM = load_prompt("monthly_close", "extraction.txt")
-CORRECTION_INSTRUCTION = load_prompt("monthly_close", "extraction_correction.txt")
+SYSTEM = load_prompt("monthly_close", "extraction.md")
+CORRECTION_INSTRUCTION = load_prompt("monthly_close", "extraction_correction.md")
 
 
 @dataclass(frozen=True)
