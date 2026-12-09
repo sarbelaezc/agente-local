@@ -500,6 +500,10 @@ local):
   ejemplo, porque el aviso nombra a quien paga), queda como transferencia pendiente,
   que admite Gasto personal. Al abrir el cierre se corrigen igual los ya guardados,
   sin cambiar su decisión, y cada cambio queda en la auditoría.
+- Lo mismo vale para cualquier aviso nuevo: solo queda como transferencia propia si
+  su destino (la cuenta o llave del aviso, o el número de cuenta del comercio) termina
+  en una cuenta registrada del titular. «Transferiste $X a NOMBRE desde tu cuenta…»
+  o una cuenta no registrada quedan como transferencia pendiente para que decidas.
 
 **Destino completo.** Cada aviso guarda el destino del pago al importarse, con
 la cuenta o la llave Bre-B o QR completa (o los dígitos que el aviso escriba).

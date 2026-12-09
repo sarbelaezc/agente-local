@@ -10,7 +10,19 @@ import pytest
 from monthly_close.domain import Preferences
 from monthly_close.extraction import Mail, extract
 from monthly_close.store import SCHEMA, Store
-from builders import FakeExtractionModel
+from builders import SENDER, FakeExtractionModel
+
+
+def own_transfer(preferences) -> list[dict]:
+    """A transfer the notice sends to an account registered as the person's own."""
+    mail = Mail(
+        "own-1", SENDER, "Envio", "2026-03-01T02:15:00Z",
+        "Enviaste $ 1.234,56 desde tu cuenta *0001 a la cuenta *7788.",
+    )
+    model = FakeExtractionModel(merchant="cuenta *7788", kind="own_transfer")
+    events = extract(mail, preferences, model, ["7788"])
+    assert events[0]["kind"] == "own_transfer"
+    return events
 
 
 def test_step_zero_blocks_missing_or_unconfirmed_answers(preferences):
@@ -133,13 +145,11 @@ def test_cash_expense_category_works_without_configuration_change(tmp_path, pref
     assert "personal 0.00; familiar 1234.56" in store.summary("2026-02")
 
 
-def test_cash_withdrawal_cannot_turn_own_transfer_into_personal_expense(
-    tmp_path, preferences, mail,
-):
+def test_cash_withdrawal_cannot_turn_own_transfer_into_personal_expense(tmp_path, preferences):
     store = Store(tmp_path / "cash-own-transfer.sqlite3")
     store.configure(preferences.to_dict())
-    events = extract(mail, preferences, FakeExtractionModel(kind="own_transfer"))
-    store.import_message(mail.id, events)
+    events = own_transfer(preferences)
+    store.import_message("own-1", events)
     with pytest.raises(ValueError, match="Transferencias propias"):
         store.decide(events[0]["id"], "cash_withdrawal")
 
@@ -341,11 +351,11 @@ def test_new_events_invalidate_reconciled_coverage(tmp_path, preferences, mail):
     assert store.state()["coverage"][0]["status"] == "partial"
 
 
-def test_own_transfers_and_excluded_accounts_are_not_personal(tmp_path, preferences, mail):
+def test_own_transfers_and_excluded_accounts_are_not_personal(tmp_path, preferences):
     store = Store(tmp_path / "test.sqlite3")
     store.configure(preferences.to_dict())
-    events = extract(mail, preferences, FakeExtractionModel(kind="own_transfer"))
-    store.import_message(mail.id, events)
+    events = own_transfer(preferences)
+    store.import_message("own-1", events)
     with pytest.raises(ValueError, match="Transferencias propias"):
         store.decide(events[0]["id"], "personal")
     store.decide(events[0]["id"], "family", "Otros gastos")

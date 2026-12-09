@@ -239,11 +239,26 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
     return list(proposals.values())
 
 
+OWN_NOT_REGISTERED_REASON = (
+    "Transferencia a un destino que no es una cuenta tuya registrada: confirma si es gasto "
+    "personal, familiar o no cuenta."
+)
+
+
+def _registered_destination(event: dict, own: set[str]) -> bool:
+    """Whether the destination key, or an account number in the merchant, is a registered own account."""
+    key = event.get("group_key") or ""
+    if key and key[-4:] in own:
+        return True
+    return any(re.search(rf"\*\s?\d*{re.escape(suffix)}(?!\d)", event["merchant"]) for suffix in own)
+
+
 def _mark_own_transfers(events: list[dict], own_accounts: list[str] | None) -> list[dict]:
     """A transfer to one of the person's own accounts is money moved, not spent.
 
-    The model may also call a QR payment an own transfer because the notice names the
-    payer; a QR key that is not a registered own account is a payment to someone else.
+    Only a destination registered as the person's own makes an own transfer. The model
+    may call a transfer own because the notice says «desde tu cuenta» or names the payer;
+    any other destination is money sent to someone else, pending for the person.
     """
     own = set(own_accounts or [])
     for event in events:
@@ -251,9 +266,9 @@ def _mark_own_transfers(events: list[dict], own_accounts: list[str] | None) -> l
         if event["kind"] == "transfer" and key.startswith("tr:") and key[-4:] in own:
             event["kind"] = "own_transfer"
             event["reason"] = "Transferencia a una cuenta tuya registrada: confirma que no cuenta."
-        elif event["kind"] == "own_transfer" and key.startswith("qr:") and key[-4:] not in own:
+        elif event["kind"] == "own_transfer" and not _registered_destination(event, own):
             event["kind"] = "transfer"
-            event["reason"] = QR_NOT_OWN_REASON
+            event["reason"] = QR_NOT_OWN_REASON if key.startswith("qr:") else OWN_NOT_REGISTERED_REASON
     return events
 
 
