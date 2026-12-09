@@ -352,6 +352,8 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
             try:
                 if first_action == "/api/approve":
                     assert entered.wait(10)
+                else:
+                    assert panel._closed.wait(10)  # the close is processed before the second request
                 second = pool.submit(timeout) if second_action == "timeout" else pool.submit(
                     post, panel, second_action, {**chosen, "request": "second"},
                 )
