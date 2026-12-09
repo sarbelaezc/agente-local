@@ -18,7 +18,7 @@ AMOUNT = r"(?P<amount>\$\s?\d[\d.,]*\d|\$\s?\d)"
 ACCOUNT = r"\*?\s?\d[\d\s]*?"
 PATTERNS = (
     ("tr", re.compile(
-        r"(?:transferiste|enviaste)\s+" + AMOUNT + r"(?:\s+por\s+qr)?\s+desde\s+tu\s+cuenta\s+(?:de\s+\w+\s+)?"
+        r"(?:transferiste|enviaste)\s+" + AMOUNT + r"(?:\s+por\s+qr)?\s+desde\s+tu\s+cuenta\s+(?:(?:de\s+)?\w+\s+)?"
         + ACCOUNT + r"\s+a\s+la\s+cuenta\s+(?P<key>\*?\s?\d[\d\s]*\d)(?=[\s,.]|$)",
         re.IGNORECASE,
     )),

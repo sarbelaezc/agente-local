@@ -501,8 +501,8 @@ local):
   que admite Gasto personal. Al abrir el cierre se corrigen igual los ya guardados,
   sin cambiar su decisión, y cada cambio queda en la auditoría.
 - Lo mismo vale para cualquier aviso nuevo: solo queda como transferencia propia si
-  su destino (la cuenta o llave del aviso, o el número de cuenta del comercio) termina
-  en una cuenta registrada del titular. «Transferiste $X a NOMBRE desde tu cuenta…»
+  el destino que el aviso escribe («a la cuenta *N», «a la llave K») termina en una
+  cuenta registrada del titular; la cuenta de origen («desde tu cuenta *N») no cuenta. «Transferiste $X a NOMBRE desde tu cuenta…»
   o una cuenta no registrada quedan como transferencia pendiente para que decidas.
 - Si el aviso dice a qué cuenta se envió («… a la cuenta *N»), el comercio de esa
   transferencia es «cuenta *N» (los cuatro últimos dígitos), como en la frase fija,

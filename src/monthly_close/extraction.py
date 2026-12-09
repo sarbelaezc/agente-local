@@ -10,7 +10,7 @@ from datetime import date, datetime
 
 from shared.local_model import JsonModel, PromptTooLongError
 from shared.prompts import load_prompt
-from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations
+from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations, notice_destinations
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
     INCOME_CATEGORIES, KINDS, NON_EXPENSES, Preferences, amount_minor, clean_text,
@@ -127,9 +127,7 @@ def extract(
                 # never drop it silently, a person reviews it.
                 raise EvidenceError("events")
             return _notice_time(
-                _with_card(_mark_own_transfers(
-                    _destination_merchants(assign_destinations(proposals, source)), own_accounts,
-                ), source),
+                _with_card(_mark_own_transfers(assign_destinations(proposals, source), own_accounts), source),
                 received,
             )
         except EvidenceError as exc:
@@ -241,18 +239,18 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
     return list(proposals.values())
 
 
-def _destination_merchants(events: list[dict]) -> list[dict]:
-    """A transfer to an account the notice names takes that account as its merchant.
+def _destination_merchant(kind: str, merchant: str, minor: int, destinations: list[tuple[int, str]]) -> str:
+    """The account a transfer goes to, when the notice states it for this amount.
 
     The model sometimes copies the source account («desde tu cuenta de ahorros *N»);
     the destination read from the notice's fixed sentence is the evidence, written
     as the fixed reader writes it.
     """
-    for event in events:
-        key = event.get("group_key") or ""
-        if event["kind"] in ("transfer", "own_transfer") and key.startswith("tr:") and key[-4:] not in event["merchant"]:
-            event["merchant"] = "cuenta *" + key[-4:]
-    return events
+    if kind not in ("transfer", "own_transfer"):
+        return merchant
+    keys = {key for amount, key in destinations if amount == minor and key.startswith("tr:")}
+    digits = keys.pop().split(":", 1)[1][-4:] if len(keys) == 1 else ""
+    return "cuenta *" + digits if len(digits) == 4 and digits not in merchant else merchant
 
 
 OWN_NOT_REGISTERED_REASON = (
@@ -262,11 +260,13 @@ OWN_NOT_REGISTERED_REASON = (
 
 
 def _registered_destination(event: dict, own: set[str]) -> bool:
-    """Whether the destination key, or an account number in the merchant, is a registered own account."""
+    """Whether the destination the notice states is a registered own account.
+
+    Only the key read from the notice counts: the merchant may be the source account,
+    which is usually the person's own.
+    """
     key = event.get("group_key") or ""
-    if key and key[-4:] in own:
-        return True
-    return any(re.search(rf"\*\s?\d*{re.escape(suffix)}(?!\d)", event["merchant"]) for suffix in own)
+    return ":" in key and key.split(":", 1)[1][-4:] in own
 
 
 def _mark_own_transfers(events: list[dict], own_accounts: list[str] | None) -> list[dict]:
@@ -642,6 +642,7 @@ def _proposals(
         raise ValueError("Ollama no devolvio una lista valida de movimientos.")
     proposals = []
     fingerprints: set[str] = set()
+    destinations = notice_destinations(source)
     for event in events:
         if not isinstance(event, dict):
             raise ValueError("Movimiento de Ollama invalido.")
@@ -715,6 +716,7 @@ def _proposals(
             # that is not a real amount is missing evidence: queue the notice for review
             # instead of stopping the whole scan.
             raise EvidenceError("amount_text") from exc
+        merchant = _destination_merchant(kind, merchant, minor, destinations)
         identity = json.dumps([day, merchant, account, minor, currency], ensure_ascii=False)
         if identity in fingerprints:
             raise ValueError("Dos movimientos indistinguibles en un correo; revisar el hilo.")
