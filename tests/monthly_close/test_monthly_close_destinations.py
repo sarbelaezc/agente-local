@@ -235,6 +235,16 @@ def test_an_own_transfer_needs_a_registered_destination_the_notice_names(prefere
     )
     event = extract(mail, preferences, source_copied, ["7788"])[0]
     assert (event["kind"], event["group_key"]) == ("own_transfer", "tr:7788")
+    # The merchant is the destination the notice names, as the fixed reader writes it.
+    assert event["merchant"] == "cuenta *7788"
+
+
+def test_a_transfer_merchant_that_names_the_destination_is_kept(preferences):
+    mail = notice("Enviaste $300.000 desde tu cuenta de ahorros *0222 a la cuenta *7788. Fecha: 15/10/2026.")
+    model = FakeExtractionModel(
+        merchant="la cuenta *7788", amount_text="$300.000", kind="transfer", category="Otros gastos",
+    )
+    assert extract(mail, preferences, model)[0]["merchant"] == "la cuenta *7788"
 
 
 def test_stored_qr_own_transfers_become_transfers_keeping_the_decision(preferences, tmp_path):

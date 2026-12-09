@@ -127,7 +127,9 @@ def extract(
                 # never drop it silently, a person reviews it.
                 raise EvidenceError("events")
             return _notice_time(
-                _with_card(_mark_own_transfers(assign_destinations(proposals, source), own_accounts), source),
+                _with_card(_mark_own_transfers(
+                    _destination_merchants(assign_destinations(proposals, source)), own_accounts,
+                ), source),
                 received,
             )
         except EvidenceError as exc:
@@ -237,6 +239,20 @@ def _account_transfers(mail: Mail, preferences: Preferences, source: str) -> lis
         for match in ACCOUNT_TRANSFER.finditer(source)
     )
     return list(proposals.values())
+
+
+def _destination_merchants(events: list[dict]) -> list[dict]:
+    """A transfer to an account the notice names takes that account as its merchant.
+
+    The model sometimes copies the source account («desde tu cuenta de ahorros *N»);
+    the destination read from the notice's fixed sentence is the evidence, written
+    as the fixed reader writes it.
+    """
+    for event in events:
+        key = event.get("group_key") or ""
+        if event["kind"] in ("transfer", "own_transfer") and key.startswith("tr:") and key[-4:] not in event["merchant"]:
+            event["merchant"] = "cuenta *" + key[-4:]
+    return events
 
 
 OWN_NOT_REGISTERED_REASON = (
