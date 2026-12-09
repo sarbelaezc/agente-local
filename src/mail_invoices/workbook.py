@@ -51,6 +51,16 @@ class ReviewedInvoice:
 
 
 @dataclass(frozen=True)
+class RegisteredRow:
+    """An invoice already in the workbook, as the person approved it."""
+
+    legal_name: str
+    issued: date
+    amount: Decimal
+    number: str
+
+
+@dataclass(frozen=True)
 class RecordResult:
     number: str
     row: int
@@ -193,6 +203,27 @@ class InvoiceWorkbook:
                 row for row in range(3, sheet.max_row + 1)
                 if sheet.cell(row, 6).value is None and _matches_row(sheet, row, invoice)
             )
+        finally:
+            workbook.close()
+
+    def registered_rows(self) -> list[RegisteredRow]:
+        """Every row with a supplier, a date and a numeric amount; read-only.
+
+        Older rows have no invoice number: their number is empty.
+        """
+        workbook = _open(self.path)
+        try:
+            sheet = self._sheet(workbook)
+            rows = []
+            for row in range(3, sheet.max_row + 1):
+                legal_name = " ".join(str(sheet.cell(row, 3).value or "").split())
+                issued = _cell_date(sheet.cell(row, 4).value)
+                amount = sheet.cell(row, 5).value
+                if not legal_name or issued is None or isinstance(amount, bool) or not isinstance(amount, (int, float, Decimal)):
+                    continue
+                number = " ".join(str(sheet.cell(row, 6).value or "").split())
+                rows.append(RegisteredRow(legal_name, issued, Decimal(str(amount)), number))
+            return rows
         finally:
             workbook.close()
 
