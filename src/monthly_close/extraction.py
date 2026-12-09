@@ -10,7 +10,9 @@ from datetime import date, datetime
 
 from shared.local_model import JsonModel, PromptTooLongError
 from shared.prompts import load_prompt
-from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations, notice_destinations
+from monthly_close.destinations import (
+    OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON, assign_destinations, notice_destinations,
+)
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
     INCOME_CATEGORIES, KINDS, NON_EXPENSES, Preferences, amount_minor, clean_text,
@@ -251,12 +253,6 @@ def _destination_merchant(kind: str, merchant: str, minor: int, destinations: li
     keys = {key for amount, key in destinations if amount == minor and key.startswith("tr:")}
     digits = keys.pop().split(":", 1)[1][-4:] if len(keys) == 1 else ""
     return "cuenta *" + digits if len(digits) == 4 and digits not in merchant else merchant
-
-
-OWN_NOT_REGISTERED_REASON = (
-    "Transferencia a un destino que no es una cuenta tuya registrada: confirma si es gasto "
-    "personal, familiar o no cuenta."
-)
 
 
 def _registered_destination(event: dict, own: set[str]) -> bool:

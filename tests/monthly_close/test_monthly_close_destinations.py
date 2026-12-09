@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import pytest
 
-from monthly_close.destinations import QR_NOT_OWN_REASON, assign_destinations, notice_destinations
+from monthly_close.destinations import (
+    OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON, assign_destinations, notice_destinations,
+)
 from monthly_close.domain import Preferences
 from monthly_close.extraction import Mail, extract
 from monthly_close.store import Store
@@ -291,12 +293,17 @@ def test_stored_qr_own_transfers_become_transfers_keeping_the_decision(preferenc
         {**titular1_row("f", 200, kind="own_transfer"), "group_key": "qr:9966", "decision": "family"},
         {**titular1_row("o", 300, kind="own_transfer"), "group_key": "qr:3000000099"},
         {**titular1_row("t", 400, kind="own_transfer"), "group_key": "tr:5555"},
+        {**titular1_row("r", 500, kind="own_transfer"), "group_key": "tr:3000000099"},
+        {**titular1_row("n", 600, kind="own_transfer")},
     ])
     rows = {row["id"]: row for row in Store(path).state()["transactions"]}
     assert {key: (row["kind"], row["decision"]) for key, row in rows.items()} == {
         "q": ("transfer", None), "f": ("transfer", "family"),
-        "o": ("own_transfer", None), "t": ("own_transfer", None),
+        "o": ("own_transfer", None), "t": ("transfer", None),
+        "r": ("own_transfer", None), "n": ("own_transfer", None),
     }
+    assert rows["q"]["reason"] == QR_NOT_OWN_REASON
+    assert rows["t"]["reason"] == OWN_NOT_REGISTERED_REASON
     Store(path).decide("q", "personal", "Otros gastos")
     assert {row["id"]: row["decision"] for row in Store(path).state()["transactions"]}["q"] == "personal"
 
