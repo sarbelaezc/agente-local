@@ -10,11 +10,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from monthly_close import extraction
 from monthly_close.extraction import EvidenceError, extract
 from monthly_close.model_cases import EVENT_FIELDS, Case, case_preferences
 from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
 from shared.local_model import JsonModel, LocalModelError
+from shared.prompts import load_prompt
+
+PROMPT_FILES = ("category_suggestion.txt", "extraction.txt", "extraction_correction.txt")
 
 GROUP_LABELS = {
     "synthetic": "Sintéticos",
@@ -146,13 +148,21 @@ def score(case: Case, run: CaseRun) -> CaseScore:
     )
 
 
+def prompt_version() -> str:
+    """Short hash of every monthly close prompt, so a change to any of them changes the version."""
+    digest = hashlib.sha256()
+    for name in PROMPT_FILES:
+        digest.update(load_prompt("monthly_close", name).encode("utf-8"))
+    return digest.hexdigest()[:12]
+
+
 def evaluate(
     cases: list[Case], model: JsonModel, case_set: str, model_name: str,
     history_for: Callable[[Case], CategoryHistory | None] = lambda case: None,
 ) -> Report:
     started = time.monotonic()
     scores = [score(case, run_case(case, model, history_for(case))) for case in cases]
-    prompt_hash = hashlib.sha256(extraction.SYSTEM.encode("utf-8")).hexdigest()[:12]
+    prompt_hash = prompt_version()
     return Report(case_set, model_name, prompt_hash, scores, round(time.monotonic() - started, 1))
 
 

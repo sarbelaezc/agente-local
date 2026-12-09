@@ -322,3 +322,25 @@ def test_a_real_case_does_not_use_its_own_decision(tmp_path, monkeypatch):
     own = CategoryHistory.from_store(Store.attach(database), case_preferences(PURCHASE).categories)
     assert own.known("PANADERIA EL TRIGO") == ("Compras", "history")  # the decision exists; only the exclusion hides it
     assert database.read_bytes() == before
+
+
+def test_prompt_hash_covers_every_monthly_close_prompt(monkeypatch):
+    from monthly_close import evaluation
+    from shared import prompts
+
+    class Silent:
+        def complete_json(self, system, user):
+            return {"events": []}
+
+    def version(changed: str | None = None) -> str:
+        real = prompts.load_prompt
+
+        def load(package, name):
+            return real(package, name) + ("x" if name == changed else "")
+
+        monkeypatch.setattr(evaluation, "load_prompt", load)
+        return evaluation.evaluate([], Silent(), "synthetic", "m").prompt_hash
+
+    base = version()
+    for name in ("extraction.txt", "extraction_correction.txt", "category_suggestion.txt"):
+        assert version(name) != base

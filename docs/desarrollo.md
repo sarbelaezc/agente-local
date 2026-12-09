@@ -47,10 +47,16 @@ src/
                      certificado, códigos de emparejamiento, dispositivos y el
                      comando que los lista o revoca
     pairing.html     página de emparejamiento
+    prompts.py       carga los prompts del modelo desde la carpeta prompts/ de cada
+                     funcionalidad (UTF-8; se quita un solo salto de línea final, por
+                     eso extraction.txt termina en una línea vacía; un archivo vacío o ausente
+                     detiene la ejecución)
     diagnosis.py     formato de «qué falta» (Falta…, Siguiente paso…, sección de la
                      guía) y comprobación de Ollama local
   monthly_close/   cierre mensual (Graph, Gmail, extractos, panel); ver la tabla
+    prompts/         un .txt por prompt: extraction, extraction_correction, category_suggestion
   mail_invoices/   facturas (Graph, extracción, panel de revisión, Excel); ver la tabla
+    prompts/         un .txt por prompt: invoice_fields, folder_suggestion
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
   local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
@@ -76,6 +82,7 @@ Módulos del cierre mensual (`src/monthly_close/`):
 | `graph_client.py`, `graph_reader.py` | Cliente de Graph con lista cerrada (solo `GET`), su sesión, y el recorrido de carpetas y avisos |
 | `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
 | `source_reader.py` | Del mensaje en bruto al aviso que se extrae, y la clave de avance de cada carpeta |
+| `prompts/*.txt` | Los prompts del modelo, uno por archivo; su hash es la versión del prompt de la evaluación |
 | `extraction.py`, `destinations.py`, `model.py` | Extracción de movimientos con evidencia literal (lectores fijos y Ollama), destinos de las salidas y cliente JSON de Ollama |
 | `model_cases.py` | Formato de los casos de evaluación del modelo (sintéticos y reales), su carga y escritura |
 | `evaluation.py` | Evaluación de la extracción sobre esos casos: puntaje por campo, informe y comparación con la corrida anterior |
@@ -102,6 +109,7 @@ Módulos de facturas (`src/mail_invoices/`):
 | `mailbox.py` | Lo común a los dos proveedores: modelo del buzón (carpetas, candidatos, detalle y errores), cliente HTTP base con reintentos (`MailboxApiClient`, cuya lista cerrada pone cada proveedor), protocolo, apertura e inicio de sesión según `invoices.provider`, y las operaciones del lote (verificar que el correo no cambió, mover y comprobar el destino) |
 | `graph_mailbox.py` | Buzón por Graph: su cliente con lista cerrada (lecturas y mover un correo aprobado), carpetas, candidatos, adjuntos y sesión |
 | `gmail_mailbox.py` | Buzón por Gmail (etiquetas como carpetas), su cliente con lista cerrada (lecturas y mover un correo aprobado) y su sesión |
+| `prompts/*.txt` | Los prompts del modelo, uno por archivo |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |

@@ -75,6 +75,7 @@ src/
                       local_model.py (Ollama client), run_log.py (per-run logs),
                       local_panel.py (security checks every local web panel inherits),
                       pdf_errors.py (what pypdf raises on a damaged PDF),
+                      prompts.py (model prompts loaded from each feature's prompts/ folder),
                       gmail_auth.py (Google sign-in and token refresh, scope as a parameter),
                       mail_api.py (URL checks, waits and Gmail parts both mailbox clients share),
                       diagnosis.py (the "what is missing" message format every check-config uses),
