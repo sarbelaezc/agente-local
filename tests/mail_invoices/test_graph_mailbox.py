@@ -389,7 +389,6 @@ def test_an_approved_message_is_moved_once_and_verified(mailbox, graph):
     data = approved_data()
     mb.move_registered_message(mailbox, data, "Salud/EPS", approved=True, before_move=lambda: calls.append(True))
     assert graph.moves == [("m1", "id-eps")] and calls == [True]
-    assert data["movement_status"] == "verified"
     mb.verify_destination(mailbox, data, "Salud/EPS")
 
 

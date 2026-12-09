@@ -269,10 +269,7 @@ def move_registered_message(
     # No retries after this side effect: a verification failure requires manual review.
     if before_move is not None:
         before_move()
-    message["movement_attempted"] = True
-    message["movement_status"] = "unverified"
     moved_id = mailbox.move(detail.id, destination)
     if moved_id != detail.id:
         raise LookupError("El buzón cambió la identidad del correo al moverlo; revisa el buzón a mano")
     verify_destination(mailbox, message, folder)
-    message["movement_status"] = "verified"

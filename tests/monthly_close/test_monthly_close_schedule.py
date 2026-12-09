@@ -243,8 +243,8 @@ def test_a_missing_gmail_session_is_a_session_error(tmp_path):
 
 class FakeCredentials:
     token = "nuevo-token"
-    scopes = list(gmail_client.SCOPES)
-    granted_scopes = list(gmail_client.SCOPES)
+    scopes = [gmail_auth.READONLY]
+    granted_scopes = [gmail_auth.READONLY]
 
     def to_json(self) -> str:
         return json.dumps({"token": "nuevo-token"})

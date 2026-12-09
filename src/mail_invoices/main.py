@@ -35,10 +35,6 @@ def _command_name(args: argparse.Namespace) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Organizador de facturas de Hotmail con revision humana.")
-    parser.add_argument(
-        "--config", type=Path,
-        help="Configuracion (por defecto configuracion.yaml en la carpeta de datos local).",
-    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--process-invoice-batch", action="store_true", help="Prepara un lote y abre el panel para revisarlo y aprobarlo.",
@@ -91,7 +87,6 @@ def main() -> int:
         help="Registro de esta ejecucion dentro de la carpeta logs de los datos (el lanzador lo indica).",
     )
     args = parser.parse_args()
-    args.config = args.config or config_path()
     if not 1 <= args.days <= 365:
         parser.error("--days debe estar entre 1 y 365")
     if not 1 <= args.batch_size <= 20:
@@ -137,13 +132,13 @@ def _run(args: argparse.Namespace) -> int:
         warning = synced_folder_warning(data_root())
         if warning:
             print(warning, file=sys.stderr)
-        missing = first_missing(args.config)
+        missing = first_missing(config_path())
         if missing is not None:
             print(missing.message, file=sys.stderr)
             return 1
         print("La configuración de facturas está completa.")
         return 0
-    settings = load_settings(args.config)
+    settings = load_settings(config_path())
     if args.process_invoice_batch or args.resume_invoice_batch:
         from mail_invoices.batch_workflow import process_invoice_batch
 

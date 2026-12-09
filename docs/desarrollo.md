@@ -113,16 +113,11 @@ Módulos de facturas (`src/mail_invoices/`):
 | `prompts/*.md` | Los prompts del modelo, uno por archivo |
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
-| `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
+| `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel, y lectura de las facturas registradas |
 | `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración, inicio de sesión y extracción de cada adjunto |
 | `model_cases.py` | Formato de los casos de evaluación de facturas (campos y carpeta), su carga y escritura |
 | `case_capture.py` | Captura de casos reales desde los correos archivados y el Excel, solo leyendo |
 | `evaluation.py` | Evaluación de los dos prompts: resultado por campo y por carpeta, informe y comparación con la corrida anterior |
-
-`InvoiceWorkbook.record(..., restore_amount_format=True)` restaura el formato de la
-columna de valor en facturas ya registradas, sin agregar filas: solo admite
-facturas cuyo número, proveedor, fecha e importe coinciden, y crea una copia y
-verifica el libro antes de reemplazarlo.
 
 Cada funcionalidad mantiene separados su acceso al buzón, su uso de Ollama, su
 interfaz de aprobación, su persistencia y su configuración. Lo que use más de una
