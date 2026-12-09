@@ -234,13 +234,23 @@ class GraphMailbox:
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
+        return self._invoice_messages(f"{GRAPH_ROOT}/me/mailFolders/inbox/messages", days, today)
+
+    def folder_messages(self, folder: MailFolder, days: int, today: date, limit: int) -> list[InboxCandidate]:
+        """Up to ``limit`` invoice-like messages filed in this folder, newest first; opens none."""
+        url = f"{GRAPH_ROOT}/me/mailFolders/{quote(folder.id, safe='')}/messages"
+        return self._invoice_messages(url, days, today, limit)
+
+    def _invoice_messages(self, url: str, days: int, today: date, limit: int | None = None) -> list[InboxCandidate]:
         since = received_since(days, today)
-        found = []
-        for examined, raw in enumerate(self._pages(f"{GRAPH_ROOT}/me/mailFolders/inbox/messages", {
+        found: list[InboxCandidate] = []
+        for examined, raw in enumerate(self._pages(url, {
             "$filter": f"receivedDateTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')} and hasAttachments eq true",
             "$select": "id,subject,from,receivedDateTime,bodyPreview,isRead",
             "$orderby": "receivedDateTime desc", "$top": PAGE_SIZE,
         }), start=1):
+            if limit is not None and (len(found) >= limit or examined > CANDIDATE_SCAN_LIMIT):
+                break  # a sample of a filed folder: the newest ones are enough
             if examined > CANDIDATE_SCAN_LIMIT:
                 raise MailboxError("Demasiados correos con adjuntos en el rango; reduce --days.")
             identifier = raw.get("id")

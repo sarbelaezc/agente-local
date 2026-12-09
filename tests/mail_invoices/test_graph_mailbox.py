@@ -320,6 +320,16 @@ def test_candidates_are_invoice_like_messages_with_attachments(mailbox, graph):
     assert query  # the filter itself is checked below on the client parameters
 
 
+def test_folder_messages_list_one_folder_up_to_the_limit(mailbox, graph, monkeypatch):
+    graph.inbox = [message("m1"), message("m3", subject="Factura FE-3"), message("m5", subject="Factura FE-5")]
+    found = mailbox.folder_messages(mailbox.folder("Salud/EPS"), 365, date(2026, 11, 16), 2)
+    assert [candidate.id for candidate in found] == ["m1", "m3"]
+    assert any(url.endswith("/mailFolders/id-eps/messages") for _, url in graph.requests)
+    # A folder full of other attachments stops at the scan limit instead of failing.
+    monkeypatch.setattr(gm, "CANDIDATE_SCAN_LIMIT", 1)
+    assert [c.id for c in mailbox.folder_messages(mailbox.folder("Hogar"), 365, date(2026, 11, 16), 5)] == ["m1"]
+
+
 def test_a_dian_electronic_document_notice_is_a_candidate(graph):
     # A provider that leaves the DIAN subject fields empty only says "documento electrónico".
     graph.inbox = [message(

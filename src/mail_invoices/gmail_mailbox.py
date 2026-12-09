@@ -286,11 +286,20 @@ class GmailMailbox:
 
     def candidates(self, days: int, today: date) -> list[InboxCandidate]:
         """Inbox messages with attachments that look like invoices; opens none of them."""
+        return self._invoice_messages("INBOX", days, today)
+
+    def folder_messages(self, folder: MailFolder, days: int, today: date, limit: int) -> list[InboxCandidate]:
+        """Up to ``limit`` invoice-like messages with this label, newest first; opens none."""
+        return self._invoice_messages(folder.id, days, today, limit)
+
+    def _invoice_messages(self, label: str, days: int, today: date, limit: int | None = None) -> list[InboxCandidate]:
         # The same range as Graph: after: takes seconds since the epoch.
         since = int(received_since(days, today).timestamp())
-        listing = {"labelIds": "INBOX", "q": f"after:{since} has:attachment", "maxResults": PAGE_SIZE}
-        found = []
+        listing = {"labelIds": label, "q": f"after:{since} has:attachment", "maxResults": PAGE_SIZE}
+        found: list[InboxCandidate] = []
         for examined, entry in enumerate(self._listed(listing), start=1):
+            if limit is not None and (len(found) >= limit or examined > CANDIDATE_SCAN_LIMIT):
+                break  # a sample of a filed label: the newest ones are enough
             if examined > CANDIDATE_SCAN_LIMIT:
                 raise MailboxError("Demasiados correos con adjuntos en el rango; reduce --days.")
             raw = self._metadata(entry.get("id"))
