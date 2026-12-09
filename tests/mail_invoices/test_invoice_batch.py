@@ -24,7 +24,7 @@ from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
 @pytest.fixture(autouse=True)
 def unchanged_message(monkeypatch):
     """These tests have no mailbox: the approved message is the reviewed one unless a test says otherwise."""
-    monkeypatch.setattr(batch_workflow, "verify_unchanged", lambda mailbox, message: None, raising=False)
+    monkeypatch.setattr(batch_workflow, "verify_unchanged", lambda mailbox, message: None)
 
 
 def pending(number="TEST-1"):
@@ -410,7 +410,7 @@ def test_excel_is_not_written_when_the_approved_message_cannot_be_confirmed(stor
         assert (data["conversation"], data["body_digest"]) == (message.conversation, message.body_digest)
         raise error
 
-    monkeypatch.setattr(batch_workflow, "verify_unchanged", fail, raising=False)
+    monkeypatch.setattr(batch_workflow, "verify_unchanged", fail)
     monkeypatch.setattr(batch_workflow, "move_registered_message", lambda *a, **kw: pytest.fail("Move attempted"))
     with pytest.raises(type(error)):
         batch_workflow.execute_message(message, journal, workbook, decisions, None)
