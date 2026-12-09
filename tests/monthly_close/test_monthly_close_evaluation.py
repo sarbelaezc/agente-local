@@ -201,6 +201,31 @@ def test_evaluate_model_reports_and_saves_without_touching_the_close(tmp_path, m
     assert "Sintéticos" in out and "Reales sin confirmar" in out
 
 
+def test_attaching_a_missing_database_never_creates_it(tmp_path):
+    from monthly_close.store import Store
+
+    with pytest.raises(FileNotFoundError):
+        Store.attach(tmp_path / "close.sqlite3")
+    assert not (tmp_path / "close.sqlite3").exists()
+    Store(tmp_path / "close.sqlite3")
+    assert Store.attach(tmp_path / "close.sqlite3").categories_of([]) == {}
+
+
+def test_an_unreadable_saved_report_is_skipped(tmp_path):
+    good = evaluate([PURCHASE], FakeModel(), "sinteticos", "m1")
+    save_report(tmp_path, good, datetime(2026, 12, 8, 10, 0, 0))
+    (tmp_path / "20261208-120000-sinteticos.json").write_text("{roto", encoding="utf-8")
+    (tmp_path / "20261208-110000-sinteticos.json").write_text("[1]", encoding="utf-8")
+    assert previous_report(tmp_path, "sinteticos")["model"] == "m1"
+
+
+def test_evaluate_model_without_any_case_stops(tmp_path, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as stop:
+        _run_main(monkeypatch, tmp_path, "evaluate-model", "--cases", "real")
+    assert stop.value.code == 1
+    assert "No hay casos para evaluar" in capsys.readouterr().err
+
+
 def test_evaluate_model_without_real_cases_reports_only_synthetic(tmp_path, monkeypatch, capsys):
     _run_main(monkeypatch, tmp_path, "evaluate-model")
     out = capsys.readouterr().out

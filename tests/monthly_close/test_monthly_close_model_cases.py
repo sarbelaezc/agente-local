@@ -35,6 +35,52 @@ def _case(**changes) -> str:
 
 
 @pytest.mark.parametrize("broken", [
+    _case(id=7),
+    _case(origin="otro"),
+    _case(extra="x"),
+    _case(mail={"sender": "a@example.test", "subject": "s", "body": "CUERPO"}),
+    _case(expected={"outcome": "events", "events": {}}),
+    _case(expected={"outcome": "queued", "field": 3, "events": []}),
+    _case(expected={"outcome": "events", "events": ["CUERPO"]}),
+    _case(expected={"outcome": "events", "events": [{"merchant": "CUERPO"}]}),
+    _case(expected={"outcome": "events", "events": [{
+        "merchant": "M", "amount_minor": "1", "currency": "COP", "day": "d", "kind": "purchase",
+        "category": "c", "account": "a"}]}),
+    _case(expected={"outcome": "events", "events": [{
+        "merchant": "M", "amount_minor": 1, "currency": "COP", "day": "d", "kind": "purchase",
+        "category": "c", "account": "a", "id": 5}]}),
+    _case(context=[]),
+    _case(context={"own_accounts": "7788"}),
+    _case(context={"own_accounts": [7788]}),
+    _case(context={"known_credits": ["x"]}),
+    _case(context={"card_accounts": {"4321": 1}}),
+])
+def test_every_malformed_field_names_the_file(tmp_path, broken):
+    (tmp_path / "roto.json").write_text(broken, encoding="utf-8")
+    with pytest.raises(CaseError, match="roto.json") as error:
+        load_cases(tmp_path)
+    assert "CUERPO" not in str(error.value)
+
+
+def test_a_shared_context_that_is_not_an_object_is_refused(tmp_path):
+    (tmp_path / "_context.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(CaseError, match="_context.json"):
+        load_cases(tmp_path)
+
+
+def test_a_case_overrides_the_shared_context_key_by_key(tmp_path):
+    (tmp_path / "_context.json").write_text(json.dumps({
+        "preferences": {"currency": "COP", "timezone": "America/Bogota"}, "own_accounts": ["1111"],
+    }), encoding="utf-8")
+    (tmp_path / "caso.json").write_text(
+        _case(context={"preferences": {"currency": "USD"}, "own_accounts": ["2222"]}), encoding="utf-8",
+    )
+    context = load_cases(tmp_path)[0].context
+    assert context.preferences == {"currency": "USD", "timezone": "America/Bogota"}
+    assert context.own_accounts == ["2222"]
+
+
+@pytest.mark.parametrize("broken", [
     "{no json CUERPO",
     '{"id": "x", "body": "CUERPO"}',
     _case(confirmed="si"),
