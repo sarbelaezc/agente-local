@@ -86,13 +86,6 @@ def is_invoice_candidate(candidate: InboxCandidate) -> bool:
     return any(term in text for term in INVOICE_TERMS)
 
 
-def filter_candidates(candidates: list[InboxCandidate], text: str) -> list[InboxCandidate]:
-    query = _plain(text.strip())
-    if not query:
-        raise ValueError("El filtro de texto de candidatos no puede estar vacío")
-    return [candidate for candidate in candidates if query in _plain(candidate.text)]
-
-
 def safe_file_name(name: str, taken: set[str]) -> str:
     """Attachment name without folders or reserved characters, unique in its directory."""
     base = Path(name.replace("\\", "/")).name

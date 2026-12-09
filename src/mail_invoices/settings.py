@@ -36,7 +36,6 @@ class MailSettings:
     workbook: Path
     backup_dir: Path
     sheet: str
-    batch_limit: int
     graph_authority: str = "consumers"
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
@@ -87,9 +86,6 @@ def load_settings(path: Path) -> MailSettings:
         raise ValueError("invoices no admite " + ", ".join(moved) + ": son comunes a las dos funcionalidades")
     ollama_url, ollama_model = ollama_settings(config)
     raw = invoices_view(config)
-    limit = int(raw.get("batch_limit", 20))
-    if not 1 <= limit <= 50:
-        raise ValueError("El límite del lote debe estar entre 1 y 50")
     ocr = raw.get("ocr") or {}
     rules = raw.get("folder_rules") or {}
     if not isinstance(ocr, dict) or not isinstance(rules, dict):
@@ -111,7 +107,7 @@ def load_settings(path: Path) -> MailSettings:
         raise ValueError("microsoft.authority debe ser consumers o common")
     return MailSettings(
         client_id, _path(raw["workbook"]), _path(raw["backup_dir"]),
-        str(raw.get("sheet", "Hoja1")), limit,
+        str(raw.get("sheet", "Hoja1")),
         graph_authority=authority,
         ollama_url=ollama_url,
         ollama_model=ollama_model,

@@ -12,7 +12,7 @@ from mail_invoices.documents import (
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.mailbox import (
-    discover_folders, filter_candidates, open_mailbox, read_history, scan_candidates,
+    discover_folders, open_mailbox, read_history, scan_candidates,
 )
 from shared.local_model import LocalModelError, OllamaJsonModel
 from mail_invoices.settings import MailSettings, is_excluded_sender
@@ -25,51 +25,52 @@ def classification_ready(statuses: list[str], errors: list[str]) -> bool:
 
 def simulate_classification(
     settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool = False,
-    candidate_text: str | None = None,
+    *, limit: int,
+    include_review_items: bool = False,
     attachment_dir: Path | None = None,
     mailbox=None,
 ) -> dict:
     """Run classification with attachments isolated to a cleaned temporary directory.
 
-    A supplied ``mailbox`` reuses an already open Graph session.
+    Opens at most ``limit`` candidates. A supplied ``mailbox`` reuses an already open
+    Graph session.
     """
     if attachment_dir is not None:
         attachment_dir.mkdir(parents=True, exist_ok=True)
         return _simulate_classification(
             replace(settings, attachments_dir=attachment_dir), days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text, mailbox=mailbox,
+            limit=limit, include_review_items=include_review_items, mailbox=mailbox,
         )
     settings.attachments_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="classification-run-", dir=settings.attachments_dir) as run_dir:
         return _simulate_classification(
             replace(settings, attachments_dir=Path(run_dir)), days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text, mailbox=mailbox,
+            limit=limit, include_review_items=include_review_items, mailbox=mailbox,
         )
 
 
 def _simulate_classification(
     settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool = False,
-    candidate_text: str | None = None,
+    *, limit: int,
+    include_review_items: bool = False,
     mailbox=None,
 ) -> dict:
     """Suggest destinations and verify Excel read-only. No move command is invoked."""
     if mailbox is not None:
         return _classify(
             mailbox, settings, days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text,
+            limit=limit, include_review_items=include_review_items,
         )
     with open_mailbox(settings) as mailbox:
         return _classify(
             mailbox, settings, days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text,
+            limit=limit, include_review_items=include_review_items,
         )
 
 
 def _classify(
     mailbox, settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool, candidate_text: str | None,
+    *, limit: int, include_review_items: bool,
 ) -> dict:
     from mail_invoices.workflow import _build_ocr
 
@@ -81,10 +82,8 @@ def _classify(
     folders = [folder.path for folder in discover_folders(mailbox)]
     history = read_history(mailbox, authorized_history)
     messages = scan_candidates(mailbox, days, date.today())
-    if candidate_text is not None:
-        messages = filter_candidates(messages, candidate_text)
     messages = [message for message in messages if not is_excluded_sender(message.sender, settings.excluded_senders)]
-    messages = messages[:settings.batch_limit]
+    messages = messages[:limit]
     for index, message in enumerate(messages, 1):
         result = {
             "sender": "", "subject": "", "invoices": [],

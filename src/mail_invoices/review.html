@@ -174,7 +174,7 @@
         <p class="summary-detail" id="summary-detail"></p>
       </div>
       <div class="field" id="approver-field">
-        <label for="approver" id="approver-label">Aprobado por</label>
+        <label for="approver">Aprobado por</label>
         <input id="approver" name="approver" autocomplete="name" maxlength="100" aria-describedby="approver-error">
         <span class="error" id="approver-error"></span>
       </div>
@@ -228,10 +228,10 @@
 
     // ---------------------------------------------------------------- rendering
 
-    function folderSelect(id, folders, value, allowEmpty) {
+    function folderSelect(id, folders, value) {
       const select = el("select");
       select.id = id;
-      const first = el("option", "", allowEmpty ? "Sin carpeta" : "Elige una carpeta…");
+      const first = el("option", "", "Elige una carpeta…");
       first.value = "";
       select.append(first);
       for (const folder of folders) { const option = el("option", "", folder); option.value = folder; select.append(option); }
@@ -411,7 +411,7 @@
       const list = messageNotes(message, editable);
       if (list) card.append(list);
       if (editable) {
-        const select = folderSelect(`d-${message.id}`.replace(/[^\w-]/g, "_"), state.view.folders, message.folder, false);
+        const select = folderSelect(`d-${message.id}`.replace(/[^\w-]/g, "_"), state.view.folders, message.folder);
         select.addEventListener("blur", () => checkField(select));
         const box = field(select.id, "Carpeta destino", select, message.reason ? folderSuggestion(message) : "");
         box.classList.add("folder-row");
@@ -423,58 +423,21 @@
       return card;
     }
 
-    function classificationCard(message) {
-      const card = el("article", "card");
-      card.dataset.id = message.id;
-      const head = el("div", "card-head");
-      head.append(el("span"));
-      const titles = el("div");
-      titles.append(el("h2", "", message.subject), el("p", "sender", message.sender));
-      const pill = el("span", "pill", message.eligible ? "Lista para archivar" : "Bloqueada: pendientes o errores");
-      pill.dataset.tone = message.eligible ? "good" : "warn";
-      head.append(titles, pill);
-      card.append(head);
-      const items = message.invoices.map((invoice) => [`${invoice.number || "Sin número"}: ${invoice.status}`, ""]);
-      for (const error of message.errors) items.push([error, "bad"]);
-      if (message.reason) items.push([`Propuesta (${message.source || "sin fuente"}): ${message.reason}`, ""]);
-      const list = notes(items);
-      if (list) card.append(list);
-      const select = folderSelect(`c-${message.id}`, state.view.folders, message.folder, true);
-      const box = field(select.id, "Carpeta", select);
-      box.classList.add("folder-row");
-      card.append(box);
-      const choice = el("label", "choice");
-      const keep = el("input");
-      keep.type = "checkbox";
-      keep.className = "keep";
-      keep.disabled = !message.confirmable;
-      if (keep.disabled) keep.dataset.locked = "true";
-      choice.append(keep, el("span", "", message.confirmable ? "Guardar esta carpeta como ejemplo para futuras sugerencias" : "Sin contexto suficiente para guardarlo como ejemplo"));
-      card.append(choice);
-      return card;
-    }
-
     function render() {
       const view = state.view;
-      const batch = view.mode === "batch";
-      document.title = batch ? "Facturas por aprobar · Panel local" : "Simulación de clasificación · Panel local";
-      $("title").textContent = batch ? "Facturas por aprobar" : "Simulación de clasificación";
-      $("lede").textContent = batch
-        ? "Revisa los datos de cada factura y la carpeta de cada correo. Solo se registran y archivan los correos que selecciones; las casillas empiezan vacías."
-        : "Revisa la carpeta propuesta para cada correo. Esta simulación no mueve correos ni registra facturas.";
-      $("meta").textContent = batch
-        ? `Excel: ${String(view.workbook).split(/[\\/]/).pop()} · se hace una copia de seguridad antes de escribir.`
-        : (view.decisions_path ? `Ejemplos guardados en ${view.decisions_path}` : "");
-      $("meta").title = batch ? String(view.workbook) : "";
-      $("approver-label").textContent = batch ? "Aprobado por" : "Confirmado por";
+      document.title = "Facturas por aprobar · Panel local";
+      $("title").textContent = "Facturas por aprobar";
+      $("lede").textContent = "Revisa los datos de cada factura y la carpeta de cada correo. Solo se registran y archivan los correos que selecciones; las casillas empiezan vacías.";
+      $("meta").textContent = `Excel: ${String(view.workbook).split(/[\\/]/).pop()} · se hace una copia de seguridad antes de escribir.`;
+      $("meta").title = String(view.workbook);
       $("approver").value = view.approver || "";
-      $("select-ready").hidden = !batch;
-      $("close").textContent = batch ? "Cerrar sin ejecutar" : "Cerrar simulación";
+      $("select-ready").hidden = false;
+      $("close").textContent = "Cerrar sin ejecutar";
       const cards = $("cards");
       cards.replaceChildren();
       if (view.suggestion_error) cards.append(el("p", "alert warn", `No se pudo leer el historial del Excel para sugerir la empresa: ${view.suggestion_error}`));
-      if (!view.messages.length) cards.append(el("p", "alert", batch ? "No hay correos de facturas por revisar." : "No hay correos candidatos en el rango."));
-      for (const message of view.messages) cards.append(batch ? batchCard(message) : classificationCard(message));
+      if (!view.messages.length) cards.append(el("p", "alert", "No hay correos de facturas por revisar."));
+      for (const message of view.messages) cards.append(batchCard(message));
       updateSummary();
       applyPhase();
     }
@@ -485,13 +448,6 @@
     function executableCount() { return state.view.messages.filter((m) => ["approved", "registered", "moving"].includes(m.state)).length; }
 
     function updateSummary() {
-      if (state.view.mode !== "batch") {
-        const keep = document.querySelectorAll(".keep:checked").length;
-        $("summary").textContent = keep ? `${plural(keep, "carpeta marcada", "carpetas marcadas")} como ejemplo` : "Ninguna carpeta marcada como ejemplo";
-        $("summary-detail").textContent = "Guardar no mueve correos ni registra facturas.";
-        $("approve").textContent = "Guardar ejemplos confirmados";
-        return;
-      }
       const cards = chosenCards();
       const ids = new Set(cards.map((card) => card.dataset.id));
       const messages = state.view.messages.filter((m) => ids.has(m.id));
@@ -609,7 +565,6 @@
 
     async function approve() {
       if (state.busy || state.phase !== "review") return;
-      if (state.view.mode !== "batch") return saveExamples();
       const { problems, payload } = collectBatch();
       if (problems.length) { showProblems(problems); return; }
       showProblems([]);
@@ -635,27 +590,9 @@
       }
     }
 
-    async function saveExamples() {
-      const confirmed = [...document.querySelectorAll(".card[data-id]")]
-        .filter((card) => card.querySelector(".keep:checked"))
-        .map((card) => ({ id: card.dataset.id, folder: card.querySelector("select").value }));
-      const problems = [];
-      if (!confirmed.length) problems.push({ message: "Marca al menos una carpeta como ejemplo." });
-      if (confirmed.some((item) => !item.folder)) problems.push({ message: "Cada ejemplo necesita una carpeta." });
-      if (!$("approver").value.trim()) problems.push(setError($("approver"), "Escribe quién confirma los ejemplos."));
-      if (problems.length) { showProblems(problems); return; }
-      showProblems([]);
-      try {
-        const result = await api("/api/save-decisions", { approver: $("approver").value.trim(), confirmed });
-        for (const box of document.querySelectorAll(".keep:checked")) box.checked = false;
-        updateSummary();
-        announce(`${plural(result.saved, "ejemplo guardado", "ejemplos guardados")}. No se movió ningún correo.`);
-      } catch (error) { showProblems([{ message: error.message }]); }
-    }
-
     async function closePanel() {
       // Closing before approving drops every edit and selection: ask first when there are any.
-      if (state.phase === "review" && state.view.mode === "batch" && (state.dirty || chosenCards().length)
+      if (state.phase === "review" && (state.dirty || chosenCards().length)
         && !window.confirm("¿Cerrar sin ejecutar? Se descartan los cambios y la selección; no se escribe el Excel ni se mueve ningún correo.")) return;
       const folders = {};
       for (const card of document.querySelectorAll(".card[data-id]")) { const select = card.querySelector("select"); if (select) folders[card.dataset.id] = select.value; }
@@ -665,7 +602,7 @@
       clearTimeout(state.timer);
       state.phase = "closed";
       applyPhase();
-      $("cards").replaceChildren(el("p", "alert", state.view.mode === "batch" && state.view.result && state.view.result.messages
+      $("cards").replaceChildren(el("p", "alert", state.view.result && state.view.result.messages
         ? "Panel cerrado. Puedes cerrar esta pestaña."
         : "Panel cerrado sin ejecutar nada. Puedes cerrar esta pestaña."));
     }
@@ -695,7 +632,7 @@
       for (const control of document.querySelectorAll("#cards input, #cards select, #legacy input, #approver")) control.disabled = !review || control.dataset.locked === "true";
       if (!review) { clearErrors(document); showProblems([]); }
       $("approve").hidden = !review;
-      $("select-ready").hidden = !review || state.view.mode !== "batch";
+      $("select-ready").hidden = !review;
       $("approver-field").hidden = !review;
       if (state.phase === "executing") { $("summary").textContent = "Ejecutando el lote"; $("summary-detail").textContent = "Registrando en Excel y archivando. No cierres esta pestaña."; $("close").hidden = true; }
       if (state.phase === "done") {
@@ -720,7 +657,7 @@
         const card = document.querySelector(`.card[data-id="${CSS.escape(message.id)}"]`);
         const pill = card && card.querySelector('[data-role="state"]');
         if (pill) { pill.textContent = message.state_text; pill.dataset.tone = TONE[message.state] || ""; pill.hidden = message.state === "pending"; }
-        if (!card || view.mode === "classification") continue;
+        if (!card) continue;
         const old = card.querySelector('[data-role="notes"]');
         const fresh = messageNotes({ ...message }, message.editable && message.selectable && state.phase === "review");
         if (old && fresh) old.replaceWith(fresh);
@@ -794,7 +731,7 @@
     });
     $("cards").addEventListener("change", (event) => {
       state.dirty = true;
-      if (event.target.matches("select, .keep")) updateSummary();
+      if (event.target.matches("select")) updateSummary();
     });
     // Leaving now would drop unapproved edits, or interrupt a batch that is writing Excel.
     window.addEventListener("beforeunload", (event) => {

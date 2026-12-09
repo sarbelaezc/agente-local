@@ -421,7 +421,7 @@ def test_open_mailbox_uses_the_configured_provider(tmp_path, monkeypatch):
 
     monkeypatch.setattr(graph_mailbox, "open_mailbox", graph)
     monkeypatch.setattr(gmail_mailbox, "open_gmail_mailbox", gmail_session)
-    base = MailSettings("00000000-0000-0000-0000-000000000001", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1)
+    base = MailSettings("00000000-0000-0000-0000-000000000001", tmp_path / "b.xlsx", tmp_path, "Hoja1")
     from dataclasses import replace
     with mailbox.open_mailbox(base) as opened:
         assert opened == "graph-box"
@@ -444,7 +444,7 @@ def test_gmail_login_saves_the_session_only_after_reading_the_account(tmp_path, 
     monkeypatch.setattr(gmb, "gmail_token_path", lambda: tmp_path / "gmail_token.json")
     monkeypatch.setattr(gmail_auth, "save", lambda credentials, path: saved.append(path))
     monkeypatch.setattr(InvoiceGmailClient, "get_json", lambda self, url, params=None: {"emailAddress": "yo@gmail.example"})
-    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", provider="gmail", gmail_client_secrets=tmp_path / "s.json")
     assert mailbox.login(settings) == "yo@gmail.example"
     assert saved == [tmp_path / "gmail_token.json"]
 
@@ -457,7 +457,7 @@ def test_gmail_login_translates_google_errors_and_saves_nothing(tmp_path, monkey
 
     monkeypatch.setattr(gmail_auth, "sign_in", refuse)
     monkeypatch.setattr(gmail_auth, "save", lambda *a: pytest.fail("saved"))
-    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", provider="gmail", gmail_client_secrets=tmp_path / "s.json")
     with pytest.raises(MailboxError, match="permisos distintos de gmail.modify"):
         mailbox.login(settings)
 

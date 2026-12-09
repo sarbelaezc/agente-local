@@ -19,7 +19,6 @@ from playwright.sync_api import expect
 
 from mail_invoices import batch_review as br
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
-from mail_invoices.classification_decisions import ClassificationDecisionStore
 from mail_invoices.documents import InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
 from mail_invoices.review import ReviewItem
@@ -199,7 +198,7 @@ def test_a_blocked_message_is_approved_again_with_its_corrections(book, journal)
 
 
 def settings(tmp_path, book) -> MailSettings:
-    return MailSettings(CLIENT_ID, book.path, book.backup_dir, "Hoja1", 3, approver="Santi")
+    return MailSettings(CLIENT_ID, book.path, book.backup_dir, "Hoja1", approver="Santi")
 
 
 def test_the_batch_view_offers_documents_and_hints_but_no_paths(tmp_path, book):
@@ -237,25 +236,6 @@ def test_the_result_tells_each_outcome_apart():
     )
 
 
-def test_classification_saves_only_confirmed_examples(tmp_path):
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "Proveedor", "body": "Cuerpo", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [
-        {"subject": "Factura", "sender": "a@b.example", "errors": [], "eligible": True, "folder": "Salud",
-         "invoices": [{"number": "FE-1", "status": "registered"}], "classification_context": context},
-        {"subject": "", "sender": "c@d.example", "errors": ["Sin adjuntos"], "eligible": False, "folder": None, "invoices": []},
-    ]}
-    view = br.classification_view(report, store.path, "Santi")
-    assert [m["confirmable"] for m in view["messages"]] == [True, False]
-    assert view["messages"][0]["invoices"][0]["status"] == "Registrada en Excel"
-    assert br.save_classification(report, store, {"approver": "Santi", "confirmed": [{"id": "0", "folder": "Salud"}]}) == 1
-    assert store.load()[0].folder == "Salud" and report["messages"][0]["confirmed_folder"] == "Salud"
-    with pytest.raises(ValueError, match="contexto"):
-        br.save_classification(report, store, {"approver": "Santi", "confirmed": [{"id": "1", "folder": "Salud"}]})
-    br.record_reviewed_folders(report, {"0": "Hogar/Servicios", "1": "Inventada"})
-    assert [m["reviewed_folder"] for m in report["messages"]] == ["Hogar/Servicios", None]
-
-
 # ---------------------------------------------------------------- local server
 
 
@@ -269,7 +249,7 @@ class Clock:
 
 def started(view=None, actions=None, pdfs=None, clock=None) -> ReviewPanel:
     panel = ReviewPanel(
-        view or (lambda: {"mode": "batch", "messages": []}), actions or {}, pdfs,
+        view or (lambda: {"messages": []}), actions or {}, pdfs,
         open_browser=lambda url: None, clock=clock or Clock(),
     )
     panel.start()
@@ -775,25 +755,6 @@ def test_a_storage_failure_while_approving_is_reported_not_crashed(tmp_path, boo
         panel.panel.stop()
 
 
-def test_the_classification_panel_saves_examples_and_records_the_folders(tmp_path):
-    from mail_invoices import workflow
-
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "Proveedor", "body": "Cuerpo", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [
-        {"subject": "Factura", "sender": "a@b.example", "errors": [], "eligible": True, "folder": "Salud",
-         "invoices": [], "classification_context": context},
-    ]}
-    thread, url, csrf = drive(workflow.review_classification, report, store, "Santi")
-    saved = send(url, csrf, "/api/save-decisions", {"approver": "Santi", "confirmed": [{"id": "0", "folder": "Salud"}]})
-    assert saved.json() == {"ok": True, "saved": 1}
-    assert send(url, csrf, "/api/close", {"folders": {"0": "Hogar/Servicios"}}).json() == {"ok": True}
-    thread.join(10)
-    assert not thread.is_alive()
-    assert report["messages"][0]["reviewed_folder"] == "Hogar/Servicios"
-    assert store.load()[0].folder == "Salud"
-
-
 MONEY_SAMPLES = [
     "119000", "119.000", "119,000", "1.234.567", "1,234,567", "1.234,56", "1,234.56", "$ 119.000",
     "119 000", "12,5", "12.50", "0,5", "007", "1.2,3.4", "1,23", "1.2345", "12.34.56", "abc", "",
@@ -945,28 +906,6 @@ def test_a_malformed_approval_saves_nothing(book, journal, raw):
     with pytest.raises(ValueError, match="nválid"):
         br.approve_batch([message()], FOLDERS, journal, book, raw)
     assert journal.load() == []
-
-
-def test_a_malformed_classification_review_saves_nothing(tmp_path):
-    import sqlite3
-
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "P", "body": "", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [{"classification_context": context}]}
-    for raw, error in (
-        ([], "Decisiones inválidas"), ({"confirmed": {}}, "Decisiones inválidas"),
-        ({"confirmed": [{"id": 0}]}, "Decisiones inválidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones inválidas"),
-        ({"confirmed": [{"id": "7"}]}, "Correo desconocido"),
-    ):
-        with pytest.raises(ValueError, match=error):
-            br.save_classification(report, store, raw)
-
-    class Broken:
-        def save(self, *args):
-            raise sqlite3.OperationalError("database is locked")
-    with pytest.raises(ValueError, match="No se guardaron"):
-        br.save_classification(report, Broken(), {"approver": "Santi", "confirmed": [{"id": "0", "folder": 3}]})
-    assert "confirmed_folder" not in report["messages"][0]
 
 
 # ---------------------------------------------------------------- panel time limits and refusals

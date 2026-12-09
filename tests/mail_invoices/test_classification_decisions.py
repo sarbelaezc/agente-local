@@ -184,10 +184,10 @@ def test_simulation_automatically_loads_local_decisions(monkeypatch, tmp_path):
     monkeypatch.setattr(classification, "scan_candidates", lambda *a: [])
     settings = MailSettings(
         graph_client_id="11111111-2222-3333-4444-555555555555", workbook=tmp_path / "unused.xlsx",
-        backup_dir=tmp_path, sheet="Hoja1", batch_limit=1,
+        backup_dir=tmp_path, sheet="Hoja1",
         tesseract_executable=tmp_path / "missing.exe",
     )
-    report = classification.simulate_classification(settings, 30, [], False)
+    report = classification.simulate_classification(settings, 30, [], False, limit=1)
     assert report["confirmed_examples"] == 1
     assert report["moved"] == 0
     assert closed == [True]

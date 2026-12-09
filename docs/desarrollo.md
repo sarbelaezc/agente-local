@@ -113,7 +113,7 @@ Módulos de facturas (`src/mail_invoices/`):
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
-| `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración y modos de solo lectura |
+| `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración, inicio de sesión y extracción de cada adjunto |
 
 `InvoiceWorkbook.record(..., restore_amount_format=True)` restaura el formato de la
 columna de valor en facturas ya registradas, sin agregar filas: solo admite

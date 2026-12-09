@@ -340,15 +340,6 @@ def test_candidate_query_filters_by_date_and_attachments():
     assert params["$orderby"] == "receivedDateTime desc"
 
 
-def test_candidate_text_filter_ignores_accents_and_case(mailbox):
-    candidates = mailbox.candidates(30, date(2026, 11, 16))
-    assert [c.id for c in mb.filter_candidates(candidates, "FE-1")] == ["m1"]
-    assert [c.id for c in mb.filter_candidates(candidates, "SÚ FACTURA")] == ["m1"]
-    assert mb.filter_candidates(candidates, "RECIBO DE LUZ") == []
-    with pytest.raises(ValueError, match="vacío"):
-        mb.filter_candidates(candidates, "  ")
-
-
 def test_message_detail_reads_the_text_body_and_its_digest(mailbox):
     detail = mailbox.message("m1")
     assert (detail.sender, detail.subject, detail.folder_id) == (SENDER, "Factura FE-1", "id-inbox")
@@ -542,11 +533,11 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     monkeypatch.setattr(workflow, "_extract_file", extract)
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
     settings = MailSettings(
-        CLIENT_ID, book, tmp_path / "backups", "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+        CLIENT_ID, book, tmp_path / "backups", "Hoja1", attachments_dir=tmp_path / "tmp",
         tesseract_executable=tmp_path / "missing.exe", folder_rules={SENDER: "Salud"},
     )
     report = classification.simulate_classification(
-        settings, 30, [], False, include_review_items=True, mailbox=gm.GraphMailbox(graph),
+        settings, 30, [], False, limit=5, include_review_items=True, mailbox=gm.GraphMailbox(graph),
     )
     [result] = report["messages"]
     assert report["moved"] == 0 and graph.moves == []
@@ -570,11 +561,11 @@ def test_a_graph_failure_while_reading_a_message_stops_the_batch(graph, tmp_path
     monkeypatch.setattr(mailbox, "message", unavailable)
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
     settings = MailSettings(
-        CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+        CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
         tesseract_executable=tmp_path / "missing.exe",
     )
     with pytest.raises(mb.MailboxError, match="503"):
-        classification.simulate_classification(settings, 30, [], False, mailbox=mailbox)
+        classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=mailbox)
 
 
 # ---------------------------------------------------------------- unexpected Graph answers stop
@@ -701,31 +692,10 @@ def test_login_signs_in_with_the_invoice_app(monkeypatch, tmp_path, capsys):
     calls = []
     monkeypatch.setattr(gm, "interactive_login", lambda *args: calls.append(args) or "yo@example.test")
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path))
-    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 1)
+    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1")
     assert workflow.login(settings) == 0
     assert calls == [(CLIENT_ID, "consumers", tmp_path / "MailInvoiceAgent" / "graph_token_cache.bin")]
     assert "yo@example.test" in capsys.readouterr().out
-
-
-def test_scan_inbox_lists_candidates_without_opening_them(graph, monkeypatch, tmp_path, capsys):
-    import json
-    from contextlib import contextmanager
-
-    from mail_invoices import workflow
-    from mail_invoices.settings import MailSettings
-
-    @contextmanager
-    def session(settings):
-        yield gm.GraphMailbox(graph)
-
-    from mail_invoices import mailbox as provider_mailbox
-
-    monkeypatch.setattr(provider_mailbox, "open_mailbox", session)
-    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 1)
-    assert workflow.scan_inbox(settings, 30) == 0
-    listed = json.loads(capsys.readouterr().out)
-    assert [item["subject"] for item in listed] == ["Factura FE-1"]
-    assert not any("/me/messages/" in url for method, url in graph.requests)  # nothing opened
 
 
 @pytest.mark.parametrize("names,read", [
@@ -756,9 +726,9 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     monkeypatch.setattr(workflow, "_extract_file", extract)
     monkeypatch.setattr(classification, "InvoiceWorkbook", lambda *a: type("Book", (), {"registration_status": lambda *x, **k: "not_registered"})())
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
-    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
                             tesseract_executable=tmp_path / "missing.exe")
-    report = classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph))
+    report = classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=gm.GraphMailbox(graph))
     assert seen == read
     # A paired PDF that could not be read never blocks its valid XML.
     if names == ["FE-1.xml", "Representacion grafica FE-1.pdf"]:
@@ -770,9 +740,9 @@ def test_excluded_senders_are_not_classified(graph, tmp_path, monkeypatch):
     from mail_invoices.settings import MailSettings
 
     monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path / "data"))
-    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+    settings = MailSettings(CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
                             tesseract_executable=tmp_path / "missing.exe", excluded_senders=("@proveedor.example",))
-    report = classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph))
+    report = classification.simulate_classification(settings, 30, [], False, limit=5, mailbox=gm.GraphMailbox(graph))
     assert report["messages"] == [] and not any("/me/messages/m1" in url for _, url in graph.requests)
 
 
@@ -818,7 +788,7 @@ def _classification_settings(tmp_path, **changes):
     from mail_invoices.settings import MailSettings
 
     return MailSettings(
-        CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", 5, attachments_dir=tmp_path / "tmp",
+        CLIENT_ID, tmp_path / "book.xlsx", tmp_path, "Hoja1", attachments_dir=tmp_path / "tmp",
         tesseract_executable=tmp_path / "missing.exe", **changes,
     )
 
@@ -844,6 +814,7 @@ def classify(graph, tmp_path, monkeypatch):
             return [(candidate, *(extracted or ((), None)))], []
         monkeypatch.setattr(workflow, "_extract_file", extract)
         settings = _classification_settings(tmp_path)
+        options.setdefault("limit", 5)
         return classification.simulate_classification(settings, 30, [], False, mailbox=gm.GraphMailbox(graph), **options)
     return run
 
@@ -860,11 +831,11 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
     assert (tmp_path / "run").is_dir()  # the caller's folder is used and kept
 
 
-def test_classification_filters_by_text_and_flags_messages_without_attachments(classify, graph):
+def test_classification_opens_up_to_the_limit_and_flags_messages_without_attachments(classify, graph):
     graph.attachments["m1"] = []
-    report = classify(candidate_text="FE-1")
+    report = classify()
     assert report["messages"][0]["errors"] == ["El correo no trae adjuntos PDF, XML o ZIP."]
-    assert classify(candidate_text="no aparece")["messages"] == []
+    assert classify(limit=0)["messages"] == []
 
 
 def test_a_message_that_fails_to_classify_is_reported_and_the_run_continues(classify):

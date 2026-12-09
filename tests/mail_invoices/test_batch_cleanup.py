@@ -19,7 +19,7 @@ EXCLUDED = "recibos@extranjero.example"
 @pytest.fixture
 def settings(tmp_path):
     return MailSettings(
-        "11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1", 20,
+        "11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1",
         excluded_senders=(EXCLUDED,), approver="Persona Sintetica",
     )
 

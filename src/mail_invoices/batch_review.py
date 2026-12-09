@@ -7,7 +7,6 @@ decisions on historical matches) is enforced here.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -15,9 +14,7 @@ from zipfile import BadZipFile, ZipFile
 
 from shared.local_panel import remote_device
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
-from mail_invoices.classification_decisions import ClassificationDecisionStore
 from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH
-from mail_invoices.folders import ConfirmedExample, IncomingMessage
 from mail_invoices.review import reviewed_invoice_from_fields, suggested_company
 from mail_invoices.settings import MailSettings
 from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
@@ -29,13 +26,6 @@ STATE_TEXT = {
     "moving": "Archivo sin confirmar: solo se verificará, no se repetirá",
     "moved": "Archivado y verificado",
     "blocked": "Bloqueado: requiere una nueva aprobación",
-}
-STATUS_TEXT = {
-    "registered": "Registrada en Excel",
-    "not_registered": "Sin registrar en Excel",
-    "historical_review": "Coincide con una fila sin número; requiere revisión",
-    "conflict": "En conflicto con Excel",
-    "incomplete": "Datos incompletos",
 }
 FIELDS = ("company", "legal_name", "issued", "amount", "number", "currency")
 EXECUTABLE = {"approved", "registered", "moving"}
@@ -193,7 +183,7 @@ def batch_view(
             "approved_device": message.approved_device, "invoices": invoices,
         })
     return {
-        "mode": "batch", "workbook": str(settings.workbook), "approver": settings.approver,
+        "workbook": str(settings.workbook), "approver": settings.approver,
         "folders": folders, "suggestion_error": suggestion_error, "messages": view_messages,
     }, pdfs
 
@@ -364,72 +354,3 @@ def approve_batch(
     updated = {message.conversation: message for message in staged}
     messages[:] = [updated.get(message.conversation, message) for message in messages]
     return staged
-
-
-# ------------------------------------------------------------------ classification simulation
-
-
-def classification_view(report: dict, store_path: Path | None, approver: str) -> dict:
-    """What the panel shows for a read-only classification run."""
-    return {
-        "mode": "classification", "approver": approver, "folders": report["folders"],
-        "decisions_path": str(store_path) if store_path else "",
-        "messages": [
-            {
-                "id": str(index), "subject": message["subject"] or "Correo no identificable",
-                "sender": message["sender"], "errors": list(message["errors"]),
-                "eligible": message["eligible"], "folder": message.get("folder") or "",
-                "reason": message.get("reason", ""), "source": message.get("source", ""),
-                "confirmable": "classification_context" in message,
-                "confirmed": message.get("confirmed_folder") or "",
-                "invoices": [
-                    {"number": invoice["number"], "status": STATUS_TEXT[invoice["status"]]}
-                    for invoice in message["invoices"]
-                ],
-            }
-            for index, message in enumerate(report["messages"])
-        ],
-    }
-
-
-def save_classification(
-    report: dict, store: ClassificationDecisionStore, submission: dict,
-) -> int:
-    """Keep only the destinations a person confirmed as examples; nothing is moved."""
-    if not isinstance(submission, dict) or not isinstance(submission.get("confirmed"), list):
-        raise ValueError("Decisiones inválidas")
-    approver = _text(submission.get("approver", ""), "Confirmado por", 100)
-    examples, confirmed = [], []
-    for raw in submission["confirmed"]:
-        if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not raw["id"].isdigit():
-            raise ValueError("Decisiones inválidas")
-        index = int(raw["id"])
-        if not 0 <= index < len(report["messages"]):
-            raise ValueError("Correo desconocido")
-        message = report["messages"][index]
-        if "classification_context" not in message:
-            raise ValueError("Ese correo no tiene contexto para guardarse como ejemplo")
-        folder = raw.get("folder")
-        context = message["classification_context"]
-        examples.append(ConfirmedExample(
-            IncomingMessage(
-                context["sender"], context["subject"], context["supplier"], context["body"],
-                tuple(context["invoices"]),
-            ),
-            folder if isinstance(folder, str) else "",
-        ))
-        confirmed.append((message, folder))
-    try:
-        count = store.save(examples, approver, report["folders"])
-    except sqlite3.Error as error:
-        raise ValueError(f"No se guardaron las decisiones: {error}") from error
-    for message, folder in confirmed:
-        message["confirmed_folder"] = folder
-    return count
-
-
-def record_reviewed_folders(report: dict, folders: dict) -> None:
-    """Remember the folder shown for each message when the simulation closes."""
-    for index, message in enumerate(report["messages"]):
-        folder = folders.get(str(index)) if isinstance(folders, dict) else None
-        message["reviewed_folder"] = folder if isinstance(folder, str) and folder in report["folders"] else None

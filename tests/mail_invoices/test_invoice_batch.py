@@ -91,7 +91,7 @@ def test_invalid_approval_batch_is_atomic(stores):
 
 
 def test_scope_changes_when_workbook_or_profile_changes(tmp_path):
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book", tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book", tmp_path, "Hoja1")
     assert batch_scope(settings) != batch_scope(replace(settings, workbook=tmp_path / "other"))
     assert batch_scope(settings) != batch_scope(replace(settings, graph_client_id="99999999-2222-3333-4444-555555555555"))
 
@@ -465,7 +465,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
     from mail_invoices.batch_review import approve_batch
 
     journal, workbook, decisions = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path / "backups", "Hoja1", 20)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path / "backups", "Hoja1")
     journal = BatchStateStore(journal.path, batch_scope(settings))
     journal.save([blocked_message()])
     if registered:
@@ -518,7 +518,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
         batch_workflow, "move_registered_message",
         lambda page, data, folder, *, approved, before_move: before_move(),
     )
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 5) == 0
+    assert batch_workflow.process_invoice_batch(settings, 30, 5) == 0
     assert checked == ["new"]
     assert journal.load()[0].state == "moved"
     book = load_workbook(workbook.path)
@@ -540,7 +540,7 @@ def test_batch_orchestrator_limits_execution_and_resumes_without_scan(
     stores, monkeypatch, tmp_path, resume,
 ):
     journal, workbook, _ = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path / "backups", "Hoja1", 20)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path / "backups", "Hoja1")
     journal = BatchStateStore(journal.path, batch_scope(settings))
     journal.save([approved(f"TEST-{index}") for index in range(1, 5)])
     monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
@@ -548,8 +548,8 @@ def test_batch_orchestrator_limits_execution_and_resumes_without_scan(
     scanned = []
     mailbox = SimpleNamespace()
 
-    def simulate(config, days, history, use_model, *, include_review_items, attachment_dir, mailbox):
-        assert config.batch_limit == 2 and include_review_items
+    def simulate(config, days, history, use_model, *, limit, include_review_items, attachment_dir, mailbox):
+        assert limit == 2 and use_model and include_review_items
         assert attachment_dir.is_dir()
         assert mailbox is shared_mailbox
         scanned.append(True)
@@ -599,7 +599,7 @@ def test_batch_orchestrator_limits_execution_and_resumes_without_scan(
         journal.save([message])
 
     monkeypatch.setattr(batch_workflow, "execute_message", execute)
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 2, resume=resume) == 0
+    assert batch_workflow.process_invoice_batch(settings, 30, 2, resume=resume) == 0
     assert executed == ["TEST-1", "TEST-2"]
     assert len(scanned) == (0 if resume else 1)
     assert closed == [True] and launched == [True]
@@ -614,7 +614,7 @@ def test_batch_cancellation_or_failure_stops_other_durable_approvals(
     stores, monkeypatch, tmp_path, cancel,
 ):
     journal, workbook, _ = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1")
     journal = BatchStateStore(journal.path, batch_scope(settings))
     journal.save([approved("TEST-1"), approved("TEST-2")])
     original = workbook.path.read_bytes()
@@ -655,7 +655,7 @@ def test_batch_cancellation_or_failure_stops_other_durable_approvals(
         raise LookupError("Synthetic failure")
 
     monkeypatch.setattr(batch_workflow, "execute_message", execute)
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 3, resume=True) == 1
+    assert batch_workflow.process_invoice_batch(settings, 30, 3, resume=True) == 1
     assert attempted == ([] if cancel else ["TEST-1"])
     assert [result["failed"] for result in finished] == ([] if cancel else [True])
     assert journal.load()[1].state == "approved"
@@ -667,16 +667,16 @@ def test_batch_cancellation_or_failure_stops_other_durable_approvals(
 def test_cli_routes_batch_modes(monkeypatch, tmp_path, flag):
     from mail_invoices import main
 
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book", tmp_path, "Hoja1", 20)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book", tmp_path, "Hoja1")
     monkeypatch.setattr(main, "load_settings", lambda path: settings)
-    monkeypatch.setattr("sys.argv", ["mail-invoices", flag, "--batch-size", "2", "--days", "7", "--no-model"])
+    monkeypatch.setattr("sys.argv", ["mail-invoices", flag, "--batch-size", "2", "--days", "7"])
     calls = []
     monkeypatch.setattr(
         batch_workflow, "process_invoice_batch",
         lambda *args, **kw: calls.append((args, kw)) or 0,
     )
     assert main.main() == 0
-    assert calls == [((settings, 7, False, 2), {"resume": flag == "--resume-invoice-batch", "lan": False})]
+    assert calls == [((settings, 7, 2), {"resume": flag == "--resume-invoice-batch", "lan": False})]
     monkeypatch.setattr("sys.argv", ["mail-invoices", flag, "--lan"])
     assert main.main() == 0
     assert calls[-1][1]["lan"] is True
@@ -685,7 +685,7 @@ def test_cli_routes_batch_modes(monkeypatch, tmp_path, flag):
 def test_cli_opens_only_batches_to_the_network(monkeypatch):
     from mail_invoices import main
 
-    monkeypatch.setattr("sys.argv", ["mail-invoices", "--classify-invoices", "--lan"])
+    monkeypatch.setattr("sys.argv", ["mail-invoices", "--login", "--lan"])
     with pytest.raises(SystemExit) as error:
         main.main()
     assert error.value.code == 2
@@ -778,21 +778,21 @@ def test_an_uncertain_move_stays_uncertain_when_excel_does_not_match(stores, mon
 
 @pytest.mark.parametrize("size", [0, batch_workflow.MAX_BATCH + 1])
 def test_a_batch_size_out_of_range_stops_before_the_mailbox(tmp_path, monkeypatch, size):
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", tmp_path / "book.xlsx", tmp_path, "Hoja1")
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: pytest.fail("Mailbox opened"))
     with pytest.raises(ValueError, match="entre 1 y"):
-        batch_workflow.process_invoice_batch(settings, 30, False, size)
+        batch_workflow.process_invoice_batch(settings, 30, size)
 
 
 def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, monkeypatch, tmp_path, capsys):
     journal, workbook, _ = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1")
     journal = BatchStateStore(journal.path, batch_scope(settings))
     monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(SimpleNamespace()))
     unnamed = {"conversation": "", "errors": ["Sin identificador"]}
     monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": [unnamed]})
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 1
+    assert batch_workflow.process_invoice_batch(settings, 30, 3) == 1
     output = capsys.readouterr()
     assert '"untracked_errors"' in output.out and "No hay correos pendientes" in output.out
     assert "1 correo sin identificador" in output.err
@@ -812,13 +812,13 @@ def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, m
         def run(self):
             return False
     monkeypatch.setattr(batch_workflow, "BatchReviewPanel", Closed)
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 1
+    assert batch_workflow.process_invoice_batch(settings, 30, 3) == 1
     assert journal.load()[0].state == "approved"  # reading it again never replaced the approval
 
 
 def test_the_review_window_stops_its_panel_when_nothing_was_approved(stores, tmp_path):
     journal, workbook, _ = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1")
     window = batch_workflow.BatchReviewPanel([pending()], ["Salud"], settings, journal, None)
     calls = []
 
@@ -913,14 +913,14 @@ def test_without_missing_pending_messages_the_mailbox_is_not_asked(stores):
 
 def test_a_batch_run_drops_a_pending_message_moved_in_outlook(stores, monkeypatch, tmp_path):
     journal, workbook, _ = stores
-    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1", 3)
+    settings = MailSettings("11111111-2222-3333-4444-555555555555", workbook.path, tmp_path, "Hoja1")
     journal = BatchStateStore(journal.path, batch_scope(settings))
     journal.save([pending("RECIBO")])
     monkeypatch.setattr(batch_workflow, "batch_state_path", lambda: journal.path)
     monkeypatch.setattr(batch_workflow, "open_mailbox", lambda config: nullcontext(WhereIs({"RECIBO": "id-otra"})))
     monkeypatch.setattr(batch_workflow, "simulate_classification", lambda *a, **kw: {"messages": []})
     monkeypatch.setattr(batch_workflow, "BatchReviewPanel", lambda *a, **kw: pytest.fail("Panel opened"))
-    assert batch_workflow.process_invoice_batch(settings, 30, False, 3) == 0
+    assert batch_workflow.process_invoice_batch(settings, 30, 3) == 0
     assert journal.load() == []
 
 
@@ -961,7 +961,7 @@ def test_batch_moves_an_approved_message_through_a_gmail_mailbox(stores, monkeyp
     monkeypatch.setattr(batch_workflow, "discover_folders", mailbox.discover_folders)
     monkeypatch.setattr(batch_workflow, "verify_unchanged", mailbox.verify_unchanged)
     settings = MailSettings(
-        "x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json",
+        "x", tmp_path / "b.xlsx", tmp_path, "Hoja1", provider="gmail", gmail_client_secrets=tmp_path / "s.json",
     )
     message = replace(approved(), conversation="m1")
     journal.save([message])

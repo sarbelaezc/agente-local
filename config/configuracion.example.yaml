@@ -33,7 +33,6 @@ invoices:
   workbook: "C:\\Documents\\Resumen_Facturas.xlsx"
   backup_dir: ".local\\MailInvoiceAgent\\Backups"
   sheet: Hoja1
-  batch_limit: 20
   approver: ""
   attachments_dir: tmp
   ocr:

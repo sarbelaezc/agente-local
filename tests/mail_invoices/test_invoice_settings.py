@@ -108,7 +108,6 @@ def test_excluded_senders_accept_addresses_and_domains(tmp_path):
 
 
 @pytest.mark.parametrize("invoices,error", [
-    ({**INVOICES, "batch_limit": 51}, "entre 1 y 50"),
     ({**INVOICES, "ocr": ["x"]}, "deben ser secciones con claves"),
     ({**INVOICES, "folder_rules": "Salud"}, "deben ser secciones con claves"),
 ])
