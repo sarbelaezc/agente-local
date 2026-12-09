@@ -127,18 +127,12 @@ class ReviewPanel:
                 self.phase, self.result = "closed", {"message": message}
             self._decided.set()
 
-    def _close(self, raw: dict) -> tuple[int, dict]:
+    def _close(self) -> tuple[int, dict]:
         """Cancel a review that was not approved yet; an approved batch keeps running."""
-        closing = self._actions.get("/api/close")
         with self._lock:
             if self.phase == "executing":
                 return 409, {"error": "El lote ya fue aprobado; cerrar el panel no cancela la ejecución."}
             if self.phase == "review":
-                if closing is not None:
-                    try:
-                        closing(raw)
-                    except ValueError as error:
-                        return 400, {"error": str(error)}
                 self._decide(False, "Cerraste el panel sin aprobar; no se ejecutó nada.")
             self._closed.set()
         return 200, {"ok": True}
@@ -187,7 +181,7 @@ class ReviewPanel:
                     return
                 path = self.route
                 if path == "/api/close":
-                    self.close(raw)
+                    self.close()
                     return
                 action = panel._actions.get(path)
                 if action is None:
@@ -207,7 +201,7 @@ class ReviewPanel:
                             status, body = 200, {"ok": True, **result}
                 self.json_response(status, body)
 
-            def close(self, raw: dict) -> None:
-                self.json_response(*panel._close(raw))
+            def close(self) -> None:
+                self.json_response(*panel._close())
 
         return Handler

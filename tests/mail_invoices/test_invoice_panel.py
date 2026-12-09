@@ -329,13 +329,7 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
         br.approve_batch(messages, FOLDERS, journal, book, raw)
         return {}
 
-    def close(raw):
-        if first_action == "/api/close":
-            entered.set()
-            assert release.wait(10), "Close was not released"
-        return {}
-
-    panel = started(actions={"/api/approve": approve, "/api/close": close})
+    panel = started(actions={"/api/approve": approve})
     handler = panel._server.RequestHandlerClass
     read_json = handler.read_json
 
@@ -356,7 +350,8 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(post, panel, first_action, chosen)
             try:
-                assert entered.wait(10)
+                if first_action == "/api/approve":
+                    assert entered.wait(10)
                 second = pool.submit(timeout) if second_action == "timeout" else pool.submit(
                     post, panel, second_action, {**chosen, "request": "second"},
                 )
@@ -403,7 +398,7 @@ def test_closing_the_panel_or_its_tab_never_approves():
     clock = Clock()
     panel = started(clock=clock, actions={"/api/approve": lambda raw: {}})
     try:
-        assert post(panel, "/api/close", {"folders": {}}).json() == {"ok": True}
+        assert post(panel, "/api/close", {}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is False
         assert panel.result["message"].startswith("Cerraste el panel")
         assert post(panel, "/api/approve", {}).status_code == 409
@@ -962,18 +957,6 @@ def test_a_finished_panel_stops_when_the_page_no_longer_checks_in():
     panel.finish({"summary": "listo"}, poll=0.01)
     with pytest.raises(httpx.HTTPError):
         HTTP.get(panel.url + "api/view", timeout=1)
-
-
-def test_a_refused_close_action_keeps_the_review_open():
-    def refuse(raw):
-        raise ValueError("Carpetas invalidas")
-    panel = started(actions={"/api/close": refuse})
-    try:
-        answer = post(panel, "/api/close", {"folders": []})
-        assert answer.status_code == 400 and answer.json()["error"] == "Carpetas invalidas"
-        assert panel.phase == "review" and not panel._closed.is_set()
-    finally:
-        panel.stop()
 
 
 def test_a_pdf_that_disappeared_and_an_unreadable_body_are_answered(tmp_path):
