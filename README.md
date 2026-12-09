@@ -81,10 +81,10 @@ estas opciones a los comandos de Python.
 
 | Comando | Qué hace | Ollama |
 |---|---|---|
-| `serve [-Red]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional) | Opcional: solo los botones de sugerencias |
+| `serve [-Red] [-Port N]` (predeterminado) | Abre el panel del cierre mensual; con `-Red`, también para tus [dispositivos emparejados](docs/configuracion.md#12-paneles-desde-otros-dispositivos-opcional); con `-Port`, en otro puerto de 127.0.0.1 (por defecto 8766, el único que `import` reutiliza). `-Port` solo se admite con `serve` | Opcional: solo los botones de sugerencias |
 | `login [-Mailbox <buzón>]` | Inicia sesión: sin `-Mailbox`, el buzón principal (el Outlook del primer titular o, si no tiene, su primer buzón); con el nombre de un buzón de `monthly_close.mailboxes`, ese buzón; `-Mailbox facturas`, el buzón de facturas | No |
 | `check-config` | Dice qué falta para el cierre (configuración, archivos de cliente, sesiones, paso 0, verificación de los buzones y Ollama), sin contactar el buzón | No |
-| `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red] [-SaveCases]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot; con `-SaveCases`, guarda los avisos que lee el modelo para [evaluarlo](docs/cierre-mensual.md#evaluación-del-modelo) | Sí; en los extractos, solo sugiere categorías de compras |
+| `import [-Start AAAA-MM-DD -End AAAA-MM-DD] [-Red] [-SaveCases] [-ReprocessEmpty]` | `check-config`, `scan` y apertura del panel (con `-Red`, también para tus dispositivos emparejados); al leer concilia los extractos, importa el Excel de los créditos y lee los informes de Invesbot; con `-SaveCases`, guarda los avisos que lee el modelo para [evaluarlo](docs/cierre-mensual.md#evaluación-del-modelo); con `-ReprocessEmpty`, relee los avisos ya procesados que no dejaron movimientos | Sí; en los extractos, solo sugiere categorías de compras |
 | `scan [-Start … -End …] [-ReadOnly] [-ReprocessEmpty]` | Lee los buzones: sin fechas, solo lo nuevo; con fechas, el rango completo | Sí, salvo con `-ReadOnly` |
 | `pilot [-ReadOnly]` | Prueba la lectura con un solo aviso | Sí, salvo con `-ReadOnly` |
 | `evaluate-model [-Cases synthetic\|real\|all]` | Mide cuánto aciertan la extracción y la categoría de los avisos | Sí |

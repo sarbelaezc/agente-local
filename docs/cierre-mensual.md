@@ -1013,7 +1013,8 @@ versión del prompt de cada una (el hash de los tres prompts de
 ## El panel
 
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
-equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
+equipo; `serve -Port <puerto>` lo abre en otro puerto de 127.0.0.1, pero `import`
+solo reutiliza el del 8766. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
 [Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
