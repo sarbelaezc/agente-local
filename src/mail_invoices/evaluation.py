@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from mail_invoices.assist import FIELDS, _plain, ask_fields, grounded
-from mail_invoices.folders import ConfirmedExample, bounded_context, suggest_folder
+from mail_invoices.folders import ConfirmedExample, IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.model_cases import Case, FieldCase, FolderCase
 from shared.local_model import JsonModel
 from shared.prompts import load_prompt
@@ -105,10 +105,15 @@ def score_fields(case: FieldCase, model: JsonModel) -> FieldScore:
     return FieldScore(case.id, case.origin, outcomes)
 
 
+def _identity(message: IncomingMessage) -> tuple[str, str, str]:
+    """The same message as the decision store keeps it, without the suppliers the model may have filled."""
+    bounded = bounded_context(message)
+    return bounded.sender, bounded.subject, bounded.body
+
+
 def score_folder(case: FolderCase, model: JsonModel, decisions: Sequence[ConfirmedExample] = ()) -> FolderScore:
     """Suggest the folder as a batch does; the person's decision on this same message is left out."""
-    own = bounded_context(case.message)
-    examples = (*case.examples, *(item for item in decisions if bounded_context(item.message) != own))
+    examples = (*case.examples, *(item for item in decisions if _identity(item.message) != _identity(case.message)))
     recorder = RecordingModel(model)
     suggestion = suggest_folder(case.message, case.folders, model=recorder, confirmed_examples=examples)
     return FolderScore(case.id, case.origin, recorder.calls > 0, case.expected, suggestion.folder)
