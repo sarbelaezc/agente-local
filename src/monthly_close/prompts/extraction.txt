@@ -19,8 +19,6 @@ promocion o codigo de verificacion, devuelve {"events":[]} sin clasificarlo.
 Un aviso con la estructura "Pagaste [monto] en la tarjeta de credito [tarjeta]
 desde la cuenta [cuenta]" confirma un abono a la tarjeta: devuelve {"events":[]}.
 Aplica aunque cambien monto, fecha, banco, marca de tarjeta o terminaciones.
-Ejemplo ficticio: "Pagaste $42,000 en la tarjeta de credito *1234 desde la
-cuenta *5678, el 15/10/2026 09:47" no es una compra y no suma gastos.
 En cambio, "Compraste [monto] en [comercio] con tu tarjeta de credito [tarjeta]"
 es una compra que si debe extraerse. No excluyas un aviso solo por mencionar
 una tarjeta o sus ultimos digitos. Si no queda claro que se pago la deuda de
