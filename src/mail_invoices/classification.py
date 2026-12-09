@@ -13,17 +13,12 @@ from mail_invoices.classification_decisions import ClassificationDecisionStore, 
 from mail_invoices.mailbox import InvoiceMailbox, discover_folders, scan_candidates
 from shared.local_model import LocalModelError, OllamaJsonModel
 from mail_invoices.settings import MailSettings, is_excluded_sender
-from mail_invoices.workbook import InvoiceWorkbook
-
-
-def classification_ready(statuses: list[str], errors: list[str]) -> bool:
-    return bool(statuses) and not errors and all(status == "registered" for status in statuses)
 
 
 def classify_messages(
     settings: MailSettings, days: int, *, limit: int, attachment_dir: Path, mailbox: InvoiceMailbox,
 ) -> dict:
-    """Suggest destinations and verify Excel read-only. No move command is invoked.
+    """Read each candidate, extract its invoices and suggest a destination. No move command is invoked.
 
     Opens at most ``limit`` candidates of the already open mailbox session and saves
     their attachments under ``attachment_dir``.
@@ -32,7 +27,6 @@ def classify_messages(
     settings = replace(settings, attachments_dir=attachment_dir)
     from mail_invoices.workflow import _build_ocr
 
-    store = InvoiceWorkbook(settings.workbook, settings.backup_dir, settings.sheet)
     model = OllamaJsonModel(settings.ollama_url, settings.ollama_model)
     ocr = _build_ocr(settings)
     confirmed = ClassificationDecisionStore(decisions_path()).load()
@@ -42,10 +36,7 @@ def classify_messages(
     messages = [message for message in messages if not is_excluded_sender(message.sender, settings.excluded_senders)]
     messages = messages[:limit]
     for index, message in enumerate(messages, 1):
-        result = {
-            "sender": "", "subject": "", "invoices": [],
-            "errors": [], "eligible": False, "folder": None,
-        }
+        result = {"sender": "", "subject": "", "errors": [], "folder": None}
         results.append(result)
         try:
             detail = mailbox.message(message.id)
@@ -61,13 +52,8 @@ def classify_messages(
                 result["errors"].append(NO_ATTACHMENTS)
             items = review_items(paths, subject, ocr, model, result["errors"])
             result["review_items"] = items
-            statuses = []
             for item in items:
                 c = item.candidate
-                status = store.registration_status(
-                    c.number, c.legal_name, c.issued, c.amount, c.currency,
-                )
-                statuses.append(status)
                 fields = subject.split(";")
                 if len(fields) >= 4 and c.number and fields[2].strip() != c.number:
                     result["errors"].append(
@@ -79,21 +65,15 @@ def classify_messages(
                     result["errors"].append(
                         REJECTED_FIELDS + ", ".join(item.rejected_model_fields)
                     )
-                result["invoices"].append({
-                    "source": c.source, "number": c.number,
-                    "supplier": c.legal_name, "status": status,
-                })
             incoming = incoming_message(sender, subject, body, items)
             result["classification_context"] = asdict(bounded_context(incoming))
             suggestion = suggest_folder(
                 incoming, folders, rules=settings.folder_rules, model=model, confirmed_examples=confirmed,
             )
-            result.update(folder=suggestion.folder, reason=suggestion.reason, source=suggestion.source)
-            result["eligible"] = classification_ready(statuses, result["errors"])
+            result.update(folder=suggestion.folder, reason=suggestion.reason)
         # A MailboxError (session, Graph) is not caught: it stops the whole run.
         except (LookupError, OSError, ValueError, LocalModelError) as error:
             result["errors"].append(str(error))
-            result["eligible"] = False
     return {"messages": results}
 
 

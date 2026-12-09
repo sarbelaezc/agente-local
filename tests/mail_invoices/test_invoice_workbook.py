@@ -376,3 +376,32 @@ def test_a_damaged_workbook_is_a_workbook_error(store):
     for read in (lambda: store.company_suggestions(), lambda: store.record([invoice()])):
         with pytest.raises(WorkbookError, match="dañado"):
             read()
+
+
+@pytest.mark.parametrize(
+    ("number", "issued", "amount", "expected"),
+    [
+        ("TEST-1", date(2026, 10, 31), Decimal("100"), "registered"),
+        ("TEST-1", date(2026, 10, 31), Decimal("200"), "conflict"),
+        ("NEW", date(2026, 10, 31), Decimal("100"), "historical_review"),
+        ("NEW", date(2026, 10, 30), Decimal("100"), "not_registered"),
+        ("", date(2026, 10, 31), Decimal("100"), "incomplete"),
+    ],
+)
+def test_registration_checks_are_readonly(tmp_path, number, issued, amount, expected):
+    path = tmp_path / "synthetic.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Hoja1"
+    for column, header in enumerate(("Empresa", "Razón Social", "Fecha", "Valor", "Número de factura"), 2):
+        sheet.cell(2, column, header)
+    for row, num in ((3, "TEST-1"), (4, None)):
+        for col, value in enumerate(("Salud", "Synthetic SAS", date(2026, 10, 31), 100, num), 2):
+            sheet.cell(row, col, value)
+    book.save(path)
+    book.close()
+    original = path.read_bytes()
+    store = InvoiceWorkbook(path, tmp_path / "backups")
+    assert store.registration_status(number, "Synthetic SAS", issued, amount, "COP") == expected
+    assert path.read_bytes() == original
+    assert not (tmp_path / "backups").exists()
