@@ -262,7 +262,7 @@ def post(panel, path, body, **headers):
 
 
 def test_the_server_answers_only_loopback_requests_with_its_token(tmp_path):
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         page = HTTP.get(panel.url)
         assert page.status_code == 200 and "Facturas" in page.text
@@ -282,7 +282,7 @@ def test_the_server_answers_only_loopback_requests_with_its_token(tmp_path):
 def test_rejected_requests_with_a_body_always_get_their_403():
     # The body of a rejected request is read and dropped: otherwise Windows can reset the
     # connection and the client sees a network error instead of the refusal.
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         with httpx.Client(trust_env=False) as client:
             headers = {"Origin": "http://evil.example", "X-CSRF-Token": panel._csrf, "Content-Type": "application/json"}
@@ -298,7 +298,7 @@ def test_rejected_requests_with_a_body_always_get_their_403():
 
 
 def test_an_approval_ends_the_review_and_later_actions_are_refused():
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         assert post(panel, "/api/approve", {"x": 1}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is True
@@ -327,7 +327,7 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
             entered.set()
             assert release.wait(10), "Approval was not released"
         br.approve_batch(messages, FOLDERS, journal, book, raw)
-        return {"finish": True}
+        return {}
 
     def close(raw):
         if first_action == "/api/close":
@@ -401,7 +401,7 @@ def test_validation_errors_and_their_details_reach_the_page():
 
 def test_closing_the_panel_or_its_tab_never_approves():
     clock = Clock()
-    panel = started(clock=clock, actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(clock=clock, actions={"/api/approve": lambda raw: {}})
     try:
         assert post(panel, "/api/close", {"folders": {}}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is False
@@ -454,7 +454,7 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
     def approve(raw):
         approvals.append(raw)
         br.approve_batch(messages, FOLDERS, journal, book, raw)
-        return {"finish": True}
+        return {}
 
     panel = started(view=lambda: br.refresh_view(view, messages), actions={"/api/approve": approve}, pdfs=pdfs)
     try:

@@ -65,7 +65,7 @@ class BatchReviewPanel:
                 raise
             except (OSError, sqlite3.Error) as error:
                 raise ValueError(f"No se guardó la aprobación: {error}") from error
-            return {"finish": True}
+            return {}
 
         self.panel = ReviewPanel(lambda: refresh_view(view, messages), {"/api/approve": approve}, pdfs, lan=lan)
 

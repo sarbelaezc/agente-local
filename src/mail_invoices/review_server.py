@@ -37,7 +37,7 @@ class ReviewPanel:
 
     view() returns what the page shows; actions maps a POST path to a function that
     receives the JSON body and returns a JSON-able result or raises ValueError. An
-    action may finish the review by returning {"finish": True, ...}.
+    action that succeeds finishes the review.
     """
 
     def __init__(
@@ -203,8 +203,7 @@ class ReviewPanel:
                         except ValueError as error:
                             status, body = 400, {"error": str(error), **getattr(error, "payload", {})}
                         else:
-                            if result.pop("finish", False):
-                                panel._decide(True)
+                            panel._decide(True)
                             status, body = 200, {"ok": True, **result}
                 self.json_response(status, body)
 
