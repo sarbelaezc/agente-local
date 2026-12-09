@@ -96,6 +96,8 @@ estas opciones a los comandos de Python.
 | `invoices [-BatchSize 1-20] [-Days 1-365] [-Resume] [-Red]` | Lote de facturas: 10 correos de los últimos 90 días por defecto; con `-Red`, el panel también para tus dispositivos emparejados | Sí |
 | `invoices-check-config` | Dice qué falta para las facturas (configuración, sesión, libro, Ollama y, si lo configuraste, Tesseract), sin contactar el buzón | No |
 | `invoices-cleanup [-OlderThanDays N] [-Apply]` | Limpia estados de lotes que ya no hace falta guardar | No |
+| `invoices-capture-cases` | Guarda casos de evaluación de los correos ya archivados y del Excel, solo leyendo | No |
+| `invoices-evaluate-model [-Cases synthetic\|real\|all]` | Mide los prompts de facturas con esos casos, sin buzón ni Excel | Sí |
 | `devices [-Revoke <nombre> \| -RevokeAll]` | Lista o revoca los dispositivos emparejados con los paneles | No |
 | `lan-firewall [-Remove]` | Como administrador, crea (o quita) la regla del firewall que deja entrar a los paneles desde tu red privada | No |
 Si la política de PowerShell bloquea los scripts, ejecútalo así desde CMD o Git
@@ -169,7 +171,9 @@ También puedes habilitarlo solo para la terminal actual con
   [docs/configuracion.md](docs/configuracion.md).
 - **Uso.** `login -Mailbox facturas` inicia la sesión del buzón elegido;
   `invoices-check-config` dice qué falta. `invoices` abre el panel de revisión con un lote; `invoices -Resume`
-  retoma lo aprobado. Ver [docs/facturas.md](docs/facturas.md).
+  retoma lo aprobado. `invoices-capture-cases` e `invoices-evaluate-model` miden
+  los prompts del modelo con tus correos archivados y el Excel. Ver
+  [docs/facturas.md](docs/facturas.md).
 - **Seguridad.** Con Outlook la app tiene `Mail.ReadWrite` y con Gmail el permiso
   es `gmail.modify`; en ambos el cliente solo lee y mueve correos; borrar, enviar o marcar como leído se rechaza en el código. Cada
   correo se mueve solo después de verificar su registro en el Excel, y si su

@@ -299,6 +299,53 @@ se crean carpetas. Las decisiones confirmadas en el lote son ejemplos y
 antecedentes por proveedor, no entrenamiento del modelo; siempre puedes cambiar la
 carpeta antes de aprobar.
 
+## Evaluar los prompts del modelo
+
+Dos comandos miden los dos prompts de facturas (completar campos y sugerir carpeta)
+con casos de respuesta conocida, sin mover correos ni escribir en el Excel.
+
+**Capturar casos reales.**
+
+```powershell
+.\scripts\agente-local.ps1 invoices-capture-cases
+```
+
+- Lee los correos ya archivados en tus carpetas: hasta 20 por carpeta, de los
+  últimos 365 días, que parezcan facturas y tengan adjuntos. Solo lee (Graph o
+  Gmail); no mueve, no etiqueta y no usa Ollama.
+- **Caso de carpeta:** el correo como lo ve la sugerencia de carpeta (remitente,
+  asunto, proveedor, cuerpo y facturas leídas sin el modelo), con la carpeta donde
+  está como respuesta correcta.
+- **Caso de campos:** el texto de cada PDF de factura, suelto o dentro de un ZIP
+  (también los que acompañan un XML), cuando coincide con una sola fila del Excel:
+  por número y razón social, o en las filas antiguas sin número, por razón social,
+  fecha y valor. Lo esperado son los valores de esa fila que aparecen en el texto;
+  en las filas antiguas no se mide el número.
+- Los adjuntos se descargan en una carpeta temporal que se borra al terminar. Un
+  caso ya guardado no se reescribe. La terminal solo muestra cuántos casos se
+  guardaron.
+
+**Medir.**
+
+```powershell
+.\scripts\agente-local.ps1 invoices-evaluate-model [-Cases synthetic|real|all]
+```
+
+- Usa los casos sintéticos de `tests\mail_invoices\model_cases\` y los reales de
+  `.local\MailInvoiceAgent\eval\real\`; por defecto, todos. Necesita Ollama con el
+  modelo configurado.
+- **Campos:** pide siempre los cinco campos y juzga cada uno como la app: un valor
+  que no está en el texto se descarta. Cada campo sale como acierto, otro valor,
+  descartado o sin respuesta. La razón social se compara sin tildes, mayúsculas ni
+  puntuación («S.A.» y «S.A» son iguales).
+- **Carpeta:** sugiere la carpeta como un lote, con tus decisiones confirmadas. En
+  los casos reales se quita la decisión sobre ese mismo correo. El informe separa
+  los aciertos del modelo de los que resolvieron tus decisiones por proveedor.
+- La terminal muestra tasas y los identificadores de los casos que fallan, nunca
+  textos ni valores de las facturas. El resultado se guarda en
+  `.local\MailInvoiceAgent\eval\resultados\` y se compara con la corrida anterior
+  del mismo conjunto. Una falla de Ollama detiene la evaluación.
+
 ## Estados de un lote
 
 | Estado | Significado |
@@ -396,6 +443,8 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 | `.local\MailInvoiceAgent\graph_token_cache.bin` | Sesión de Microsoft de facturas |
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |
+| `.local\MailInvoiceAgent\eval\real\` | Casos de evaluación reales, solo si ejecutas `invoices-capture-cases`: texto de PDF de facturas con los valores aprobados, y correos archivados (remitente, asunto, cuerpo y facturas leídas) con su carpeta. Bórralos cuando quieras |
+| `.local\MailInvoiceAgent\eval\resultados\` | Resultados de `invoices-evaluate-model`: tasas y resultado por caso, sin textos |
 
 Los adjuntos se descargan en `MailInvoiceAgent\attachments` dentro de la carpeta
 de datos (`.local` por defecto, o `AGENTE_LOCAL_DATA`), o en
@@ -421,6 +470,12 @@ personales: no las subas a Git.
   carpetas distintas, sobre todo entre subcarpetas de Compras. Restringir la
   respuesta de Ollama a la lista de carpetas no cambió el resultado (el modelo
   nunca propuso una carpeta inexistente) y no se aplicó.
+
+- Evaluación de los prompts (2026-12-09), con qwen2.5:7b: se capturaron 129
+  casos de carpeta y 58 de campos de 135 correos archivados en 63 carpetas. Campos:
+  51 de 58 aprobados (número, valor y moneda 100 %, fecha 98 %, razón social 88 %;
+  el modelo a veces copia el nombre del cliente en vez del emisor). Carpeta: 106
+  de 129 (tus decisiones por proveedor, 80 de 81; el modelo, 26 de 48).
 
 **Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
 (`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento

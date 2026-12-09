@@ -26,6 +26,10 @@ def _command_name(args: argparse.Namespace) -> str:
         return "login"
     if args.cleanup_batches:
         return "cleanup"
+    if args.capture_cases:
+        return "capture-cases"
+    if args.evaluate_model:
+        return "evaluate-model"
     return "check-config"
 
 
@@ -50,6 +54,18 @@ def main() -> int:
     mode.add_argument(
         "--cleanup-batches", action="store_true",
         help="Muestra (o con --apply borra) los registros de lotes archivados, excluidos o de otra configuracion.",
+    )
+    mode.add_argument(
+        "--capture-cases", action="store_true",
+        help="Guarda casos de evaluacion de los correos ya archivados y del Excel, solo leyendo.",
+    )
+    mode.add_argument(
+        "--evaluate-model", action="store_true",
+        help="Mide los prompts de facturas con los casos guardados, sin abrir el buzon.",
+    )
+    parser.add_argument(
+        "--cases", choices=("synthetic", "real", "all"),
+        help="Con --evaluate-model, que casos medir (por defecto all).",
     )
     parser.add_argument(
         "--older-than-days", type=int,
@@ -84,6 +100,8 @@ def main() -> int:
         parser.error("--lan solo aplica a --process-invoice-batch y --resume-invoice-batch")
     if (args.apply or args.older_than_days is not None) and not args.cleanup_batches:
         parser.error("--apply y --older-than-days requieren --cleanup-batches")
+    if args.cases and not args.evaluate_model:
+        parser.error("--cases requiere --evaluate-model")
     if args.older_than_days is None:
         args.older_than_days = 30
     if not 0 <= args.older_than_days <= 3650:
@@ -135,9 +153,61 @@ def _run(args: argparse.Namespace) -> int:
         )
     if args.login:
         return workflow.login(settings)
+    if args.capture_cases:
+        return capture(settings)
+    if args.evaluate_model:
+        return evaluate_model(settings, args.cases or "all")
     from mail_invoices.batch_cleanup import cleanup_batches
 
     return cleanup_batches(settings, args.older_than_days, args.apply)
+
+
+CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}
+
+
+def capture(settings) -> int:
+    """Read the filed messages and the workbook into evaluation cases; prints counts only."""
+    from datetime import date
+
+    from mail_invoices.case_capture import DAYS, PER_FOLDER, capture_cases
+    from mail_invoices.mailbox import open_mailbox
+    from mail_invoices.model_cases import real_dir
+
+    with open_mailbox(settings) as mailbox:
+        summary = capture_cases(settings, mailbox, invoice_data_dir(), date.today(), workflow._build_ocr(settings))
+    print(
+        f"Casos guardados en {real_dir(invoice_data_dir())}: {summary.folder_cases} de carpeta y "
+        f"{summary.field_cases} de campos ({summary.existing} ya existían). Leídos {summary.messages} correos "
+        f"de {summary.folders} carpetas (hasta {PER_FOLDER} por carpeta, últimos {DAYS} días); "
+        f"{summary.unmatched} PDF sin una fila única en el Excel."
+    )
+    return 0
+
+
+def evaluate_model(settings, selection: str) -> int:
+    """Score the invoice prompts; reads cases and confirmed decisions, never the mailbox or Excel."""
+    from datetime import datetime
+
+    from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
+    from mail_invoices.evaluation import evaluate, format_report, previous_report, save_report
+    from mail_invoices.model_cases import SYNTHETIC_DIR, load_cases, real_dir, results_dir
+    from shared.local_model import OllamaJsonModel
+
+    cases = []
+    if selection in {"synthetic", "all"}:
+        cases += load_cases(SYNTHETIC_DIR)
+    if selection in {"real", "all"}:
+        cases += load_cases(real_dir(invoice_data_dir()))
+    if not cases:
+        raise ValueError("No hay casos para evaluar: guarda casos reales con invoices-capture-cases.")
+    decisions = ClassificationDecisionStore(decisions_path()).load()
+    model = OllamaJsonModel(settings.ollama_url, settings.ollama_model)
+    report = evaluate(cases, model, CASE_SETS[selection], settings.ollama_model, decisions)
+    directory = results_dir(invoice_data_dir())
+    previous = previous_report(directory, report.case_set)
+    print(format_report(report, previous))
+    print(f"Resultado guardado en {save_report(directory, report, datetime.now())}")
+    return 0
 
 
 if __name__ == "__main__":

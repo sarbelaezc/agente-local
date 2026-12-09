@@ -1,0 +1,14 @@
+{
+  "id": "subtotal-iva-total",
+  "kind": "fields",
+  "origin": "synthetic",
+  "note": "Subtotal, IVA y total: el valor es el total a pagar.",
+  "text": "Factura de venta No. TV-88\nTaller Vehicular Ficticio SAS\nFecha de expedición: 02/05/2026\nSubtotal: $ 420.000,00\nIVA 19%: $ 79.800,00\nTotal a pagar: $ 499.800,00\nMoneda: COP",
+  "expected": {
+    "number": "TV-88",
+    "legal_name": "Taller Vehicular Ficticio SAS",
+    "issued": "2026-05-02",
+    "amount": "499800.00",
+    "currency": "COP"
+  }
+}

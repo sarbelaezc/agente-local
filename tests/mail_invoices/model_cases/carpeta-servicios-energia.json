@@ -1,0 +1,29 @@
+{
+  "id": "servicios-energia",
+  "kind": "folder",
+  "origin": "synthetic",
+  "note": "La empresa de energía factura el consumo del mes.",
+  "folders": [
+    "Hogar/Servicios",
+    "Salud",
+    "Vehículo",
+    "Compras"
+  ],
+  "message": {
+    "sender": "no-responder@energia-ficticia.example",
+    "subject": "Su factura de energía de mayo",
+    "supplier": "Energía Ficticia S.A. E.S.P.",
+    "body": "Consumo del periodo: 210 kWh.",
+    "invoices": [
+      {
+        "supplier": "Energía Ficticia S.A. E.S.P.",
+        "descriptions": "Consumo de energía eléctrica residencial",
+        "evidence": ""
+      }
+    ]
+  },
+  "examples": [],
+  "expected": {
+    "folder": "Hogar/Servicios"
+  }
+}

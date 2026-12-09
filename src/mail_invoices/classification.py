@@ -59,7 +59,7 @@ def classify_messages(
             result["body_digest"] = detail.body_digest
             if not paths:
                 result["errors"].append(NO_ATTACHMENTS)
-            items = _review_items(paths, subject, ocr, model, result["errors"])
+            items = review_items(paths, subject, ocr, model, result["errors"])
             result["review_items"] = items
             statuses = []
             for item in items:
@@ -83,17 +83,7 @@ def classify_messages(
                     "source": c.source, "number": c.number,
                     "supplier": c.legal_name, "status": status,
                 })
-            incoming = IncomingMessage(
-                sender, subject,
-                items[0].candidate.legal_name if items else "",
-                body=body,
-                invoices=tuple({
-                    "supplier": item.candidate.legal_name,
-                    "descriptions": "\n".join(item.candidate.descriptions),
-                    "evidence": item.candidate.evidence
-                    if item.candidate.method != "xml" else "",
-                } for item in items),
-            )
+            incoming = incoming_message(sender, subject, body, items)
             result["classification_context"] = asdict(bounded_context(incoming))
             suggestion = suggest_folder(
                 incoming, folders, rules=settings.folder_rules, model=model, confirmed_examples=confirmed,
@@ -107,7 +97,21 @@ def classify_messages(
     return {"messages": results}
 
 
-def _review_items(paths: list[Path], subject: str, ocr, model, errors: list[str]) -> list:
+def incoming_message(sender: str, subject: str, body: str, items: list) -> IncomingMessage:
+    """The message as the folder suggestion sees it: an XML invoice sends no document text."""
+    return IncomingMessage(
+        sender, subject,
+        items[0].candidate.legal_name if items else "",
+        body=body,
+        invoices=tuple({
+            "supplier": item.candidate.legal_name,
+            "descriptions": "\n".join(item.candidate.descriptions),
+            "evidence": item.candidate.evidence if item.candidate.method != "xml" else "",
+        } for item in items),
+    )
+
+
+def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str]) -> list:
     """The invoices found in a message's attachments; problems are added to errors.
 
     XML first: a loose PDF paired one-to-one with an XML is its graphic rendering,

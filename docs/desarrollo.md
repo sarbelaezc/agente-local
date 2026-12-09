@@ -62,6 +62,7 @@ tests/
   local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
   shared/  monthly_close/  mail_invoices/
   monthly_close/model_cases/  casos sintéticos de la evaluación del modelo
+  mail_invoices/model_cases/  casos sintéticos de la evaluación de los prompts de facturas
 scripts/
   agente-local.ps1          lanzador único
   bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
@@ -114,6 +115,9 @@ Módulos de facturas (`src/mail_invoices/`):
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
 | `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración, inicio de sesión y extracción de cada adjunto |
+| `model_cases.py` | Formato de los casos de evaluación de facturas (campos y carpeta), su carga y escritura |
+| `case_capture.py` | Captura de casos reales desde los correos archivados y el Excel, solo leyendo |
+| `evaluation.py` | Evaluación de los dos prompts: resultado por campo y por carpeta, informe y comparación con la corrida anterior |
 
 `InvoiceWorkbook.record(..., restore_amount_format=True)` restaura el formato de la
 columna de valor en facturas ya registradas, sin agregar filas: solo admite
