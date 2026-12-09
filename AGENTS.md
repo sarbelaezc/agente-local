@@ -176,14 +176,14 @@ none fits.
 
 | Skill | Use for |
 |---|---|
-| [agent-browser](.claude/skills/agent-browser/SKILL.md) | Browser or Electron automation, site testing, and browser-based QA. Follow the browser automation rules; no feature automates a mailbox through a browser. |
+| [agent-browser](.claude/skills/agent-browser/SKILL.md) | Checking a change to a local panel (`dashboard.html`, `review.html`) in a real browser before its pull request: clicks, phone width, both themes and screenshots, on `127.0.0.1` with synthetic data. Follow the browser automation rules; never automate a mailbox through a browser. |
 | [documentation-writer](.claude/skills/documentation-writer/SKILL.md) | Writing or restructuring the README and `docs/` with the Diátaxis types (tutorial, how-to, reference, explanation). Its "do not copy" rule does not apply when moving this project's own documentation; propose the outline before rewriting. |
 | [find-skills](.claude/skills/find-skills/SKILL.md) | Finding skills when the user asks to discover or extend agent capabilities. Do not install or replace skills without the user's request; keep project skills in the canonical directory. |
-| [frontend-design](.claude/skills/frontend-design/SKILL.md) | Building or substantially redesigning a user interface. |
-| [pdf](.claude/skills/pdf/SKILL.md) | Explicitly requested PDF reading, extraction, creation, conversion, or form work. Follow approval, privacy, and no-generated-code rules; a skill does not authorize file writes or external sharing. |
+| [frontend-design](.claude/skills/frontend-design/SKILL.md) | Building or substantially redesigning a panel (`src/monthly_close/dashboard.html`, `src/mail_invoices/review.html`). |
+| [pdf](.claude/skills/pdf/SKILL.md) | Diagnosing an invoice or statement PDF the app does not read as expected (text layer, fonts, scanned pages), and other explicitly requested PDF work. Use synthetic PDFs, or a real one without printing its content. Follow approval, privacy, and no-generated-code rules; a skill does not authorize file writes or external sharing. |
 | [ponytail](.claude/skills/ponytail/SKILL.md) | Coding tasks where the smallest complete change is preferred, without cutting security, validation, or tests. |
 | [pytest-coverage](.claude/skills/pytest-coverage/SKILL.md) | Measuring test coverage of a change with `pytest-cov` (dev extra) and adding tests for uncovered lines. Write annotated reports outside the repository; tests still never read `.local/`. |
-| [ui-ux-pro-max](.claude/skills/ui-ux-pro-max/SKILL.md) | UI/UX decisions, accessibility, design systems, and targeted design-quality work. |
+| [ui-ux-pro-max](.claude/skills/ui-ux-pro-max/SKILL.md) | UI/UX decisions for the panels: accessibility, layout, typography and color. They are plain HTML, CSS and JavaScript with no framework, so do not apply another stack's guidance. |
 | [web-design-guidelines](.claude/skills/web-design-guidelines/SKILL.md) | Explicit reviews of web interface quality, accessibility, and UX guidelines. |
 
 For overlapping interface work, prefer `frontend-design` for implementation,
