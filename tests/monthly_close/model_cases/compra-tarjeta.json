@@ -1,0 +1,20 @@
+{
+  "id": "compra-tarjeta",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra con tarjeta de crédito en pesos",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra con tu tarjeta",
+    "received": "2026-10-05T23:21:00Z",
+    "body": "Compraste COP $54.900,00 en PANADERIA EL TRIGO con tu T.Cred *4321, el 05/10/2026 a las 18:20."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "PANADERIA EL TRIGO", "amount_minor": 5490000, "currency": "COP", "day": "2026-10-05", "kind": "purchase", "category": "Mercado", "account": "Tarjeta A"}
+    ]
+  }
+}

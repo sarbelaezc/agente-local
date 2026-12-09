@@ -158,36 +158,3 @@ def test_example_context_has_a_total_budget():
         IncomingMessage("new@example.invalid", "Consulta", body="Hospital"),
         ["Salud"], model=Model(), confirmed_examples=examples,
     )
-
-
-def test_simulation_automatically_loads_local_decisions(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    from mail_invoices import classification
-    from mail_invoices.settings import MailSettings
-
-    monkeypatch.setenv("AGENTE_LOCAL_DATA", str(tmp_path))
-    store = ClassificationDecisionStore(decisions_path())
-    store.save([example()], "Santi", ["Salud"])
-    closed = []
-
-    class Session:
-        def __enter__(self):
-            return SimpleNamespace()
-
-        def __exit__(self, *args):
-            closed.append(True)
-            return False
-
-    monkeypatch.setattr(classification, "open_mailbox", lambda settings: Session())
-    monkeypatch.setattr(classification, "discover_folders", lambda mailbox: [SimpleNamespace(path="Salud")])
-    monkeypatch.setattr(classification, "read_history", lambda *a: [])
-    monkeypatch.setattr(classification, "scan_candidates", lambda *a: [])
-    settings = MailSettings(
-        graph_client_id="11111111-2222-3333-4444-555555555555", workbook=tmp_path / "unused.xlsx",
-        backup_dir=tmp_path, sheet="Hoja1", batch_limit=1,
-        tesseract_executable=tmp_path / "missing.exe",
-    )
-    report = classification.simulate_classification(settings, 30, [], False)
-    assert report["confirmed_examples"] == 1
-    assert report["moved"] == 0
-    assert closed == [True]

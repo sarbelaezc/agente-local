@@ -1,0 +1,27 @@
+{
+  "id": "pago-credito-conocido",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Pago a un crédito de known_credits",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Pago exitoso de tu crédito",
+    "received": "2026-10-05T15:10:00Z",
+    "body": "Pago exitoso. Producto: Credito Libre Inversion. Número: *5566. Valor pagado: $1.280.000. Cuenta origen: ahorros *0222. Fecha: 05/10/2026."
+  },
+  "context": {
+    "known_credits": [
+      {
+        "suffix": "5566",
+        "name": "Credito Libre Inversion"
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "Credito Libre Inversion", "amount_minor": 128000000, "currency": "COP", "day": "2026-10-05", "kind": "loan", "category": "Otros gastos", "account": "Cuenta de ahorros"}
+    ]
+  }
+}

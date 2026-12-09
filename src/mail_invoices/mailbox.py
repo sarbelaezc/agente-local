@@ -15,7 +15,6 @@ from typing import Protocol
 
 import httpx
 
-from mail_invoices.folders import FiledMessage
 from mail_invoices.settings import MailSettings
 from shared.mail_api import error_fields, retry_after
 
@@ -84,13 +83,6 @@ def _plain(text: str) -> str:
 def is_invoice_candidate(candidate: InboxCandidate) -> bool:
     text = _plain(candidate.text)
     return any(term in text for term in INVOICE_TERMS)
-
-
-def filter_candidates(candidates: list[InboxCandidate], text: str) -> list[InboxCandidate]:
-    query = _plain(text.strip())
-    if not query:
-        raise ValueError("El filtro de texto de candidatos no puede estar vacío")
-    return [candidate for candidate in candidates if query in _plain(candidate.text)]
 
 
 def safe_file_name(name: str, taken: set[str]) -> str:
@@ -199,7 +191,6 @@ class InvoiceMailbox(Protocol):
     def inbox_id(self) -> str: ...
     def folder_of(self, identifier: str) -> str | None: ...
     def download_attachments(self, identifier: str, target_dir: Path) -> tuple[list[Path], list[str]]: ...
-    def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]: ...
     def move(self, identifier: str, folder: MailFolder) -> str: ...
     def holds(self, detail: MessageDetail, folder: MailFolder) -> bool: ...
 
@@ -239,16 +230,6 @@ def scan_candidates(mailbox: InvoiceMailbox, days: int, today: date) -> list[Inb
 def received_since(days: int, today: date) -> datetime:
     """Start of the --days range: midnight UTC of `days` days before `today`, for every provider."""
     return datetime.combine(today - timedelta(days=days), day_time.min, timezone.utc)
-
-
-def read_history(mailbox: InvoiceMailbox | None, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
-    """The mailbox's history of each authorized folder, at most five messages per folder."""
-    if not 1 <= limit <= 5:
-        raise ValueError("El límite del historial debe estar entre 1 y 5")
-    if not authorized:
-        return []
-    assert mailbox is not None
-    return mailbox.history(authorized, limit)
 
 
 def _same_identity(detail: MessageDetail, message: dict) -> bool:

@@ -966,6 +966,7 @@
           amount_text: "El monto que propuso Ollama no aparece en el aviso",
           events: "El aviso dice que salió dinero, pero no se extrajo ningún movimiento",
           correction: "La propuesta no coincidía con el aviso y la corrección cambió otros datos o quitó movimientos",
+          length: "El aviso es demasiado largo para el modelo local; no se le envió recortado",
         };
         return reasons[field] || `El campo ${field} no coincide con el aviso`;
       }

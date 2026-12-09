@@ -179,6 +179,7 @@ function Start-Process {
     (["summary", "-Month", "2026-03", "-Owner", "hogar"],
      ["summary", "--month", "2026-03", "--owner", "hogar"]),
     (["serve"], ["serve"]),
+    (["serve", "-Port", "8800"], ["serve", "--port", "8800"]),
     (["login", "-Mailbox", "titular2"], ["login", "--mailbox", "titular2"]),
     (["merge-category", "-FromCategory", "Predial", "-ToCategory", "Vivienda"],
      ["merge-category", "--from", "Predial", "--to", "Vivienda"]),
@@ -213,7 +214,7 @@ def test_household_commands_pass_arguments_without_ollama(tmp_path, arguments, e
     args = json.loads((root / "args.json").read_text(encoding="utf-8-sig"))
     assert args[3] == expected[0]
     for flag, value in zip(expected[1::2], expected[2::2]):
-        assert args[args.index(flag) + 1] == value
+        assert str(args[args.index(flag) + 1]) == value  # -Port arrives as a number
 
 
 @pytest.mark.parametrize("owner,suffix", [("titular2", "12a4"), ("otra", "1234"), ("titular0", "1234")])
@@ -244,6 +245,21 @@ def test_only_commands_that_open_a_panel_accept_the_network(tmp_path, arguments)
         capture_output=True, text=True, timeout=30,
     )
     assert result.returncode != 0 and "-Red solo aplica" in result.stderr
+    assert not (tmp_path / "datos").exists()
+
+
+@pytest.mark.parametrize("arguments", [["import"], ["summary", "-Month", "2026-03"], ["invoices"]])
+def test_only_serve_accepts_a_port(tmp_path, arguments):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    script = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(script), *arguments,
+         "-Port", "8800", "-DataDir", str(tmp_path / "datos")],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode != 0 and "-Port solo aplica a serve" in result.stderr
     assert not (tmp_path / "datos").exists()
 
 
@@ -393,3 +409,113 @@ def test_scripts_default_to_the_project_folder_and_respect_an_explicit_one(tmp_p
         tmp_path / "b", name, *arguments, "-DataDir", str(explicit), local_data=str(tmp_path / "otra"),
     )
     assert Path(used) == explicit
+
+
+def _launcher_with_ollama(tmp_path, arguments):
+    """Run the launcher with a fake Python and a fake Ollama listing the configured model."""
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    root = tmp_path / "project"
+    (root / "scripts").mkdir(parents=True)
+    original = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    # The script's own panel probe would reach a real panel on port 8766; the harness answers instead.
+    (root / "scripts" / original.name).write_text(
+        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1")
+        .replace("function Get-PanelContent {", "function Unused-PanelContent {"),
+        encoding="utf-8",
+    )
+    fake = root / ".venv" / "Scripts" / "python.ps1"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(
+        "if ($args -contains 'shared.config') {\n"
+        "    Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\\..\\ollama-settings.txt')\n    exit 0\n}\n"
+        "if ($args -contains 'check-config') { exit 0 }\n"
+        "$args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'args.json')\n"
+        "exit 0\n", encoding="utf-8",
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({"models": [{"name": "local-test"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    (root / "ollama-settings.txt").write_text(
+        f"http://127.0.0.1:{server.server_port}\nlocal-test\n", encoding="utf-8")
+    # Import opens the panel afterwards: a harness answers for it.
+    harness = root / "harness.ps1"
+    harness.write_text(
+        "function Get-PanelContent { return '<title>Cierre mensual - Panel local</title>' }\n"
+        "function Start-Process { param($FilePath, $ArgumentList, $WorkingDirectory, [switch]$PassThru) }\n"
+        "& (Join-Path $PSScriptRoot 'scripts\\agente-local.ps1') " + " ".join(arguments)
+        + "\nexit $LASTEXITCODE\n", encoding="utf-8",
+    )
+    try:
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(harness)],
+            env=os.environ | {"LOCALAPPDATA": str(root), "AGENTE_LOCAL_DATA": ""},
+            capture_output=True, text=True, timeout=30,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    args_file = root / "args.json"
+    args = json.loads(args_file.read_text(encoding="utf-8-sig")) if args_file.exists() else None
+    return result, args
+
+
+def test_evaluate_model_passes_the_case_set_and_uses_ollama(tmp_path):
+    result, args = _launcher_with_ollama(tmp_path, ["evaluate-model", "-Cases", "real"])
+    assert result.returncode == 0, result.stderr
+    assert args[3] == "evaluate-model" and args[args.index("--cases") + 1] == "real"
+
+
+def test_import_save_cases_passes_it_to_the_scan(tmp_path):
+    result, args = _launcher_with_ollama(tmp_path, ["import", "-SaveCases"])
+    assert result.returncode == 0, result.stderr
+    assert args[3] == "scan" and "--save-cases" in args
+
+
+@pytest.mark.parametrize("arguments", [["scan", "-SaveCases"], ["summary", "-SaveCases"], ["import", "-ReadOnly", "-SaveCases"]])
+def test_save_cases_fails_outside_import(tmp_path, arguments):
+    result, args = _launcher_with_ollama(tmp_path, arguments)
+    assert result.returncode != 0 and args is None
+    assert "-SaveCases" in result.stderr
+
+
+def test_evaluate_model_requires_ollama(tmp_path):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    root = tmp_path / "project"
+    (root / "scripts").mkdir(parents=True)
+    original = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    (root / "scripts" / original.name).write_text(
+        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1"),
+        encoding="utf-8",
+    )
+    fake = root / ".venv" / "Scripts" / "python.ps1"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(
+        "$args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'args.json')\nexit 0\n",
+        encoding="utf-8",
+    )
+    # The fake Python prints no Ollama settings: a command that needs Ollama stops before running.
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+         "-File", str(root / "scripts" / original.name), "evaluate-model"],
+        env=os.environ | {"LOCALAPPDATA": str(root)}, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode != 0 and "ollama" in result.stderr
+    # Only the Ollama settings lookup ran, never the command itself.
+    assert "evaluate-model" not in (root / "args.json").read_text(encoding="utf-8-sig")

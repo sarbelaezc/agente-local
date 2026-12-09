@@ -1,0 +1,18 @@
+{
+  "id": "moneda-ambigua",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Aviso con USD y COP a la vez: requiere revisión manual",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra internacional",
+    "received": "2026-10-23T20:00:00Z",
+    "body": "Compraste USD 25,00 en VIAJES ALTAMAR con tu T.Cred *4321, el 23/10/2026. Valor aproximado en pesos: COP $101.250."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "error",
+    "events": []
+  }
+}

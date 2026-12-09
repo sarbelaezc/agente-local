@@ -19,7 +19,6 @@ from playwright.sync_api import expect
 
 from mail_invoices import batch_review as br
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
-from mail_invoices.classification_decisions import ClassificationDecisionStore
 from mail_invoices.documents import InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
 from mail_invoices.review import ReviewItem
@@ -199,7 +198,7 @@ def test_a_blocked_message_is_approved_again_with_its_corrections(book, journal)
 
 
 def settings(tmp_path, book) -> MailSettings:
-    return MailSettings(CLIENT_ID, book.path, book.backup_dir, "Hoja1", 3, approver="Santi")
+    return MailSettings(CLIENT_ID, book.path, book.backup_dir, "Hoja1", approver="Santi")
 
 
 def test_the_batch_view_offers_documents_and_hints_but_no_paths(tmp_path, book):
@@ -237,25 +236,6 @@ def test_the_result_tells_each_outcome_apart():
     )
 
 
-def test_classification_saves_only_confirmed_examples(tmp_path):
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "Proveedor", "body": "Cuerpo", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [
-        {"subject": "Factura", "sender": "a@b.example", "errors": [], "eligible": True, "folder": "Salud",
-         "invoices": [{"number": "FE-1", "status": "registered"}], "classification_context": context},
-        {"subject": "", "sender": "c@d.example", "errors": ["Sin adjuntos"], "eligible": False, "folder": None, "invoices": []},
-    ]}
-    view = br.classification_view(report, store.path, "Santi")
-    assert [m["confirmable"] for m in view["messages"]] == [True, False]
-    assert view["messages"][0]["invoices"][0]["status"] == "Registrada en Excel"
-    assert br.save_classification(report, store, {"approver": "Santi", "confirmed": [{"id": "0", "folder": "Salud"}]}) == 1
-    assert store.load()[0].folder == "Salud" and report["messages"][0]["confirmed_folder"] == "Salud"
-    with pytest.raises(ValueError, match="contexto"):
-        br.save_classification(report, store, {"approver": "Santi", "confirmed": [{"id": "1", "folder": "Salud"}]})
-    br.record_reviewed_folders(report, {"0": "Hogar/Servicios", "1": "Inventada"})
-    assert [m["reviewed_folder"] for m in report["messages"]] == ["Hogar/Servicios", None]
-
-
 # ---------------------------------------------------------------- local server
 
 
@@ -269,7 +249,7 @@ class Clock:
 
 def started(view=None, actions=None, pdfs=None, clock=None) -> ReviewPanel:
     panel = ReviewPanel(
-        view or (lambda: {"mode": "batch", "messages": []}), actions or {}, pdfs,
+        view or (lambda: {"messages": []}), actions or {}, pdfs,
         open_browser=lambda url: None, clock=clock or Clock(),
     )
     panel.start()
@@ -282,7 +262,7 @@ def post(panel, path, body, **headers):
 
 
 def test_the_server_answers_only_loopback_requests_with_its_token(tmp_path):
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         page = HTTP.get(panel.url)
         assert page.status_code == 200 and "Facturas" in page.text
@@ -302,7 +282,7 @@ def test_the_server_answers_only_loopback_requests_with_its_token(tmp_path):
 def test_rejected_requests_with_a_body_always_get_their_403():
     # The body of a rejected request is read and dropped: otherwise Windows can reset the
     # connection and the client sees a network error instead of the refusal.
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         with httpx.Client(trust_env=False) as client:
             headers = {"Origin": "http://evil.example", "X-CSRF-Token": panel._csrf, "Content-Type": "application/json"}
@@ -318,7 +298,7 @@ def test_rejected_requests_with_a_body_always_get_their_403():
 
 
 def test_an_approval_ends_the_review_and_later_actions_are_refused():
-    panel = started(actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(actions={"/api/approve": lambda raw: {}})
     try:
         assert post(panel, "/api/approve", {"x": 1}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is True
@@ -347,15 +327,9 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
             entered.set()
             assert release.wait(10), "Approval was not released"
         br.approve_batch(messages, FOLDERS, journal, book, raw)
-        return {"finish": True}
-
-    def close(raw):
-        if first_action == "/api/close":
-            entered.set()
-            assert release.wait(10), "Close was not released"
         return {}
 
-    panel = started(actions={"/api/approve": approve, "/api/close": close})
+    panel = started(actions={"/api/approve": approve})
     handler = panel._server.RequestHandlerClass
     read_json = handler.read_json
 
@@ -376,7 +350,8 @@ def test_the_first_panel_action_wins_over_a_later_action_or_timeout(
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(post, panel, first_action, chosen)
             try:
-                assert entered.wait(10)
+                if first_action == "/api/approve":
+                    assert entered.wait(10)
                 second = pool.submit(timeout) if second_action == "timeout" else pool.submit(
                     post, panel, second_action, {**chosen, "request": "second"},
                 )
@@ -421,9 +396,9 @@ def test_validation_errors_and_their_details_reach_the_page():
 
 def test_closing_the_panel_or_its_tab_never_approves():
     clock = Clock()
-    panel = started(clock=clock, actions={"/api/approve": lambda raw: {"finish": True}})
+    panel = started(clock=clock, actions={"/api/approve": lambda raw: {}})
     try:
-        assert post(panel, "/api/close", {"folders": {}}).json() == {"ok": True}
+        assert post(panel, "/api/close", {}).json() == {"ok": True}
         assert panel.wait_for_decision(poll=0.01) is False
         assert panel.result["message"].startswith("Cerraste el panel")
         assert post(panel, "/api/approve", {}).status_code == 409
@@ -474,7 +449,7 @@ def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book
     def approve(raw):
         approvals.append(raw)
         br.approve_batch(messages, FOLDERS, journal, book, raw)
-        return {"finish": True}
+        return {}
 
     panel = started(view=lambda: br.refresh_view(view, messages), actions={"/api/approve": approve}, pdfs=pdfs)
     try:
@@ -775,25 +750,6 @@ def test_a_storage_failure_while_approving_is_reported_not_crashed(tmp_path, boo
         panel.panel.stop()
 
 
-def test_the_classification_panel_saves_examples_and_records_the_folders(tmp_path):
-    from mail_invoices import workflow
-
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "Proveedor", "body": "Cuerpo", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [
-        {"subject": "Factura", "sender": "a@b.example", "errors": [], "eligible": True, "folder": "Salud",
-         "invoices": [], "classification_context": context},
-    ]}
-    thread, url, csrf = drive(workflow.review_classification, report, store, "Santi")
-    saved = send(url, csrf, "/api/save-decisions", {"approver": "Santi", "confirmed": [{"id": "0", "folder": "Salud"}]})
-    assert saved.json() == {"ok": True, "saved": 1}
-    assert send(url, csrf, "/api/close", {"folders": {"0": "Hogar/Servicios"}}).json() == {"ok": True}
-    thread.join(10)
-    assert not thread.is_alive()
-    assert report["messages"][0]["reviewed_folder"] == "Hogar/Servicios"
-    assert store.load()[0].folder == "Salud"
-
-
 MONEY_SAMPLES = [
     "119000", "119.000", "119,000", "1.234.567", "1,234,567", "1.234,56", "1,234.56", "$ 119.000",
     "119 000", "12,5", "12.50", "0,5", "007", "1.2,3.4", "1,23", "1.2345", "12.34.56", "abc", "",
@@ -947,28 +903,6 @@ def test_a_malformed_approval_saves_nothing(book, journal, raw):
     assert journal.load() == []
 
 
-def test_a_malformed_classification_review_saves_nothing(tmp_path):
-    import sqlite3
-
-    store = ClassificationDecisionStore(tmp_path / "decisions.sqlite3")
-    context = {"sender": "a@b.example", "subject": "Factura", "supplier": "P", "body": "", "invoices": []}
-    report = {"folders": FOLDERS, "messages": [{"classification_context": context}]}
-    for raw, error in (
-        ([], "Decisiones inválidas"), ({"confirmed": {}}, "Decisiones inválidas"),
-        ({"confirmed": [{"id": 0}]}, "Decisiones inválidas"), ({"confirmed": [{"id": "x"}]}, "Decisiones inválidas"),
-        ({"confirmed": [{"id": "7"}]}, "Correo desconocido"),
-    ):
-        with pytest.raises(ValueError, match=error):
-            br.save_classification(report, store, raw)
-
-    class Broken:
-        def save(self, *args):
-            raise sqlite3.OperationalError("database is locked")
-    with pytest.raises(ValueError, match="No se guardaron"):
-        br.save_classification(report, Broken(), {"approver": "Santi", "confirmed": [{"id": "0", "folder": 3}]})
-    assert "confirmed_folder" not in report["messages"][0]
-
-
 # ---------------------------------------------------------------- panel time limits and refusals
 
 
@@ -1023,18 +957,6 @@ def test_a_finished_panel_stops_when_the_page_no_longer_checks_in():
     panel.finish({"summary": "listo"}, poll=0.01)
     with pytest.raises(httpx.HTTPError):
         HTTP.get(panel.url + "api/view", timeout=1)
-
-
-def test_a_refused_close_action_keeps_the_review_open():
-    def refuse(raw):
-        raise ValueError("Carpetas invalidas")
-    panel = started(actions={"/api/close": refuse})
-    try:
-        answer = post(panel, "/api/close", {"folders": []})
-        assert answer.status_code == 400 and answer.json()["error"] == "Carpetas invalidas"
-        assert panel.phase == "review" and not panel._closed.is_set()
-    finally:
-        panel.stop()
 
 
 def test_a_pdf_that_disappeared_and_an_unreadable_body_are_answered(tmp_path):

@@ -3,7 +3,6 @@ from decimal import Decimal
 
 import pytest
 
-from mail_invoices import assist
 from mail_invoices.assist import complete_candidate
 from mail_invoices.documents import InvoiceCandidate
 
@@ -112,11 +111,3 @@ def test_the_amount_is_grounded_even_when_other_numbers_are_not_money():
     text = "Referencia 1,23,456\n" + TEXT
     result = complete_candidate(_candidate(evidence=text), FakeModel({"amount": "1.234,56"}))
     assert result.candidate.amount == Decimal("1234.56")
-
-
-def test_describe_summarizes_a_candidate_for_the_review():
-    candidate = _candidate(number="FE-12345", amount=Decimal("10"), issued=date(2024, 1, 2), currency="COP")
-    summary = assist.describe(candidate)
-    assert summary["number"] == "FE-12345" and summary["amount"] == "10"
-    assert summary["issued"] == "2024-01-02" and summary["legal_name"] is None
-    assert summary["requires_review"] and summary["missing_fields"] == ["legal_name"]

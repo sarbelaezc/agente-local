@@ -13,11 +13,6 @@ from shared.local_model import LocalModelError
 from shared.run_log import report_stop, run_log
 from shared.storage import data_root, synced_folder_warning
 
-# Read-only diagnostics print invoice fields, senders or subjects: their log keeps
-# only progress, stops and the result, never that report.
-REPORT_ONLY_ON_SCREEN = {"classify", "scan-inbox", "analyze-file"}
-
-
 def invoice_data_dir() -> Path:
     return data_root() / "MailInvoiceAgent"
 
@@ -29,15 +24,9 @@ def _command_name(args: argparse.Namespace) -> str:
         return "resume"
     if args.login:
         return "login"
-    if args.classify_invoices:
-        return "classify"
-    if args.scan_inbox:
-        return "scan-inbox"
     if args.cleanup_batches:
         return "cleanup"
-    if args.check_config:
-        return "check-config"
-    return "analyze-file"
+    return "check-config"
 
 
 def main() -> int:
@@ -54,18 +43,6 @@ def main() -> int:
         "--resume-invoice-batch", action="store_true", help="Retoma los lotes pendientes sin volver a leer el buzon.",
     )
     mode.add_argument("--login", action="store_true", help="Inicia sesion en el buzon de facturas (Microsoft Graph o Gmail, segun invoices.provider).")
-    mode.add_argument(
-        "--classify-invoices", action="store_true",
-        help="Simula la carpeta de cada candidato y la compara con el Excel; nunca mueve correos.",
-    )
-    mode.add_argument(
-        "--analyze-file", type=Path, metavar="RUTA",
-        help="Extrae los datos de un XML, PDF o ZIP del equipo (solo lectura).",
-    )
-    mode.add_argument(
-        "--scan-inbox", action="store_true",
-        help="Lista los candidatos de la bandeja de entrada (solo lectura, no abre ningun correo).",
-    )
     mode.add_argument(
         "--check-config", action="store_true",
         help="Dice qué falta para usar las facturas, sin contactar el buzón ni escribir nada.",
@@ -86,19 +63,8 @@ def main() -> int:
         "--batch-size", type=int, default=10, help="Correos por lote (1-20, por defecto 10).",
     )
     parser.add_argument(
-        "--history-folder", action="append", default=[],
-        help="Con --classify-invoices, autoriza leer el historial de esta carpeta exacta (solo metadatos).",
-    )
-    parser.add_argument(
-        "--candidate-text",
-        help="Con --classify-invoices, solo los candidatos cuya vista previa contiene este texto.",
-    )
-    parser.add_argument(
         "--days", type=int, default=90,
         help="Dias hacia atras que se buscan en la bandeja (1-365, por defecto 90).",
-    )
-    parser.add_argument(
-        "--no-model", action="store_true", help="No usa Ollama para completar campos.",
     )
     parser.add_argument(
         "--lan", action="store_true",
@@ -116,10 +82,6 @@ def main() -> int:
         parser.error("--batch-size debe estar entre 1 y 20")
     if args.lan and not (args.process_invoice_batch or args.resume_invoice_batch):
         parser.error("--lan solo aplica a --process-invoice-batch y --resume-invoice-batch")
-    if args.history_folder and not args.classify_invoices:
-        parser.error("--history-folder requiere --classify-invoices")
-    if args.candidate_text is not None and not args.classify_invoices:
-        parser.error("--candidate-text requiere --classify-invoices")
     if (args.apply or args.older_than_days is not None) and not args.cleanup_batches:
         parser.error("--apply y --older-than-days requieren --cleanup-batches")
     if args.older_than_days is None:
@@ -128,10 +90,7 @@ def main() -> int:
         parser.error("--older-than-days debe estar entre 0 y 3650")
     command = _command_name(args)
     try:
-        with run_log(
-            invoice_data_dir(), command, args.log_file,
-            feature="facturas", capture_output=command not in REPORT_ONLY_ON_SCREEN,
-        ):
+        with run_log(invoice_data_dir(), command, args.log_file, feature="facturas"):
             return _run_reporting(args)
     except ValueError as exc:  # an invalid --log-file, before anything ran
         print(f"Detenido: {exc}", file=sys.stderr)
@@ -171,22 +130,14 @@ def _run(args: argparse.Namespace) -> int:
         from mail_invoices.batch_workflow import process_invoice_batch
 
         return process_invoice_batch(
-            settings, args.days, not args.no_model, args.batch_size, resume=args.resume_invoice_batch,
+            settings, args.days, args.batch_size, resume=args.resume_invoice_batch,
             lan=args.lan,
-        )
-    if args.classify_invoices:
-        return workflow.classify_invoices(
-            settings, args.days, args.history_folder, not args.no_model, args.candidate_text,
         )
     if args.login:
         return workflow.login(settings)
-    if args.scan_inbox:
-        return workflow.scan_inbox(settings, args.days)
-    if args.cleanup_batches:
-        from mail_invoices.batch_cleanup import cleanup_batches
+    from mail_invoices.batch_cleanup import cleanup_batches
 
-        return cleanup_batches(settings, args.older_than_days, args.apply)
-    return workflow.analyze_file(settings, args.analyze_file, not args.no_model)
+    return cleanup_batches(settings, args.older_than_days, args.apply)
 
 
 if __name__ == "__main__":

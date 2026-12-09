@@ -49,8 +49,13 @@ def test_invalid_settings_file_shows_its_error(tmp_path):
     assert "invoices debe ser una sección con claves" in missing.message
 
 
-def test_settings_with_a_value_of_the_wrong_type_are_reported_not_raised(tmp_path):
-    path = _config(tmp_path, batch_limit=[1])
+def test_settings_with_a_value_of_the_wrong_type_are_reported_not_raised(tmp_path, monkeypatch):
+    path = _config(tmp_path)
+
+    def wrong_type(config):
+        raise TypeError("valor de tipo incorrecto")
+
+    monkeypatch.setattr(invoice_diagnosis, "load_settings", wrong_type)
 
     missing = first_missing(path, ollama=ANSWERS_OK)
 

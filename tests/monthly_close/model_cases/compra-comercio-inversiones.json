@@ -1,0 +1,20 @@
+{
+  "id": "compra-comercio-inversiones",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra en un comercio cuyo nombre empieza por INVERSIONES",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra con tu tarjeta",
+    "received": "2026-10-19T15:06:00Z",
+    "body": "Compraste $65.000 en INVERSIONES EL ROBLE FERRETERIA con tu T.Cred *4321, el 19/10/2026 a las 10:05."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": [
+      {"merchant": "INVERSIONES EL ROBLE FERRETERIA", "amount_minor": 6500000, "currency": "COP", "day": "2026-10-19", "kind": "purchase", "category": "Compras", "account": "Tarjeta A"}
+    ]
+  }
+}

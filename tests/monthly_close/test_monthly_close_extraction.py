@@ -11,6 +11,7 @@ from builders import CARD_NOTICE, FakeExtractionModel
 from monthly_close.domain import amount_minor, received_local
 from monthly_close.extraction import EvidenceError, Mail, extract
 from monthly_close.store import Store
+from shared.local_model import PromptTooLongError
 
 
 PURCHASE = (
@@ -424,6 +425,22 @@ def test_evidence_correction_cannot_hide_or_change_a_movement(preferences, mail,
     with pytest.raises(EvidenceError) as failure:
         extract(mail, preferences, ChangingModel())
     assert failure.value.field == "correction"
+
+
+def test_a_notice_too_long_for_the_model_is_queued_without_retry(preferences, mail):
+    class RefusingModel(FakeExtractionModel):
+        calls = 0
+
+        def complete_json(self, system, user):
+            self.calls += 1
+            raise PromptTooLongError()
+
+    model = RefusingModel()
+    with pytest.raises(EvidenceError) as failure:
+        extract(mail, preferences, model)
+    assert failure.value.field == "length"
+    assert "no cabe" in str(failure.value)
+    assert model.calls == 1
 
 
 def test_source_code_in_email_remains_text(tmp_path, preferences, mail):

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator
 
 from shared.local_panel import remote_device
-from monthly_close.destinations import QR_NOT_OWN_REASON
+from monthly_close.destinations import OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON
 from monthly_close.statements import TWIN_DAYS, names_merchant
 from monthly_close.domain import (
     COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, MONTH, NON_EXPENSES,
@@ -78,9 +78,9 @@ CREATE TABLE IF NOT EXISTS owner_identity (
     owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
 );
 """
-# owner_identity: the key an owner had before monthly_close.owners renamed it. Identifiers already
-# stored (statement identities, register payments, file imports) were built with it, so new
-# ones keep using it and nothing is imported twice. Owner keys of every table change.
+# owner_identity: the identity keys kept from an earlier key rename (to titularN). Identifiers
+# already stored (statement identities, register payments, file imports) were built with them;
+# the table is only read, so new identifiers keep using them and nothing is imported twice.
 OWNER_TABLES = (
     "transactions", "group_rules", "owner_accounts", "payroll_deductions", "statement_checks", "card_series",
 )
@@ -192,8 +192,8 @@ class Store(CreditLedgerMixin, StatementsMixin):
     Credit registers live in store_credits and statements in store_statements.
     """
 
-    def __init__(self, path: Path, previous_keys: dict[str, str] | None = None) -> None:
-        """Open (and migrate) the database; previous_keys maps a member's key to the one it replaced."""
+    def __init__(self, path: Path) -> None:
+        """Open (and migrate) the database; stop if it holds a member owners does not declare."""
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
@@ -235,44 +235,12 @@ class Store(CreditLedgerMixin, StatementsMixin):
             db.commit()
             if backup is not None:
                 self._audit(db, "migrate-household", self.path.name, backup.name)
-            self._migrate_owner_keys(db, previous_keys or {})
-            self._reclassify_qr_own_transfers(db)
+            self._require_declared_owners(db)
+            self._reclassify_unregistered_own_transfers(db)
         self._prune_backups()
 
-    def _migrate_owner_keys(self, db: sqlite3.Connection, previous_keys: dict[str, str]) -> None:
-        """Rename each member's previous key to its new one, once, after copying the database.
-
-        The previous key is remembered as the member's identity key (see owner_identity).
-        Anything ambiguous stops before changing a row.
-        """
-        pending: dict[str, str] = {}
-        for new, old in previous_keys.items():
-            if old == new:
-                continue
-            for row in db.execute(
-                "SELECT owner, identity_key FROM owner_identity WHERE owner=? OR identity_key=?", (new, old),
-            ):
-                if (row["owner"], row["identity_key"]) != (new, old):
-                    raise ValueError(
-                        f"previous_key de {new} no coincide con la migracion ya hecha; revisa monthly_close.owners en configuracion.yaml."
-                    )
-            if any(
-                db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (old,)).fetchone()
-                for table in OWNER_TABLES
-            ):
-                if any(
-                    db.execute(f"SELECT 1 FROM {table} WHERE owner=? LIMIT 1", (new,)).fetchone()
-                    for table in OWNER_TABLES
-                ):
-                    raise ValueError(f"Hay datos con la clave anterior y con {new}; no se migra.")
-                pending[new] = old
-        if pending:
-            backup = self._backup(db)
-            for new, old in pending.items():
-                for table in OWNER_TABLES:
-                    db.execute(f"UPDATE {table} SET owner=? WHERE owner=?", (new, old))
-                db.execute("INSERT OR IGNORE INTO owner_identity VALUES (?,?)", (new, old))
-                self._audit(db, "migrate-owner-key", new, backup.name)
+    def _require_declared_owners(self, db: sqlite3.Connection) -> None:
+        """Stop when a table holds a member that monthly_close.owners does not declare."""
         unknown = sorted({
             row["owner"] for table in OWNER_TABLES
             for row in db.execute(f"SELECT DISTINCT owner FROM {table}") if row["owner"] not in OWNERS
@@ -280,7 +248,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         if unknown:
             raise ValueError(
                 "La base tiene titulares que monthly_close.owners no declara (" + ", ".join(unknown)
-                + "): declara owners con su previous_key."
+                + "): declara todos los titulares en monthly_close.owners."
             )
 
     def identity_key(self, owner: str) -> str:
@@ -301,23 +269,28 @@ class Store(CreditLedgerMixin, StatementsMixin):
             except PermissionError:
                 continue  # open elsewhere; the next start removes it
 
-    def _reclassify_qr_own_transfers(self, db: sqlite3.Connection) -> int:
-        """Turn QR payments the model called own transfers back into transfers.
+    def _reclassify_unregistered_own_transfers(self, db: sqlite3.Connection) -> int:
+        """Turn own transfers to a destination that is not a registered own account into transfers.
 
-        Only a QR key that is not a registered account of the same owner changes; the
-        decision, amount and category stay, and each change is audited.
+        Only rows with a QR (``qr:``) or account (``tr:``) destination change: without a
+        readable destination nothing can be checked. The decision, amount and category
+        stay, and each change is audited.
         """
         rows = db.execute(
-            """SELECT id FROM transactions t WHERE kind='own_transfer' AND group_key LIKE 'qr:%'
+            """SELECT id, group_key FROM transactions t WHERE kind='own_transfer'
+            AND (group_key LIKE 'qr:%' OR group_key LIKE 'tr:%')
             AND NOT EXISTS (SELECT 1 FROM owner_accounts a
                 WHERE a.owner=t.owner AND a.suffix=substr(t.group_key, -4))""",
         ).fetchall()
         for row in rows:
+            qr = row["group_key"].startswith("qr:")
             db.execute(
                 "UPDATE transactions SET kind='transfer', reason=? WHERE id=?",
-                (QR_NOT_OWN_REASON, row["id"]),
+                (QR_NOT_OWN_REASON if qr else OWN_NOT_REGISTERED_REASON, row["id"]),
             )
-            self._audit(db, "qr-not-own-transfer", row["id"], "own_transfer -> transfer")
+            self._audit(
+                db, "qr-not-own-transfer" if qr else "tr-not-own-transfer", row["id"], "own_transfer -> transfer",
+            )
         return len(rows)
 
     def _backup(self, db: sqlite3.Connection) -> Path:
@@ -332,6 +305,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
         finally:
             copy.close()
         return target
+
+    @classmethod
+    def attach(cls, path: Path) -> Store:
+        """An existing database as it is, without migrating it: for commands that only read."""
+        if not path.is_file():
+            raise FileNotFoundError(path.name)
+        store = cls.__new__(cls)
+        store.path = path
+        return store
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -726,10 +708,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
             )]
 
     def confirmed_purchase_categories(self) -> list[dict]:
-        """Merchant and category of purchases a person (or their rule) decided as expense."""
+        """Merchant, category and message of purchases a person (or their rule) decided as expense."""
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                """SELECT merchant,category FROM transactions
+                """SELECT merchant,category,message_id FROM transactions
                 WHERE kind='purchase' AND decision IN ('personal','family') AND category IS NOT NULL""",
             )]
 
@@ -1033,6 +1015,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
             db.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps(settings, ensure_ascii=False),))
             self._audit(db, "category-merge-local-user", source, f"-> {target}: {len(moved)} movimientos, {rules} reglas")
         return {"movements": len(moved), "rules": rules}
+
+    def categories_of(self, ids: list[str]) -> dict[str, str]:
+        """The category each of these movements has now; ids that are not stored are left out."""
+        if not ids:
+            return {}
+        with self.connect() as db:
+            return {row["id"]: row["category"] for row in db.execute(
+                f"SELECT id, category FROM transactions WHERE id IN ({','.join('?' * len(ids))})", ids,
+            )}
 
     def own_account_suffixes(self, owner: str) -> list[str]:
         """Last four digits of the accounts registered as a member's own."""

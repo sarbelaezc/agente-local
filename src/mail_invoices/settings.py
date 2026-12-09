@@ -26,6 +26,11 @@ def _path(value: str) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+def default_attachments_dir() -> Path:
+    """Where each run downloads its attachments (and deletes them): inside the local data folder."""
+    return data_root() / "MailInvoiceAgent" / "attachments"
+
+
 @dataclass(frozen=True)
 class MailSettings:
     """Invoice settings. With provider "graph", graph_client_id is the Azure app shared with
@@ -36,7 +41,6 @@ class MailSettings:
     workbook: Path
     backup_dir: Path
     sheet: str
-    batch_limit: int
     graph_authority: str = "consumers"
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
@@ -47,7 +51,7 @@ class MailSettings:
     # Exact addresses or "@domain" whose mail is never an invoice to register, such as
     # foreign receipts in another currency; they are filed by hand.
     excluded_senders: tuple[str, ...] = ()
-    attachments_dir: Path = Path("tmp")
+    attachments_dir: Path = field(default_factory=default_attachments_dir)
     approver: str = ""
     provider: str = "graph"
     gmail_client_secrets: Path | None = None
@@ -87,9 +91,6 @@ def load_settings(path: Path) -> MailSettings:
         raise ValueError("invoices no admite " + ", ".join(moved) + ": son comunes a las dos funcionalidades")
     ollama_url, ollama_model = ollama_settings(config)
     raw = invoices_view(config)
-    limit = int(raw.get("batch_limit", 20))
-    if not 1 <= limit <= 50:
-        raise ValueError("El límite del lote debe estar entre 1 y 50")
     ocr = raw.get("ocr") or {}
     rules = raw.get("folder_rules") or {}
     if not isinstance(ocr, dict) or not isinstance(rules, dict):
@@ -111,7 +112,7 @@ def load_settings(path: Path) -> MailSettings:
         raise ValueError("microsoft.authority debe ser consumers o common")
     return MailSettings(
         client_id, _path(raw["workbook"]), _path(raw["backup_dir"]),
-        str(raw.get("sheet", "Hoja1")), limit,
+        str(raw.get("sheet", "Hoja1")),
         graph_authority=authority,
         ollama_url=ollama_url,
         ollama_model=ollama_model,
@@ -119,7 +120,7 @@ def load_settings(path: Path) -> MailSettings:
         tessdata_dir=_path(str(tessdata)) if tessdata else None,
         ocr_languages=str(ocr.get("languages", "spa+eng")),
         folder_rules={str(key): str(value) for key, value in rules.items()},
-        attachments_dir=_path(str(raw.get("attachments_dir", "tmp"))),
+        attachments_dir=_path(str(raw["attachments_dir"])) if raw.get("attachments_dir") else default_attachments_dir(),
         approver=" ".join(str(raw.get("approver") or "").split())[:100],
         excluded_senders=_excluded_senders(raw.get("excluded_senders")),
         provider=provider,

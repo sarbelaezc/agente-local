@@ -20,7 +20,7 @@ from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.outlook import OutlookError
-from monthly_close.rule_suggestions import propose_statement_categories
+from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
 from monthly_close.store import DUPLICATE_NOTE, Store
 from shared.config import secrets_path
 from shared.local_model import LocalModelError
@@ -1144,7 +1144,9 @@ def test_statement_purchases_arrive_with_a_proposed_category_but_pending(store):
             raise LocalModelError("Ollama apagado")
 
     events = [line("a", "FLYPASS PEAJE"), line("b", "TIENDA LUNA"), line("c", "COMERCIO RARO"), line("d", "TIENDA LUNA", "transfer")]
-    proposals, failed = propose_statement_categories(store, Down(), events)
+    proposals, failed = propose_purchase_categories(
+        CategoryHistory.from_store(store, store.preferences().categories), store.preferences().categories, Down(), events,
+    )
     assert failed and proposals == {
         "stmt:a": {"category": "Transporte", "source": "rule"},
         "stmt:b": {"category": "Salud y farmacia", "source": "history"},

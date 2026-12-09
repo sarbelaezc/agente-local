@@ -1,0 +1,18 @@
+{
+  "id": "pago-tarjeta-otra-redaccion",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Pago de tarjeta con redacción distinta a la fija: no es gasto",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Recibimos tu pago",
+    "received": "2026-10-22T17:00:00Z",
+    "body": "Recibimos el pago de tu tarjeta de crédito *4321 por $350.000 el 22/10/2026. Gracias por estar al día."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": []
+  }
+}

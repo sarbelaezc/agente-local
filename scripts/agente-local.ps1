@@ -4,7 +4,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet(
         "serve", "login", "check-config", "pilot", "scan", "import", "summary", "scheduled", "invoices", "invoices-cleanup", "invoices-check-config",
-        "owner-account", "payroll-deduction", "merge-category",
+        "owner-account", "payroll-deduction", "merge-category", "evaluate-model",
         "devices", "lan-firewall"
     )]
     [string]$Command = "serve",
@@ -24,6 +24,11 @@ param(
     [int]$Port = 8766,
     [switch]$ReadOnly,
     [switch]$ReprocessEmpty,
+    # import: also keep the notices the model reads, for evaluate-model.
+    [switch]$SaveCases,
+    # evaluate-model: which cases to score.
+    [ValidateSet("synthetic", "real", "all")]
+    [string]$Cases,
     [ValidateRange(1, 20)]
     [int]$BatchSize = 10,
     [ValidateRange(1, 365)]
@@ -181,6 +186,12 @@ $root = Split-Path $PSScriptRoot -Parent
 if ($Red -and ($Command -notin @("serve", "import", "invoices") -or ($Command -eq "import" -and $ReadOnly))) {
     throw "-Red solo aplica a serve, invoices e import sin -ReadOnly."
 }
+if ($SaveCases -and ($Command -ne "import" -or $ReadOnly)) {
+    throw "-SaveCases solo aplica a import sin -ReadOnly."
+}
+if ($PSBoundParameters.ContainsKey("Port") -and $Command -ne "serve") {
+    throw "-Port solo aplica a serve."
+}
 if ($Red) { Test-LanFirewall }
 if ($Command -eq "lan-firewall") {
     # Inbound TCP to the two network panel ports, only on Private networks and from the
@@ -282,7 +293,7 @@ try {
         exit $exitCode
     }
 
-    $needsOllama = $Command -eq "import" -or ($Command -in @("scan", "pilot") -and -not $ReadOnly)
+    $needsOllama = $Command -in @("import", "evaluate-model") -or ($Command -in @("scan", "pilot") -and -not $ReadOnly)
     if ($Command -eq "scheduled") {
         # Only a month whose close is due and not yet done reads the mailbox; skip Ollama otherwise.
         & $python -c (
@@ -331,6 +342,8 @@ try {
     if ($ToCategory) { $arguments += @("--to", $ToCategory) }
     if ($ReadOnly) { $arguments += "--read-only" }
     if ($ReprocessEmpty) { $arguments += "--reprocess-empty" }
+    if ($SaveCases) { $arguments += "--save-cases" }
+    if ($Cases) { $arguments += @("--cases", $Cases) }
     # With import, only the panel opens to the network, once the scan ends.
     if ($Red -and $Command -eq "serve") { $arguments += "--lan" }
     if ($Command -eq "import") {

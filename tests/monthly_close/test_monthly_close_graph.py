@@ -642,6 +642,9 @@ class Model:
             "currency": "COP", "date_text": "", "category": "Compras", "kind": "purchase", "savings": False,
         }]}
 
+    def suggest_categories(self, merchants, categories, examples=None):
+        return {"suggestions": []}
+
 
 def test_full_scan_through_graph_imports_notices_stops_before_the_start_date_and_resumes(
     tmp_path, preferences, monkeypatch,

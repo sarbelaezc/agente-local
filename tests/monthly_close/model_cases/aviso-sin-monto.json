@@ -1,0 +1,18 @@
+{
+  "id": "aviso-sin-monto",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Aviso informativo sin monto: no es movimiento",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Tu nueva tarjeta va en camino",
+    "received": "2026-10-07T15:00:00Z",
+    "body": "Tu nueva tarjeta de crédito terminada en 4321 fue enviada a la dirección registrada y llegará en los próximos 5 días hábiles. Actívala desde la aplicación al recibirla."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": []
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "compra-rechazada",
+  "origin": "synthetic",
+  "confirmed": true,
+  "note": "Compra rechazada: no es movimiento",
+  "owner": "titular1",
+  "mail": {
+    "sender": "avisos@example.test",
+    "subject": "Compra rechazada",
+    "received": "2026-10-14T01:11:00Z",
+    "body": "Tu compra por $129.900 en ZAPATERIA PASO FIRME con la tarjeta *4321 fue rechazada por cupo insuficiente. 13/10/2026 20:11."
+  },
+  "context": {},
+  "expected": {
+    "outcome": "events",
+    "events": []
+  }
+}

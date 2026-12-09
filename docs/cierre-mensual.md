@@ -24,6 +24,7 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
   - [Unir categorías](#unir-categorías)
   - [Cierre y tarea programada](#cierre-y-tarea-programada)
   - [Probar con un solo aviso](#probar-con-un-solo-aviso)
+  - [Evaluación del modelo](#evaluación-del-modelo)
 - Referencia:
   - [El panel](#el-panel)
   - [Lectura de los buzones](#lectura-de-los-buzones)
@@ -41,6 +42,8 @@ Para instalar y configurar, ver [configuracion.md](configuracion.md).
    se leen con reglas deterministas, sin el modelo. El resto lo interpreta Ollama
    local, y cada dato que propone (comercio, monto) debe aparecer literalmente en
    el aviso; si no, el aviso va a una cola de revisión en vez de inventarse algo.
+   Las compras reciben además una categoría sugerida con tus reglas, tus decisiones
+   anteriores y, si no bastan, Ollama (ver «Sugerencias de categoría para pendientes»).
 3. **Decisión.** Todo movimiento entra **pendiente**. Tú lo decides en el panel
    (o lo decide una regla que tú escribiste): gasto personal, familiar, ingreso,
    inversión, abono de tercero o no cuenta. Cada decisión queda auditada y una
@@ -268,12 +271,14 @@ los más frecuentes primero). Usa el mismo historial y los mismos ejemplos que l
 
 ### Sugerencias de categoría para pendientes
 
-Las compras que solo muestra un extracto llegan ya con una **categoría sugerida**:
-al conciliar extractos (en cada `scan` o `import`) se calcula como
+Las compras llegan ya con una **categoría sugerida**, tanto las de un aviso como
+las que solo muestra un extracto, con la misma cadena: al importar avisos y al
+conciliar extractos (en cada `scan` o `import`) se calcula como
 se explica abajo y la razón del movimiento dice su origen («Categoría sugerida por
 tus decisiones anteriores de este comercio; confírmala al decidir»). No decide nada:
 siguen pendientes. Si Ollama no responde, la importación sigue con solo tus reglas
-y decisiones anteriores, y lo demás queda en «Otros gastos»; la lectura lo avisa.
+y decisiones anteriores, y lo demás conserva la categoría que propuso la lectura
+del aviso (o «Otros gastos» en un extracto); la lectura lo avisa una vez por buzón.
 
 En **Decisión**, el botón **Volver a sugerir categorías** recalcula la sugerencia
 para todas las compras pendientes, por ejemplo después de crear reglas o decidir
@@ -495,6 +500,17 @@ local):
   ejemplo, porque el aviso nombra a quien paga), queda como transferencia pendiente,
   que admite Gasto personal. Al abrir el cierre se corrigen igual los ya guardados,
   sin cambiar su decisión, y cada cambio queda en la auditoría.
+- Lo mismo vale para cualquier aviso: solo queda como transferencia propia si el
+  destino que el aviso escribe («a la cuenta *N», «a la llave K») termina en una
+  cuenta registrada del titular; la cuenta de origen («desde tu cuenta *N») no
+  cuenta. «Transferiste $X a NOMBRE desde tu cuenta…» o una cuenta no registrada
+  quedan como transferencia pendiente para que decidas. Al abrir el cierre se
+  corrigen igual las transferencias propias ya guardadas con destino de cuenta no
+  registrado, sin cambiar su decisión; las que no tienen destino legible quedan como
+  están.
+- Si el aviso dice a qué cuenta se envió («… a la cuenta *N»), el comercio de esa
+  transferencia es «cuenta *N» (los cuatro últimos dígitos), como en la frase fija,
+  aunque Ollama haya copiado la cuenta de origen.
 
 **Destino completo.** Cada aviso guarda el destino del pago al importarse, con
 la cuenta o la llave Bre-B o QR completa (o los dígitos que el aviso escriba).
@@ -944,10 +960,61 @@ $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m monthly_close.main scan --read-only --start 2026-10-01 --end 2026-11-01
 ```
 
+## Evaluación del modelo
+
+`evaluate-model` mide cuánto acierta la extracción de avisos con el modelo de
+Ollama configurado. Solo lee y puntúa: no toca la base del cierre, el buzón ni
+ningún libro. Sirve para comparar un modelo o un cambio del prompt antes de
+adoptarlo.
+
+```powershell
+.\scripts\agente-local.ps1 evaluate-model                 # todos los casos
+.\scripts\agente-local.ps1 evaluate-model -Cases synthetic  # solo los del repositorio
+.\scripts\agente-local.ps1 evaluate-model -Cases real       # solo los guardados de tu buzón
+```
+
+Hay dos orígenes de casos:
+
+- Sintéticos: avisos inventados del repositorio (`tests/monthly_close/model_cases/`).
+- Reales: avisos de tu buzón. No existen hasta que los pides con
+  `.\scripts\agente-local.ps1 import -SaveCases`, que guarda el texto de cada
+  aviso que lee el modelo y lo que extrajo en `.local/MonthlyCloseAgent/eval/real/`.
+
+`evaluate-model` necesita la misma configuración que `import` (buzones y sección
+`ollama`), incluso con `-Cases synthetic`.
+
+Un caso real nace sin confirmar: lo que extrajo el modelo es solo una propuesta.
+Para confirmarlo, abre su archivo, corrige el resultado esperado hasta que sea
+lo correcto y pon `"confirmed": true`. Las categorías esperadas de un caso real
+se toman de la categoría que el panel tiene hoy para ese movimiento, cuando
+existe: el `id` de cada evento esperado es el vínculo con el panel. Una vez
+que confirmas el caso (`"confirmed": true`), manda el archivo y la categoría del
+panel ya no lo reemplaza.
+
+Las compras de los casos también pasan por la cadena de categorías (tus reglas,
+tus decisiones anteriores y Ollama con ejemplos), igual que al importar. Los
+casos reales usan tus reglas y decisiones guardadas, sin contar las del propio
+aviso del caso; los sintéticos no usan historial y la categoría la decide Ollama.
+Si Ollama falla al sugerir categorías, la evaluación se detiene.
+
+El informe separa tres grupos: sintéticos, reales confirmados y reales sin
+confirmar (estos últimos son una referencia, no una medida). Por grupo muestra
+los casos aprobados, el acierto por campo (solo de los casos que pasaron por el
+modelo), los casos que lee un lector fijo (aparte, no miden la extracción del modelo; si Ollama sugiere su categoría, cuentan como casos con modelo) y, por
+cada caso que falla, qué campo difiere, sin el cuerpo del aviso. Un caso que falla
+la validación cuenta como resultado `error` y la evaluación continúa; si Ollama
+falla, la evaluación se detiene.
+
+Cada corrida se guarda en `.local/MonthlyCloseAgent/eval/resultados/` y se
+compara con la anterior del mismo conjunto de casos: muestra el modelo y la
+versión del prompt de cada una (el hash de los tres prompts de
+`src/monthly_close/prompts/`) y qué casos pasaron a aprobar o a fallar.
+
 ## El panel
 
 Se abre con `.\scripts\agente-local.ps1` en `http://127.0.0.1:8766`, solo en tu
-equipo. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
+equipo; `serve -Port <puerto>` lo abre en otro puerto de 127.0.0.1, pero `import`
+solo reutiliza el del 8766. Con `serve -Red` o `import -Red` también se puede usar desde tus dispositivos emparejados
 de la red de casa, en `https://<dirección del equipo>:8767/` (ver
 [Paneles desde otros dispositivos](configuracion.md#12-paneles-desde-otros-dispositivos-opcional)). Arriba eliges el titular (un botón con el nombre de cada titular y **Hogar**, Hogar por defecto) y
 debajo las pestañas **Mes**, **Año** y **Decisión**; los dos siguen visibles al
@@ -1290,6 +1357,11 @@ el comercio es el destinatario nombrado, no el banco.
   recibido se convierte en desconocido.
 - **Duplicados.** Dos movimientos indistinguibles en un mismo correo detienen el
   escaneo sin importar ese aviso.
+- **Avisos demasiado largos.** La ventana del modelo es de 8192 tokens, contando
+  las instrucciones. El agente le pide a Ollama que nunca recorte el texto: un
+  aviso que no cabe no se le envía cortado (Ollama lo rechaza) y va a la cola de
+  revisión con el motivo «El aviso es demasiado largo para el modelo local». El
+  escaneo sigue con los demás avisos.
 - El modelo no tiene terminal, disco, red ni herramientas; sus respuestas se
   validan y nunca se ejecutan.
 
@@ -1314,6 +1386,7 @@ etiquetas principales:
 | `group-rule-key-backfill` | Regla de un destino pasada de la llave corta a la completa |
 | `time-backfill` | Hora completada al releer los avisos ya importados |
 | `qr-not-own-transfer` | Pago por QR que Ollama propuso como transferencia propia, vuelto transferencia |
+| `tr-not-own-transfer` | Transferencia guardada como propia hacia una cuenta no registrada, vuelta transferencia |
 | `card-from-statement` | Franquicia y número de la tarjeta de un movimiento tomados de su línea del extracto |
 | `card-from-notice` | Número de la tarjeta de un movimiento importado antes de guardar las tarjetas, tomado de su aviso al releerlo |
 | `card-account-backfill` | Tarjeta corregida por los dígitos del aviso al releer los avisos ya importados (con la anterior) |
@@ -1327,7 +1400,6 @@ etiquetas principales:
 | `scheduled-close` | Cierre de la tarea programada |
 | `coverage`, `coverage-reconciled`, `coverage-reconcile-revoked` | Mes revisado a mano; mes conciliado automáticamente; conciliación retirada |
 | `migrate-household` | Migración de una base anterior |
-| `migrate-owner-key` | Claves de un titular cambiadas de su `previous_key` a `titularN` (con la copia de la base) |
 
 **Migración de bases anteriores.** Al abrir una base de una versión anterior, el
 agente la copia a `close.sqlite3.backup-<fecha UTC>` antes de añadir columnas y
@@ -1343,6 +1415,9 @@ archivos de la carpeta nunca se tocan.
 - `scan` lista remitente, asunto, fecha e identificador de los mensajes de las
   carpetas del alcance para verificar el recorrido. Solo abre el origen de los
   remitentes aprobados; los demás no se abren ni se envían a Ollama.
+- `import -SaveCases` guarda el texto de los avisos que van a Ollama en
+  `.local/MonthlyCloseAgent/eval/real/`, solo cuando lo pides. Borrar esa carpeta
+  los elimina.
 - No se guardan cuerpos de correo en la base ni en los registros. Se conservan los
   datos financieros, las decisiones y la auditoría hasta que los borres.
 - Para borrar todos los datos del cierre: detén el panel, las lecturas y la tarea,
@@ -1355,6 +1430,30 @@ archivos de la carpeta nunca se tocan.
 
 **Verificado con datos reales**
 
+- Evaluación del modelo (2026-12-08), corrida real con qwen2.5:7b y los 27 casos
+  sintéticos: 20 aprobados; acierto por campo en los 22 casos con modelo:
+  resultado 100 %, cantidad 100 %, comercio 95 %, monto 100 %, moneda 100 %, día
+  100 %, tipo 95 %, categoría 82 %, cuenta 91 %; los 5 casos del lector fijo
+  aprobados; idénticos en dos corridas; el aviso demasiado largo pasó a revisión
+  como `length`.
+- Captura y evaluación de casos reales (2026-12-08): `import -SaveCases` sobre una
+  copia temporal de los datos, con los avisos de diciembre marcados como no
+  leídos, guardó 28 casos que llegaron a Ollama; la base real no cambió. Sin
+  confirmar, 13 aprobados: resultado, cantidad, monto, moneda, día, tipo y cuenta
+  100 %, comercio 96 % y categoría 46 %, porque las categorías que pusiste en el
+  panel (Transporte, Domicilios y restaurantes, Salud y farmacia…) difieren de
+  la que propone el modelo, casi siempre «Compras».
+- Categoría de las compras de avisos con tus reglas y decisiones (2026-12-08):
+  sobre los mismos 28 casos reales, con tu historial sin el propio aviso, la
+  categoría pasó de 46 % a 71 % y los aprobados de 13 a 20 (9 casos mejoraron y
+  2 empeoraron); el resto de campos no cambió. En los 27 sintéticos, que no
+  tienen historial, 20 aprobados y categoría 83 %, como antes.
+- Limpieza del prompt de extracción y validaciones de transferencias (2026-12-08),
+  cada cambio medido por separado: en los 27 sintéticos, de 20 a 24 aprobados
+  (comercio, tipo y cuenta 100 %; categoría 87 %); los 3 que fallan son de
+  categoría. En los 28 reales, 20 aprobados como antes, sin ningún caso nuevo
+  fallido. Una reescritura completa del prompt empeoraba: con qwen2.5:7b el orden
+  y el énfasis de las reglas pesan, así que se cambia de a una regla.
 - Configuración en `configuracion.yaml` y `secretos.yaml` (2026-12-07): las dos
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lectura de Outlook (2026-11-14): 15 carpetas, 8303 filas de metadatos, 1716 de
@@ -1481,10 +1580,9 @@ archivos de la carpeta nunca se tocan.
   para un mismo pago detienen la ejecución sin perder datos.
 - Unir categorías actualiza las sugerencias guardadas sin cambiar decisiones,
   importes ni el origen de las sugerencias.
-- Al cambiar la clave de un titular (`previous_key`), la base se copia y se migra
-  una sola vez; sus extractos, pagos de créditos, informes de Invesbot y movimientos
-  de archivo conservan sus identificadores y no se importan dos veces. Datos de un
-  titular no declarado, o una clave que contradice la migración hecha, detienen todo.
+- Los extractos, pagos de créditos, informes de Invesbot y movimientos de archivo
+  de un titular conservan los identificadores con que se guardaron y no se importan
+  dos veces. Datos de un titular no declarado en `monthly_close.owners` detienen todo.
 - Gasto por medio de pago (interruptor en Mes y Año) y número de la tarjeta de
   cada movimiento, tomado del aviso o del extracto.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
@@ -1497,8 +1595,8 @@ archivos de la carpeta nunca se tocan.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
 - Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
-- Titulares declarados en `monthly_close.owners` y migración de sus claves anteriores
-  (`previous_key`) sobre la base real: verificadas solo con pruebas sintéticas.
+- Titulares declarados en `monthly_close.owners` sobre la base real: verificados solo
+  con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy
   decididos como inversión, fueron el único registro del aporte, y los primeros
   informes del titular 2.
@@ -1513,6 +1611,9 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
+- Captura en un `import -SaveCases` sobre la carpeta de datos real, con avisos
+  nuevos: solo se ejerció sobre una copia. Casos reales confirmados: todavía
+  ninguno.
 
 **Limitaciones conocidas**
 

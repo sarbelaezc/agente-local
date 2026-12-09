@@ -27,20 +27,35 @@ class CategoryHistory:
     gives no deterministic answer, but still serves as an example.
     """
 
-    def __init__(self, store: Store, categories: list[str]) -> None:
+    def __init__(self, purchases: list[dict], rules: list[dict], categories: list[str]) -> None:
         seen: dict[str, set[str]] = defaultdict(set)
-        for row in store.confirmed_purchase_categories():
+        for row in purchases:
             words = merchant_words(row["merchant"]).strip()
             if row["category"] in categories and words:
                 seen[words].add(row["category"])
         self.exact = {words: next(iter(found)) for words, found in seen.items() if len(found) == 1}
         self.rules = sorted(
-            ((rule["pattern"], rule["category"]) for rule in store.rules()
+            ((rule["pattern"], rule["category"]) for rule in rules
              if rule["decision"] != "income" and rule["category"] in categories),
             key=lambda item: -len(item[0]),
         )
         self._examples = [(words, category) for words, found in seen.items() for category in found]
         self._examples += self.rules
+
+    @classmethod
+    def from_store(
+        cls, store: Store, categories: list[str], exclude_message: str | None = None,
+    ) -> CategoryHistory:
+        """The person's decisions in the store, leaving out the purchases of one message."""
+        purchases = [
+            row for row in store.confirmed_purchase_categories() if row["message_id"] != exclude_message
+        ]
+        return cls(purchases, store.rules(), categories)
+
+    @classmethod
+    def empty(cls, categories: list[str]) -> CategoryHistory:
+        """No rules and no past decisions: everything goes to the model."""
+        return cls([], [], categories)
 
     def known(self, words: str) -> tuple[str, str] | None:
         """(category, source) without the model: the longest matching rule, else a consistent past decision."""
@@ -101,7 +116,11 @@ def suggest_rules(store: Store, model: CategoryModel, limit: int = 25) -> list[d
     if not asked:
         return []
     counts = {item["merchant"]: item["count"] for item in asked}
-    chosen = _categorize(store, model, {merchant: [merchant] for merchant in counts}, len(counts))
+    categories = store.preferences().categories
+    chosen = _categorize(
+        CategoryHistory.from_store(store, categories), categories, model,
+        {merchant: [merchant] for merchant in counts}, len(counts),
+    )
     return [
         {"pattern": merchant, "category": proposal["category"], "count": counts[merchant]}
         for merchant, proposal in chosen.items()
@@ -109,7 +128,8 @@ def suggest_rules(store: Store, model: CategoryModel, limit: int = 25) -> list[d
 
 
 def _categorize(
-    store: Store, model: CategoryModel | None, by_merchant: dict[str, list[str]], limit: int,
+    history: CategoryHistory, categories: list[str], model: CategoryModel | None,
+    by_merchant: dict[str, list[str]], limit: int,
 ) -> dict[str, dict]:
     """Movement id -> {category, source} for merchants grouped from movements.
 
@@ -118,8 +138,6 @@ def _categorize(
     """
     if not by_merchant:
         return {}
-    categories = store.preferences().categories
-    history = CategoryHistory(store, categories)
     chosen: dict[str, tuple[str, str]] = {}
     for words in by_merchant:
         known = history.known(words)
@@ -154,7 +172,11 @@ def suggest_pending_categories(store: Store, model: CategoryModel, limit: int = 
     person's own rules or past decisions answer it, and "ollama" otherwise. The panel only
     preselects it: the person decides.
     """
-    return _categorize(store, model, _group_by_merchant(store.pending_purchases()), limit)
+    categories = store.preferences().categories
+    return _categorize(
+        CategoryHistory.from_store(store, categories), categories, model,
+        _group_by_merchant(store.pending_purchases()), limit,
+    )
 
 
 SOURCE_TEXT = {
@@ -163,10 +185,11 @@ SOURCE_TEXT = {
 }
 
 
-def propose_statement_categories(
-    store: Store, model: CategoryModel | None, events: list[dict], limit: int = 60,
+def propose_purchase_categories(
+    history: CategoryHistory, categories: list[str], model: CategoryModel | None,
+    events: list[dict], limit: int = 60,
 ) -> tuple[dict[str, dict], bool]:
-    """Set a proposed category on statement purchases before they are recorded as pending.
+    """Set a proposed category on purchases (statement or notice) before they are recorded as pending.
 
     Nothing is decided: each event keeps decision None and its reason says where the
     category came from. If the model is missing or fails, rules and past decisions still
@@ -175,10 +198,10 @@ def propose_statement_categories(
     purchases = [event for event in events if event["kind"] == "purchase"]
     by_merchant = _group_by_merchant(purchases)
     try:
-        proposals = _categorize(store, model, by_merchant, limit)
+        proposals = _categorize(history, categories, model, by_merchant, limit)
         failed = False
     except LocalModelError:
-        proposals, failed = _categorize(store, None, by_merchant, limit), True
+        proposals, failed = _categorize(history, categories, None, by_merchant, limit), True
     for event in purchases:
         proposal = proposals.get(event["id"])
         if proposal is None:
