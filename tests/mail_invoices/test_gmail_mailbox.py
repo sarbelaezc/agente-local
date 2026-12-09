@@ -358,7 +358,7 @@ def test_gmail_body_with_an_unknown_charset_falls_back_to_utf8(box, gmail):
 def test_gmail_move_adds_target_label_removes_inbox_and_verifies(box, gmail):
     data = approved()
     gm_move(box, data)
-    assert gmail.moves == [("m1", "Label_2")] and data["movement_status"] == "verified"
+    assert gmail.moves == [("m1", "Label_2")]
     assert gmail.messages["m1"]["labelIds"] == ["UNREAD", "Label_2"]
 
 

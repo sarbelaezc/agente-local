@@ -89,6 +89,20 @@ def test_folder_case_leaves_out_the_decision_on_the_same_message():
     assert score.passed and not score.used_model  # the person's decisions settle it
 
 
+def test_the_own_decision_is_left_out_even_when_the_batch_filled_the_supplier():
+    # Capture reads a PDF without the model; the batch saved the decision after Ollama named the supplier.
+    captured = IncomingMessage("luz@empresa.example", "Factura FE-9", "", "Su factura", (
+        {"supplier": "", "descriptions": "", "evidence": "Factura FE-9 Empresa Luz SAS"},
+    ))
+    decided = IncomingMessage("luz@empresa.example", "Factura FE-9", "Empresa Luz SAS", "Su factura", (
+        {"supplier": "Empresa Luz SAS", "descriptions": "", "evidence": "Factura FE-9 Empresa Luz SAS"},
+    ))
+    case = FolderCase("carpeta-luz", "real", "", ("Hogar", "Salud"), captured, (), "Hogar")
+    model = FakeModel(folder="Salud")
+    score = ev.score_folder(case, model, [ConfirmedExample(decided, "Hogar")])
+    assert not score.passed and "Empresa Luz SAS" not in model.calls[0].split("correo_nuevo")[0]
+
+
 def test_evaluate_uses_decisions_only_for_real_cases_and_stops_on_ollama_failure():
     sibling = ConfirmedExample(IncomingMessage("otro@eps.example", "Otra", "EPS Ficticia"), "Hogar")
     real = FolderCase("carpeta-2", "real", "", ("Hogar", "Salud"), MESSAGE, (), "Salud")

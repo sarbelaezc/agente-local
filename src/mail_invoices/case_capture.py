@@ -7,17 +7,19 @@ attachments live in a temporary folder that is deleted at the end; only the case
 from __future__ import annotations
 
 import hashlib
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from io import BytesIO
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 from mail_invoices.assist import grounded
 from mail_invoices.classification import incoming_message, review_items
-from mail_invoices.documents import MAX_FILE_BYTES, DocumentError, _pdf_invoice
+from mail_invoices.documents import MAX_FILE_BYTES, DocumentError, _pdf_invoice, zip_documents
+from mail_invoices.folders import model_view
 from mail_invoices.mailbox import InvoiceMailbox, discover_folders
 from mail_invoices.model_cases import FieldCase, FolderCase, real_dir, write_case
 from mail_invoices.settings import MailSettings, is_excluded_sender
@@ -25,7 +27,6 @@ from mail_invoices.workbook import InvoiceWorkbook, RegisteredRow
 
 DAYS = 365
 PER_FOLDER = 20
-MAX_COMPRESSION = 200
 
 
 @dataclass
@@ -47,16 +48,14 @@ def _pdfs(paths: list[Path]) -> Iterator[tuple[str, bytes]]:
         elif suffix == ".zip" and path.stat().st_size <= MAX_FILE_BYTES:
             try:
                 with ZipFile(BytesIO(path.read_bytes())) as archive:
-                    for entry in archive.infolist():
-                        if (
-                            PurePosixPath(entry.filename.replace("\\", "/")).suffix.lower() != ".pdf"
-                            or entry.flag_bits & 1 or entry.file_size > MAX_FILE_BYTES
-                            or entry.file_size > max(entry.compress_size, 1) * MAX_COMPRESSION
-                        ):
-                            continue
-                        yield f"{path.name}:{entry.filename}", archive.read(entry)
-            except BadZipFile:
-                continue
+                    # Read whole before yielding: a damaged member skips the ZIP, not the capture.
+                    found = [
+                        (f"{path.name}:{entry.filename}", archive.read(entry))
+                        for kind, entry in zip_documents(archive) if kind == ".pdf"
+                    ]
+            except (BadZipFile, DocumentError, NotImplementedError, EOFError, zlib.error):
+                continue  # a ZIP a batch would refuse, or that cannot be read: nothing to measure
+            yield from found
 
 
 def expected_fields(text: str, rows: list[RegisteredRow]) -> dict[str, str] | None:
@@ -109,7 +108,7 @@ def capture_cases(
                 # Without the model: the values as the parser reads them, before any completion.
                 items = review_items(files, detail.subject, ocr, None, [])
                 if items:
-                    message = incoming_message(detail.sender, detail.subject, detail.body, items)
+                    message = model_view(incoming_message(detail.sender, detail.subject, detail.body, items))
                     identity = hashlib.sha256(detail.id.encode("utf-8")).hexdigest()
                     case = FolderCase(identity, "real", "Carpeta donde está archivado", paths, message, (), folder.path)
                     _count(summary, write_case(target, case), "folder_cases")
