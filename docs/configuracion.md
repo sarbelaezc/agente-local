@@ -472,11 +472,13 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    | `ocr` | Ruta de Tesseract, de `tessdata` e idiomas (`spa+eng`) |
    | `excluded_senders` | Direcciones exactas o `@dominio` cuyos correos nunca son facturas para registrar (por ejemplo, recibos en USD, porque el libro solo admite COP). Se archivan a mano |
    | `folder_rules` | Opcional. Carpeta por remitente exacto o `@dominio`; solo se usa cuando un correo no trae contenido que analizar |
-   | `attachments_dir` | Opcional. Carpeta temporal de adjuntos (por defecto `.local\MailInvoiceAgent\attachments`); cada ejecución borra lo suyo |
+   | `attachments_dir` | Opcional. Carpeta temporal de adjuntos (por defecto `MailInvoiceAgent\attachments` dentro de la carpeta de datos: `.local`, o `AGENTE_LOCAL_DATA` si la defines); cada ejecución borra lo suyo |
 
    `ollama`, `graph_client_id` y `graph_authority` dentro de `invoices` detienen
    el comando: van en las secciones compartidas. Las rutas relativas se resuelven
-   desde la raíz del proyecto.
+   desde la raíz del proyecto. Si tu configuración de versiones anteriores trae
+   `invoices.attachments_dir: tmp`, quita esa clave para que los adjuntos vayan a la
+   carpeta de datos (`.local` por defecto).
 
 3. Con Gmail, crea en Gmail las **etiquetas** que usarás como carpetas (por
    ejemplo `Facturas/Luz`): el agente nunca crea etiquetas y se detiene si falta

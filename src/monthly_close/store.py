@@ -78,9 +78,9 @@ CREATE TABLE IF NOT EXISTS owner_identity (
     owner TEXT PRIMARY KEY, identity_key TEXT NOT NULL UNIQUE
 );
 """
-# owner_identity: the key a member had before its keys were renamed to titularN. Identifiers
-# already stored (statement identities, register payments, file imports) were built with it,
-# so new ones keep using it and nothing is imported twice.
+# owner_identity: the identity keys kept from an earlier key rename (to titularN). Identifiers
+# already stored (statement identities, register payments, file imports) were built with them;
+# the table is only read, so new identifiers keep using them and nothing is imported twice.
 OWNER_TABLES = (
     "transactions", "group_rules", "owner_accounts", "payroll_deductions", "statement_checks", "card_series",
 )

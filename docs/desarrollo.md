@@ -206,9 +206,7 @@ va en `src/shared/`.
 `shared/run_log.py` copia a `logs\AAAAMMDD-HHMMSS-<comando>.log` lo que imprime
 cada ejecución y, al terminar, deja los 10 registros más recientes (un registro
 aún abierto se borra en una ejecución posterior). El lanzador crea el archivo y
-añade sus líneas `[lanzador]`. Las barras de progreso no se guardan. Con
-`capture_output=False` solo se guarda la salida de error, para los modos que
-imprimen datos personales. Una parada deja su motivo y el archivo y la línea
+añade sus líneas `[lanzador]`. Las barras de progreso no se guardan. Una parada deja su motivo y el archivo y la línea
 donde ocurrió, sin traza completa.
 
 ## Asistentes de código
