@@ -403,8 +403,10 @@ def _launcher_with_ollama(tmp_path, arguments):
     root = tmp_path / "project"
     (root / "scripts").mkdir(parents=True)
     original = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    # The script's own panel probe would reach a real panel on port 8766; the harness answers instead.
     (root / "scripts" / original.name).write_text(
-        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1"),
+        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1")
+        .replace("function Get-PanelContent {", "function Unused-PanelContent {"),
         encoding="utf-8",
     )
     fake = root / ".venv" / "Scripts" / "python.ps1"
