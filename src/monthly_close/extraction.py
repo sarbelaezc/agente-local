@@ -19,8 +19,8 @@ from monthly_close.domain import (
     decision_reason, notice_currency, received_local,
 )
 
-SYSTEM = load_prompt("monthly_close", "extraction.txt")
-CORRECTION_INSTRUCTION = load_prompt("monthly_close", "extraction_correction.txt")
+SYSTEM = load_prompt("monthly_close", "extraction.md")
+CORRECTION_INSTRUCTION = load_prompt("monthly_close", "extraction_correction.md")
 
 
 @dataclass(frozen=True)
@@ -612,6 +612,29 @@ CARD_PURCHASE = re.compile(
 )
 
 
+FUND_WITHDRAWAL = re.compile(
+    r"retiraste\s+(?P<amount>\$\s?\d[\d.,]*\d)\s+de\s+tu\s+cuenta\s+de\s+inversi[oó]n\s+\*\s?\w+?\s*"
+    r"del\s+fondo\s+de\s+inversi[oó]n\s+colectiva\s+(?P<fund>[^\n$]{2,60}?)\s+el\s+\d",
+    re.IGNORECASE,
+)
+
+
+def _fund_withdrawal(source: str, amount: str) -> str | None:
+    """The fund the notice's only withdrawal sentence names, when it states this same amount.
+
+    The model may name the fund with the words around it; the sentence settles it.
+    """
+    found = list(FUND_WITHDRAWAL.finditer(source))
+    if len(found) != 1:
+        return None
+    try:
+        if amount_minor(found[0]["amount"]) != amount_minor(amount):
+            return None
+    except ValueError:
+        return None
+    return clean_text(" ".join(found[0]["fund"].split()), 150)
+
+
 def _card_purchase(source: str, amount: str) -> str | None:
     """Merchant of the notice's only card purchase sentence, when it states this same amount.
 
@@ -660,10 +683,11 @@ def _proposals(
         bought = _card_purchase(source, amount) if len(events) == 1 else None
         if bought and kind not in {"rejected", "promotion", "verification"}:
             kind = "purchase"
+        fund = _fund_withdrawal(source, amount) if len(events) == 1 else None
         no_merchant = last_attempt and kind in NO_MERCHANT_KINDS
         try:
             # The sentence names the merchant; the model may copy the bank's name instead.
-            merchant = bought or _literal_merchant(merchant, source, no_merchant)
+            merchant = bought or fund or _literal_merchant(merchant, source, no_merchant)
         except EvidenceError:
             # e.g. a transfer to an account number: the notice names nobody. Keep what
             # the notice says right after the amount rather than the model's wording.

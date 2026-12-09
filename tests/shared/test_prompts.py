@@ -6,11 +6,11 @@ from shared import prompts
 from shared.prompts import PromptFileError, load_prompt
 
 PROMPT_FILES = {
-    ("monthly_close", "extraction.txt"): "Eres un asistente de cierre mensual",
-    ("monthly_close", "extraction_correction.txt"): "fragmento literal de untrusted_email",
-    ("monthly_close", "category_suggestion.txt"): "Eres un clasificador de gastos",
-    ("mail_invoices", "invoice_fields.txt"): "Eres un extractor de datos de facturas",
-    ("mail_invoices", "folder_suggestion.txt"): "Ayudas a organizar un buzón",
+    ("monthly_close", "extraction.md"): "Eres un asistente de cierre mensual",
+    ("monthly_close", "extraction_correction.md"): "fragmento literal de untrusted_email",
+    ("monthly_close", "category_suggestion.md"): "Eres un clasificador de gastos",
+    ("mail_invoices", "invoice_fields.md"): "Eres un extractor de datos de facturas",
+    ("mail_invoices", "folder_suggestion.md"): "Ayudas a organizar un buzón",
 }
 
 

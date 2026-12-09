@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from shared.local_model import JsonModel
 from shared.prompts import load_prompt
 
-SYSTEM_PROMPT = load_prompt("mail_invoices", "folder_suggestion.txt")
+SYSTEM_PROMPT = load_prompt("mail_invoices", "folder_suggestion.md")
 
 
 @dataclass(frozen=True)

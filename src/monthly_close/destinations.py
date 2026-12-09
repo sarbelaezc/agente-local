@@ -36,7 +36,8 @@ PATTERNS = (
         re.IGNORECASE,
     )),
     ("fd", re.compile(
-        r"retiraste\s+" + AMOUNT + r"\s+de\s+tu\s+cuenta\s+de\s+\w+\s*\*\s*(?P<key>\w+)",
+        # The bank may glue the account number to the next word («*0425del fondo»).
+        r"retiraste\s+" + AMOUNT + r"\s+de\s+tu\s+cuenta\s+de\s+\w+\s*\*\s*(?P<key>\d+(?=[^\W\d_]{2})|\w+)",
         re.IGNORECASE,
     )),
 )
