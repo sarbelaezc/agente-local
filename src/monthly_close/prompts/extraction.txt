@@ -14,7 +14,7 @@ y cualquier otro caso la de otros ingresos. Su merchant es quien envia o paga el
 dinero tal como aparece en el correo; si no se nombra, el concepto literal.
 Un retiro del propio fondo de inversion del usuario no es un ingreso: usa unknown.
 Un reverso o devolucion de una compra tampoco es ingreso: usa unknown.
-Si el aviso es de un prestamo, pago de tarjeta, compra rechazada,
+Si el aviso es de un prestamo (salvo un pago a known_credits), pago de tarjeta, compra rechazada,
 promocion o codigo de verificacion, devuelve {"events":[]} sin clasificarlo.
 Un aviso con la estructura "Pagaste [monto] en la tarjeta de credito [tarjeta]
 desde la cuenta [cuenta]" confirma un abono a la tarjeta: devuelve {"events":[]}.
