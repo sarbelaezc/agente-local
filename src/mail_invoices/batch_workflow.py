@@ -13,7 +13,7 @@ from mail_invoices.batch_review import (
 from mail_invoices.batch_state import (
     BatchMessage, BatchStateStore, batch_lock, batch_scope, batch_state_path,
 )
-from mail_invoices.classification import simulate_classification
+from mail_invoices.classification import classify_messages
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.folders import ConfirmedExample
 from mail_invoices.mailbox import (
@@ -65,7 +65,7 @@ class BatchReviewPanel:
                 raise
             except (OSError, sqlite3.Error) as error:
                 raise ValueError(f"No se guardó la aprobación: {error}") from error
-            return {"finish": True}
+            return {}
 
         self.panel = ReviewPanel(lambda: refresh_view(view, messages), {"/api/approve": approve}, pdfs, lan=lan)
 
@@ -222,7 +222,7 @@ def execute_message(
 
 
 def process_invoice_batch(
-    settings: MailSettings, days: int, use_model: bool, batch_size: int, *, resume: bool = False,
+    settings: MailSettings, days: int, batch_size: int, *, resume: bool = False,
     lan: bool = False,
 ) -> int:
     if not 1 <= batch_size <= MAX_BATCH:
@@ -232,13 +232,13 @@ def process_invoice_batch(
     settings.attachments_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="invoice-batch-", dir=settings.attachments_dir) as run_dir:
         return _process_invoice_batch(
-            settings, days, use_model, batch_size, resume=resume,
+            settings, days, batch_size, resume=resume,
             attachment_dir=Path(run_dir), network=network,
         )
 
 
 def _process_invoice_batch(
-    settings: MailSettings, days: int, use_model: bool, batch_size: int,
+    settings: MailSettings, days: int, batch_size: int,
     *, resume: bool, attachment_dir: Path, network: LanAccess | None = None,
 ) -> int:
     path = batch_state_path()
@@ -257,9 +257,8 @@ def _process_invoice_batch(
                 progress(f"Retomando {_plural(len(active), 'correo guardado', 'correos guardados')}.")
             else:
                 progress(f"Buscando facturas de los últimos {days} días (lote de hasta {batch_size}).")
-                report = simulate_classification(
-                    replace(settings, batch_limit=batch_size), days, [], use_model,
-                    include_review_items=True, attachment_dir=attachment_dir, mailbox=mailbox,
+                report = classify_messages(
+                    settings, days, limit=batch_size, attachment_dir=attachment_dir, mailbox=mailbox,
                 )
                 for raw in report["messages"]:
                     if not raw.get("conversation"):

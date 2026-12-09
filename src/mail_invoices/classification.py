@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from dataclasses import asdict, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from mail_invoices.documents import (
     MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, REJECTED_FIELDS, TOO_LARGE, InvoiceCandidate,
@@ -11,9 +10,7 @@ from mail_invoices.documents import (
 )
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
-from mail_invoices.mailbox import (
-    discover_folders, filter_candidates, open_mailbox, read_history, scan_candidates,
-)
+from mail_invoices.mailbox import InvoiceMailbox, discover_folders, scan_candidates
 from shared.local_model import LocalModelError, OllamaJsonModel
 from mail_invoices.settings import MailSettings, is_excluded_sender
 from mail_invoices.workbook import InvoiceWorkbook
@@ -23,68 +20,27 @@ def classification_ready(statuses: list[str], errors: list[str]) -> bool:
     return bool(statuses) and not errors and all(status == "registered" for status in statuses)
 
 
-def simulate_classification(
-    settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool = False,
-    candidate_text: str | None = None,
-    attachment_dir: Path | None = None,
-    mailbox=None,
+def classify_messages(
+    settings: MailSettings, days: int, *, limit: int, attachment_dir: Path, mailbox: InvoiceMailbox,
 ) -> dict:
-    """Run classification with attachments isolated to a cleaned temporary directory.
+    """Suggest destinations and verify Excel read-only. No move command is invoked.
 
-    A supplied ``mailbox`` reuses an already open Graph session.
+    Opens at most ``limit`` candidates of the already open mailbox session and saves
+    their attachments under ``attachment_dir``.
     """
-    if attachment_dir is not None:
-        attachment_dir.mkdir(parents=True, exist_ok=True)
-        return _simulate_classification(
-            replace(settings, attachments_dir=attachment_dir), days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text, mailbox=mailbox,
-        )
-    settings.attachments_dir.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="classification-run-", dir=settings.attachments_dir) as run_dir:
-        return _simulate_classification(
-            replace(settings, attachments_dir=Path(run_dir)), days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text, mailbox=mailbox,
-        )
-
-
-def _simulate_classification(
-    settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool = False,
-    candidate_text: str | None = None,
-    mailbox=None,
-) -> dict:
-    """Suggest destinations and verify Excel read-only. No move command is invoked."""
-    if mailbox is not None:
-        return _classify(
-            mailbox, settings, days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text,
-        )
-    with open_mailbox(settings) as mailbox:
-        return _classify(
-            mailbox, settings, days, authorized_history, use_model,
-            include_review_items=include_review_items, candidate_text=candidate_text,
-        )
-
-
-def _classify(
-    mailbox, settings: MailSettings, days: int, authorized_history: list[str], use_model: bool,
-    *, include_review_items: bool, candidate_text: str | None,
-) -> dict:
+    attachment_dir.mkdir(parents=True, exist_ok=True)
+    settings = replace(settings, attachments_dir=attachment_dir)
     from mail_invoices.workflow import _build_ocr
 
     store = InvoiceWorkbook(settings.workbook, settings.backup_dir, settings.sheet)
-    model = OllamaJsonModel(settings.ollama_url, settings.ollama_model) if use_model else None
+    model = OllamaJsonModel(settings.ollama_url, settings.ollama_model)
     ocr = _build_ocr(settings)
     confirmed = ClassificationDecisionStore(decisions_path()).load()
     results = []
     folders = [folder.path for folder in discover_folders(mailbox)]
-    history = read_history(mailbox, authorized_history)
     messages = scan_candidates(mailbox, days, date.today())
-    if candidate_text is not None:
-        messages = filter_candidates(messages, candidate_text)
     messages = [message for message in messages if not is_excluded_sender(message.sender, settings.excluded_senders)]
-    messages = messages[:settings.batch_limit]
+    messages = messages[:limit]
     for index, message in enumerate(messages, 1):
         result = {
             "sender": "", "subject": "", "invoices": [],
@@ -104,8 +60,7 @@ def _classify(
             if not paths:
                 result["errors"].append(NO_ATTACHMENTS)
             items = _review_items(paths, subject, ocr, model, result["errors"])
-            if include_review_items:
-                result["review_items"] = items
+            result["review_items"] = items
             statuses = []
             for item in items:
                 c = item.candidate
@@ -141,7 +96,7 @@ def _classify(
             )
             result["classification_context"] = asdict(bounded_context(incoming))
             suggestion = suggest_folder(
-                incoming, folders, history, settings.folder_rules, model, confirmed,
+                incoming, folders, rules=settings.folder_rules, model=model, confirmed_examples=confirmed,
             )
             result.update(folder=suggestion.folder, reason=suggestion.reason, source=suggestion.source)
             result["eligible"] = classification_ready(statuses, result["errors"])
@@ -149,12 +104,7 @@ def _classify(
         except (LookupError, OSError, ValueError, LocalModelError) as error:
             result["errors"].append(str(error))
             result["eligible"] = False
-    return {
-        "simulation": True, "moved": 0, "folders": folders,
-        "authorized_history": authorized_history, "history_examples": len(history),
-        "confirmed_examples": len(confirmed),
-        "messages": results,
-    }
+    return {"messages": results}
 
 
 def _review_items(paths: list[Path], subject: str, ocr, model, errors: list[str]) -> list:

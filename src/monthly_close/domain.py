@@ -23,8 +23,6 @@ PRIMARY_OWNER = "titular1"
 OWNERS: dict[str, str] = {PRIMARY_OWNER: "Titular 1"}
 MAX_OWNERS = 20
 HOUSEHOLD = "hogar"
-PREVIOUS_KEY = re.compile(r"[a-z][a-z0-9-]{1,30}")
-OWNER_FIELDS = {"name", "previous_key"}
 DECISIONS = {
     "personal", "family", "exclude", "investment", "investment_withdrawal", "cash_withdrawal",
     "income", "third_party_payment",
@@ -48,41 +46,20 @@ def owner_id(value: object, allow_household: bool = False) -> str:
     raise ValueError("Titular no reconocido.")
 
 
-@dataclass(frozen=True)
-class Household:
-    """Members declared in monthly_close.owners and the key each one had before, if any."""
-
-    owners: dict[str, str]
-    previous_keys: dict[str, str]  # new key -> previous key, for the one-time migration
-
-
-def parse_owners(raw: object) -> Household:
-    """Validate the monthly_close.owners list; without it the household has one member."""
+def parse_owners(raw: object) -> dict[str, str]:
+    """Validate the monthly_close.owners list into key -> name; without it there is one member."""
     if raw is None:
-        return Household({PRIMARY_OWNER: "Titular 1"}, {})
+        return {PRIMARY_OWNER: "Titular 1"}
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_OWNERS:
         raise ValueError(f"owners debe ser una lista de 1 a {MAX_OWNERS} titulares.")
     owners: dict[str, str] = {}
-    previous: dict[str, str] = {}
     for index, item in enumerate(raw, start=1):
-        if not isinstance(item, dict) or "name" not in item or set(item) - OWNER_FIELDS:
-            raise ValueError("Cada titular admite solo: name y previous_key.")
-        key = f"titular{index}"
-        owners[key] = clean_text(item["name"], 40)
-        if "previous_key" in item:
-            old = item["previous_key"]
-            if not isinstance(old, str) or not PREVIOUS_KEY.fullmatch(old) or old == HOUSEHOLD:
-                raise ValueError(f"previous_key del titular {index}: minusculas, numeros y guiones.")
-            previous[key] = old
+        if not isinstance(item, dict) or set(item) != {"name"}:
+            raise ValueError("Cada titular admite solo el campo name.")
+        owners[f"titular{index}"] = clean_text(item["name"], 40)
     if len(set(owners.values())) != len(owners):
         raise ValueError("Dos titulares tienen el mismo nombre.")
-    olds = list(previous.values())
-    if len(set(olds)) != len(olds):
-        raise ValueError("Dos titulares tienen la misma previous_key.")
-    for key, old in previous.items():
-        if old in owners and old != key:
-            raise ValueError(f"previous_key de {key} es la clave de otro titular.")
-    return Household(owners, previous)
+    return owners
 
 
 def configure_owners(owners: dict[str, str]) -> None:

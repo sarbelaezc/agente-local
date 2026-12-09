@@ -6,7 +6,7 @@ from pathlib import Path
 from shared.config import (
     AZURE_AUTHORITIES, config_path, is_azure_client_id, load_config, ollama_settings, runtime_view,
 )
-from monthly_close.domain import Household, configure_owners, parse_owners
+from monthly_close.domain import configure_owners, parse_owners
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.store import Store
 
@@ -33,11 +33,11 @@ def close_settings() -> dict:
     return close_view(load_config())
 
 
-def load_household() -> Household:
-    """Household members of the configuration; one generic member when it does not exist yet.
+def load_household() -> dict[str, str]:
+    """Household members (key -> name) of the configuration; one generic member when it does not exist yet.
 
-    Read before anything else, even by the panel, because the database is migrated to
-    these keys when it opens. An invalid list stops everything.
+    Read before anything else, even by the panel, because opening the database checks
+    that it holds no undeclared member. An invalid list stops everything.
     """
     if not config_path().is_file():  # the panel still opens to answer step zero
         return parse_owners(None)
@@ -84,10 +84,9 @@ def load_merchant_aliases() -> dict[str, list[str]]:
 
 
 def open_store(data_dir: Path) -> Store:
-    """The close's database with the configured household, migrated to its keys if needed."""
-    household = load_household()
-    configure_owners(household.owners)
-    return Store(data_dir / "close.sqlite3", household.previous_keys)
+    """The close's database with the configured household."""
+    configure_owners(load_household())
+    return Store(data_dir / "close.sqlite3")
 
 
 def runtime() -> dict:

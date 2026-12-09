@@ -1,7 +1,8 @@
 import pytest
 import yaml
 
-from mail_invoices.settings import load_settings
+from mail_invoices.settings import MailSettings, load_settings
+from shared.storage import data_root
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 INVOICES = {"workbook": "book.xlsx", "backup_dir": "backups", "approver": "Test"}
@@ -58,6 +59,16 @@ def test_without_an_invoices_section_nothing_is_guessed(tmp_path):
         load_settings(_write(tmp_path, {"ollama": OLLAMA}))
 
 
+
+def test_attachments_go_to_the_local_data_folder_unless_configured(tmp_path):
+    expected = data_root() / "MailInvoiceAgent" / "attachments"
+    assert tmp_path in expected.parents  # the redirected data folder, never .local
+    assert load_settings(_config(tmp_path)).attachments_dir == expected
+    assert MailSettings(CLIENT_ID, tmp_path / "b.xlsx", tmp_path, "Hoja1").attachments_dir == expected
+    own = tmp_path / "adjuntos"
+    assert load_settings(_config(tmp_path, {**INVOICES, "attachments_dir": str(own)})).attachments_dir == own
+
+
 def test_remote_ollama_url_is_rejected(tmp_path):
     with pytest.raises(ValueError):
         load_settings(_config(tmp_path, ollama={"url": "http://example.com:11434"}))
@@ -108,7 +119,6 @@ def test_excluded_senders_accept_addresses_and_domains(tmp_path):
 
 
 @pytest.mark.parametrize("invoices,error", [
-    ({**INVOICES, "batch_limit": 51}, "entre 1 y 50"),
     ({**INVOICES, "ocr": ["x"]}, "deben ser secciones con claves"),
     ({**INVOICES, "folder_rules": "Salud"}, "deben ser secciones con claves"),
 ])

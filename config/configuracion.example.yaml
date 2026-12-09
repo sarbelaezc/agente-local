@@ -33,9 +33,10 @@ invoices:
   workbook: "C:\\Documents\\Resumen_Facturas.xlsx"
   backup_dir: ".local\\MailInvoiceAgent\\Backups"
   sheet: Hoja1
-  batch_limit: 20
   approver: ""
-  attachments_dir: tmp
+  # Adjuntos de cada ejecución (se borran al terminar); por defecto MailInvoiceAgent\attachments
+  # dentro de la carpeta de datos (.local, o AGENTE_LOCAL_DATA)
+  # attachments_dir: ".local\\MailInvoiceAgent\\attachments"
   ocr:
     tesseract_executable: "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
     tessdata_dir: ".local\\MailInvoiceAgent\\tessdata"

@@ -18,7 +18,6 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from mail_invoices.documents import MAX_FILE_BYTES, TOO_LARGE
-from mail_invoices.folders import FiledMessage
 from mail_invoices.mailbox import (
     BODY_LIMIT, CANDIDATE_SCAN_LIMIT, PAGE_SIZE, SUPPORTED_EXTENSIONS, InboxCandidate, MailboxApiClient,
     MailboxError, MailFolder, MessageDetail, is_invoice_candidate, received_since, safe_file_name,
@@ -320,19 +319,6 @@ class GraphMailbox:
             path.write_bytes(data)
             saved.append(path)
         return saved, errors
-
-    def history(self, authorized: list[str], limit: int = 5) -> list[FiledMessage]:
-        """Sender and subject of the latest messages in explicitly authorized folders."""
-        history = []
-        for path in authorized:
-            folder = self.folder(path)
-            data = self.client.get_json(
-                f"{GRAPH_ROOT}/me/mailFolders/{quote(folder.id, safe='')}/messages",
-                {"$select": "from,subject", "$orderby": "receivedDateTime desc", "$top": limit},
-            )
-            for raw in (data.get("value") or [])[:limit]:
-                history.append(FiledMessage(_sender(raw), _subject(raw), path))
-        return history
 
     def move(self, identifier: str, folder: MailFolder) -> str:
         moved = self.client.post_json(

@@ -113,7 +113,7 @@ Módulos de facturas (`src/mail_invoices/`):
 | `documents.py`, `ocr.py`, `assist.py` | Extracción de XML, PDF y OCR, y completado con Ollama |
 | `folders.py`, `classification.py`, `classification_decisions.py` | Sugerencia de carpetas y ejemplos confirmados |
 | `workbook.py` | Validación, duplicados, copia y escritura verificada del Excel |
-| `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración y modos de solo lectura |
+| `review.py`, `settings.py`, `workflow.py` | Campos revisados, configuración, inicio de sesión y extracción de cada adjunto |
 
 `InvoiceWorkbook.record(..., restore_amount_format=True)` restaura el formato de la
 columna de valor en facturas ya registradas, sin agregar filas: solo admite
@@ -206,9 +206,7 @@ va en `src/shared/`.
 `shared/run_log.py` copia a `logs\AAAAMMDD-HHMMSS-<comando>.log` lo que imprime
 cada ejecución y, al terminar, deja los 10 registros más recientes (un registro
 aún abierto se borra en una ejecución posterior). El lanzador crea el archivo y
-añade sus líneas `[lanzador]`. Las barras de progreso no se guardan. Con
-`capture_output=False` solo se guarda la salida de error, para los modos que
-imprimen datos personales. Una parada deja su motivo y el archivo y la línea
+añade sus líneas `[lanzador]`. Las barras de progreso no se guardan. Una parada deja su motivo y el archivo y la línea
 donde ocurrió, sin traza completa.
 
 ## Asistentes de código

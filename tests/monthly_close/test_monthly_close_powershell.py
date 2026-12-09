@@ -179,6 +179,7 @@ function Start-Process {
     (["summary", "-Month", "2026-03", "-Owner", "hogar"],
      ["summary", "--month", "2026-03", "--owner", "hogar"]),
     (["serve"], ["serve"]),
+    (["serve", "-Port", "8800"], ["serve", "--port", "8800"]),
     (["login", "-Mailbox", "titular2"], ["login", "--mailbox", "titular2"]),
     (["merge-category", "-FromCategory", "Predial", "-ToCategory", "Vivienda"],
      ["merge-category", "--from", "Predial", "--to", "Vivienda"]),
@@ -213,7 +214,7 @@ def test_household_commands_pass_arguments_without_ollama(tmp_path, arguments, e
     args = json.loads((root / "args.json").read_text(encoding="utf-8-sig"))
     assert args[3] == expected[0]
     for flag, value in zip(expected[1::2], expected[2::2]):
-        assert args[args.index(flag) + 1] == value
+        assert str(args[args.index(flag) + 1]) == value  # -Port arrives as a number
 
 
 @pytest.mark.parametrize("owner,suffix", [("titular2", "12a4"), ("otra", "1234"), ("titular0", "1234")])
@@ -244,6 +245,21 @@ def test_only_commands_that_open_a_panel_accept_the_network(tmp_path, arguments)
         capture_output=True, text=True, timeout=30,
     )
     assert result.returncode != 0 and "-Red solo aplica" in result.stderr
+    assert not (tmp_path / "datos").exists()
+
+
+@pytest.mark.parametrize("arguments", [["import"], ["summary", "-Month", "2026-03"], ["invoices"]])
+def test_only_serve_accepts_a_port(tmp_path, arguments):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        pytest.skip("Requires Windows PowerShell.")
+    script = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(script), *arguments,
+         "-Port", "8800", "-DataDir", str(tmp_path / "datos")],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode != 0 and "-Port solo aplica a serve" in result.stderr
     assert not (tmp_path / "datos").exists()
 
 
@@ -403,8 +419,10 @@ def _launcher_with_ollama(tmp_path, arguments):
     root = tmp_path / "project"
     (root / "scripts").mkdir(parents=True)
     original = Path(__file__).parents[2] / "scripts" / "agente-local.ps1"
+    # The script's own panel probe would reach a real panel on port 8766; the harness answers instead.
     (root / "scripts" / original.name).write_text(
-        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1"),
+        original.read_text().replace(".venv\\Scripts\\python.exe", ".venv\\Scripts\\python.ps1")
+        .replace("function Get-PanelContent {", "function Unused-PanelContent {"),
         encoding="utf-8",
     )
     fake = root / ".venv" / "Scripts" / "python.ps1"

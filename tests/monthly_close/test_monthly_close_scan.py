@@ -755,7 +755,7 @@ def test_scan_checks_its_settings_before_opening_a_mailbox(
 
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
-    monkeypatch.setattr(app, "open_mailboxes", lambda *a, **k: pytest.fail("Mailbox opened"), raising=False)
+    monkeypatch.setattr(app, "open_source", lambda *a, **k: pytest.fail("Mailbox opened"))
     prefs = preferences if approved else replace(preferences, approved_senders=[])
     with pytest.raises(ValueError, match=error):
         app.scan(store, tmp_path, settings, prefs, start, end)

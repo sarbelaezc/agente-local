@@ -14,7 +14,6 @@ Para instalar y configurar, ver
   - [Corregir un correo bloqueado](#corregir-un-correo-bloqueado)
   - [Comprobar la configuración](#comprobar-la-configuración)
   - [Limpiar lotes](#limpiar-lotes)
-  - [Consultas de solo lectura](#consultas-de-solo-lectura)
 - Referencia:
   - [El panel de revisión](#el-panel-de-revisión)
   - [Extracción de las facturas](#extracción-de-las-facturas)
@@ -180,31 +179,6 @@ Borra de la base de estados (`invoice-batches.sqlite3`) solo esto:
 - Si un correo archivado vuelve a la bandeja, se clasifica como nuevo; al
   aprobarlo, el Excel reconoce la factura ya registrada y no la agrega dos veces.
 
-## Consultas de solo lectura
-
-Estos modos no escriben el Excel ni mueven correos. Se ejecutan con Python:
-
-```powershell
-# Lista los candidatos de la bandeja, sin abrirlos
-.\.venv\Scripts\python.exe -m mail_invoices.main --scan-inbox --days 30
-
-# Extrae los datos de un archivo guardado en el equipo (XML, PDF o ZIP)
-.\.venv\Scripts\python.exe -m mail_invoices.main --analyze-file C:\ruta\factura.pdf
-
-# Simula la clasificación de carpetas y compara con el Excel, sin escribirlo
-.\.venv\Scripts\python.exe -m mail_invoices.main --classify-invoices --days 30 --candidate-text NUMERO_FACTURA
-```
-
-- `--analyze-file` muestra el método usado (`xml`, `pdf_text`, `ocr`), los campos
-  completados por el modelo y los rechazados. `--no-model` omite Ollama.
-- `--classify-invoices` abre hasta `invoices.batch_limit` candidatos (o solo los
-  que contienen `--candidate-text` en remitente, asunto o vista previa) y muestra
-  en el panel el destino propuesto y su motivo. Puedes corregir la carpeta y, con
-  la casilla «Guardar esta carpeta como ejemplo», guardarla para futuras
-  sugerencias (con «Confirmado por»). Guardar no mueve ni registra nada.
-- `--history-folder "Compras/Recibos"` (con `--classify-invoices`) autoriza leer
-  remitente y asunto de hasta 5 correos de esa carpeta como contexto, sin abrirlos.
-
 ## El panel de revisión
 
 Se abre en el navegador en `http://127.0.0.1:<puerto libre>/` y se cierra al
@@ -311,19 +285,19 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 1. **Proveedor ya confirmado.** Si todas tus decisiones confirmadas con ese
    proveedor (comparado sin tildes, mayúsculas ni espacios de más) fueron a la
    misma carpeta, y esa carpeta existe, se sugiere esa sin consultar a Ollama:
-   «Sugerida: Compras/Falabella (tus decisiones anteriores con …)». Funciona
-   también con `--no-model`. Si el proveedor es nuevo o lo archivaste en
-   carpetas distintas, decide el paso siguiente.
+   «Sugerida: Compras/Falabella (tus decisiones anteriores con …)». Si el
+   proveedor es nuevo o lo archivaste en carpetas distintas, decide el paso
+   siguiente.
 2. **Ollama**, a partir del contenido: proveedor, conceptos y texto de hasta 10
    facturas, el asunto y el cuerpo del correo, la lista de carpetas existentes y
    hasta 6 ejemplos confirmados relacionados por contenido. Sin Ollama no hay
    sugerencia para estos correos y eliges la carpeta tú.
 
-`folder_rules` y el historial por remitente solo se usan cuando no hay contenido
-(solo metadatos); nunca imponen el destino de una factura. La sugerencia siempre
-es una carpeta existente; nunca se crean carpetas. Las decisiones confirmadas (en
-el lote o con `--classify-invoices`) son ejemplos y antecedentes por proveedor,
-no entrenamiento del modelo; siempre puedes cambiar la carpeta antes de aprobar.
+`folder_rules` solo se usa cuando no hay contenido (solo metadatos); nunca impone
+el destino de una factura. La sugerencia siempre es una carpeta existente; nunca
+se crean carpetas. Las decisiones confirmadas en el lote son ejemplos y
+antecedentes por proveedor, no entrenamiento del modelo; siempre puedes cambiar la
+carpeta antes de aprobar.
 
 ## Estados de un lote
 
@@ -423,8 +397,10 @@ codificados) se rechaza, porque al enviarla saldría del prefijo comprobado.
 | `backup_dir` | Copias del Excel (las 5 más recientes) |
 | `.local\MailInvoiceAgent\logs\` | Registros de ejecución (los 10 más recientes) |
 
-Los adjuntos solo existen durante la ejecución y se borran al terminar, cancelar
-o fallar. No se guardan cuerpos completos. Las dos bases contienen datos
+Los adjuntos se descargan en `MailInvoiceAgent\attachments` dentro de la carpeta
+de datos (`.local` por defecto, o `AGENTE_LOCAL_DATA`), o en
+`invoices.attachments_dir`, solo existen durante la ejecución y se borran al
+terminar, cancelar o fallar. No se guardan cuerpos completos. Las dos bases contienen datos
 personales: no las subas a Git.
 
 ## Estado
@@ -435,7 +411,6 @@ personales: no las subas a Git.
   funcionalidades funcionan con los archivos reales, según la prueba del usuario.
 - Lotes completos supervisados en el buzón real: inicio de sesión, lectura,
   revisión en el panel, registro en el Excel y movimiento verificado.
-- Simulación de carpetas con el buzón real por Graph.
 - Registro de ejecuciones y limpieza de lotes en la base real (2026-11-18).
 - En los 25 correos procesados hasta noviembre de 2026 todas las facturas llegaron
   en ZIP.
@@ -477,7 +452,6 @@ Excel con libros sintéticos.
 - Los nombres de archivo que usan los proveedores reales para emparejar XML y PDF
   sueltos (probado con archivos sintéticos). No se han visto en datos reales: las
   facturas llegan en ZIP.
-- No consta una prueba con un PDF escaneado real (OCR); se puede comprobar con
-  `--analyze-file`, que solo lee.
+- No consta una prueba con un PDF escaneado real (OCR).
 - Las pruebas no miden la precisión general del modelo: cada campo se revisa en el
   panel.

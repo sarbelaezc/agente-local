@@ -326,19 +326,6 @@ def test_gmail_attachment_with_inline_data_is_saved_under_the_same_limits(box, g
     assert errors == ["enorme.zip: supera los 10 MB"]
 
 
-def test_gmail_history_reads_the_latest_of_each_authorized_label(box, gmail):
-    history = box.history(["Salud"], 3)
-    assert [(item.sender, item.subject, item.folder) for item in history] == [("facturas@tienda.example", "Factura FE-1", "Salud")]
-    assert gmail.requests[1][2]["labelIds"] == "Label_2" and gmail.requests[1][2]["maxResults"] == 3
-
-
-@pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
-def test_gmail_history_stops_on_an_unrecognized_list(box, gmail, listed):
-    gmail.listed_raw = listed
-    with pytest.raises(MailboxError, match="Respuesta de lista no reconocida"):
-        box.history(["Salud"], 3)
-
-
 def test_gmail_body_uses_the_charset_of_its_part(box, gmail):
     text = "Factura de Peña por 5 pesos"
     gmail.messages["m1"]["payload"]["parts"] = [{
@@ -421,7 +408,7 @@ def test_open_mailbox_uses_the_configured_provider(tmp_path, monkeypatch):
 
     monkeypatch.setattr(graph_mailbox, "open_mailbox", graph)
     monkeypatch.setattr(gmail_mailbox, "open_gmail_mailbox", gmail_session)
-    base = MailSettings("00000000-0000-0000-0000-000000000001", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1)
+    base = MailSettings("00000000-0000-0000-0000-000000000001", tmp_path / "b.xlsx", tmp_path, "Hoja1")
     from dataclasses import replace
     with mailbox.open_mailbox(base) as opened:
         assert opened == "graph-box"
@@ -444,7 +431,7 @@ def test_gmail_login_saves_the_session_only_after_reading_the_account(tmp_path, 
     monkeypatch.setattr(gmb, "gmail_token_path", lambda: tmp_path / "gmail_token.json")
     monkeypatch.setattr(gmail_auth, "save", lambda credentials, path: saved.append(path))
     monkeypatch.setattr(InvoiceGmailClient, "get_json", lambda self, url, params=None: {"emailAddress": "yo@gmail.example"})
-    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", provider="gmail", gmail_client_secrets=tmp_path / "s.json")
     assert mailbox.login(settings) == "yo@gmail.example"
     assert saved == [tmp_path / "gmail_token.json"]
 
@@ -457,7 +444,7 @@ def test_gmail_login_translates_google_errors_and_saves_nothing(tmp_path, monkey
 
     monkeypatch.setattr(gmail_auth, "sign_in", refuse)
     monkeypatch.setattr(gmail_auth, "save", lambda *a: pytest.fail("saved"))
-    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", 1, provider="gmail", gmail_client_secrets=tmp_path / "s.json")
+    settings = MailSettings("x", tmp_path / "b.xlsx", tmp_path, "Hoja1", provider="gmail", gmail_client_secrets=tmp_path / "s.json")
     with pytest.raises(MailboxError, match="permisos distintos de gmail.modify"):
         mailbox.login(settings)
 
@@ -566,6 +553,13 @@ def test_gmail_candidates_skip_a_message_without_sender_or_subject(box, gmail):
 def test_gmail_candidates_start_at_midnight_utc_like_graph(box, gmail):
     box.candidates(30, date(2026, 12, 7))
     assert gmail.requests[0][2]["q"] == f"after:{int(datetime(2026, 11, 7, tzinfo=timezone.utc).timestamp())} has:attachment"
+
+
+@pytest.mark.parametrize("listed", [["m1"], "m1", [None], [{"id": "m1"}, 3]])
+def test_gmail_candidates_stop_on_an_unrecognized_list(box, gmail, listed):
+    gmail.listed_raw = listed
+    with pytest.raises(MailboxError, match="Respuesta de lista no reconocida"):
+        box.candidates(30, date.today())
 
 
 @pytest.mark.parametrize("date_value", [None, "no-es-fecha", str(10**30)])

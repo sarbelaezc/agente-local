@@ -140,21 +140,5 @@ def complete_candidate(candidate: InvoiceCandidate, model: JsonModel) -> AssistR
     )
 
 
-def describe(candidate: InvoiceCandidate) -> dict[str, object]:
-    """JSON-friendly summary for the review screen or console."""
-    return {
-        "source": candidate.source,
-        "method": candidate.method,
-        "number": candidate.number or None,
-        "legal_name": candidate.legal_name or None,
-        "issued": candidate.issued.isoformat() if candidate.issued else None,
-        "amount": str(candidate.amount) if candidate.amount is not None else None,
-        "currency": candidate.currency or None,
-        "assisted_fields": list(candidate.assisted_fields),
-        "missing_fields": list(candidate.missing_fields),
-        "requires_review": candidate.requires_review,
-    }
-
-
 def to_json(data: object) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)

@@ -195,7 +195,7 @@ def previous_report(directory: Path, case_set: str) -> dict | None:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(data, dict) and data.get("case_set") == case_set:
+        if isinstance(data, dict):  # the file name already names the case set
             return data
     return None
 

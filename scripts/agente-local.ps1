@@ -189,6 +189,9 @@ if ($Red -and ($Command -notin @("serve", "import", "invoices") -or ($Command -e
 if ($SaveCases -and ($Command -ne "import" -or $ReadOnly)) {
     throw "-SaveCases solo aplica a import sin -ReadOnly."
 }
+if ($PSBoundParameters.ContainsKey("Port") -and $Command -ne "serve") {
+    throw "-Port solo aplica a serve."
+}
 if ($Red) { Test-LanFirewall }
 if ($Command -eq "lan-firewall") {
     # Inbound TCP to the two network panel ports, only on Private networks and from the

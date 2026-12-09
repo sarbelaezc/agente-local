@@ -8,9 +8,7 @@ htmlcov/
 .local/
 config/configuracion.yaml
 config/secretos.yaml
-# Personal files of earlier versions, still ignored for whoever kept them
-config/settings.yaml
-config/mail-invoices.yaml
+# Invoice attachments folder of earlier versions, still ignored for whoever kept it
 tmp/
 
 # Personal financial data, invoices and local audit databases

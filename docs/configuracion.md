@@ -347,7 +347,8 @@ monthly_close:
   `titular2`… (hasta 20). Es la que se usa en `owner` de cada buzón, en
   `statement_passwords` de `secretos.yaml`, en `owner` de `credit_ledgers`, en las
   carpetas `invesbot` y en `-Owner` del lanzador. `name` es solo el nombre que muestra el panel; los
-  nombres no se pueden repetir.
+  nombres no se pueden repetir. Cada titular admite solo `name`: cualquier otro campo
+  detiene el cierre con un mensaje que lo indica.
 - **No cambies el orden después de importar**: la clave va con la posición, así
   que reordenar la lista cambiaría de dueño los movimientos. Un titular nuevo va
   al final.
@@ -356,33 +357,6 @@ monthly_close:
   `-Mailbox`).
 - Si la base tiene datos de un titular que la lista no declara, el cierre se
   detiene sin cambiar nada.
-
-**Si tu base usa otras claves** (de una versión anterior), indica una sola vez la
-clave anterior de cada titular con `previous_key`:
-
-```yaml
-monthly_close:
-  owners:
-    - {name: "<nombre>", previous_key: "<clave anterior>"}
-    - {name: "<nombre>", previous_key: "<clave anterior>"}
-```
-
-1. Cierra el panel y cualquier ejecución del cierre.
-2. En `monthly_close`, agrega `owners` con su `previous_key` y cambia el `owner` de
-   cada buzón a la clave nueva (`titular1`, `titular2`…). El `name` de cada buzón
-   puede quedarse igual: cambiarlo obliga a volver a iniciar sesión en Gmail.
-3. Cambia también a las claves nuevas `statement_passwords` de `secretos.yaml`,
-   `owner` de `credit_ledgers` y el nombre de las carpetas `invesbot\<clave>`.
-4. Abre el panel o ejecuta cualquier comando del cierre. Al abrir la base se
-   guarda una copia junto a ella (`close.sqlite3.backup-…`), se cambia la clave
-   de todos sus datos y queda auditado (`migrate-owner-key`).
-
-La base recuerda la clave anterior de cada titular y sigue usándola para los
-identificadores que ya guardó (extractos, pagos de créditos, informes de
-Invesbot y movimientos de archivo), así que al releerlos nada se importa dos
-veces. Después de la migración puedes quitar `previous_key`; si la dejas, no
-vuelve a migrar. Una `previous_key` que contradiga la migración ya hecha detiene
-el cierre.
 
 ## 7. Extractos, créditos e informes de Invesbot (opcional)
 
@@ -498,12 +472,13 @@ ejecución. Las carpetas `invesbot` van dentro de la carpeta de datos
    | `ocr` | Ruta de Tesseract, de `tessdata` e idiomas (`spa+eng`) |
    | `excluded_senders` | Direcciones exactas o `@dominio` cuyos correos nunca son facturas para registrar (por ejemplo, recibos en USD, porque el libro solo admite COP). Se archivan a mano |
    | `folder_rules` | Opcional. Carpeta por remitente exacto o `@dominio`; solo se usa cuando un correo no trae contenido que analizar |
-   | `batch_limit` | Correos que abre `--classify-invoices` (no afecta los lotes) |
-   | `attachments_dir` | Carpeta temporal de adjuntos; cada ejecución borra lo suyo |
+   | `attachments_dir` | Opcional. Carpeta temporal de adjuntos (por defecto `MailInvoiceAgent\attachments` dentro de la carpeta de datos: `.local`, o `AGENTE_LOCAL_DATA` si la defines); cada ejecución borra lo suyo |
 
    `ollama`, `graph_client_id` y `graph_authority` dentro de `invoices` detienen
    el comando: van en las secciones compartidas. Las rutas relativas se resuelven
-   desde la raíz del proyecto.
+   desde la raíz del proyecto. Si tu configuración de versiones anteriores trae
+   `invoices.attachments_dir: tmp`, quita esa clave para que los adjuntos vayan a la
+   carpeta de datos (`.local` por defecto).
 
 3. Con Gmail, crea en Gmail las **etiquetas** que usarás como carpetas (por
    ejemplo `Facturas/Luz`): el agente nunca crea etiquetas y se detiene si falta
