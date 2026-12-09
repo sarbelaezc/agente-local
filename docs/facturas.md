@@ -473,9 +473,11 @@ personales: no las subas a Git.
 
 - Evaluación de los prompts (2026-12-09), con qwen2.5:7b: se capturaron 129
   casos de carpeta y 58 de campos de 135 correos archivados en 63 carpetas. Campos:
-  51 de 58 aprobados (número, valor y moneda 100 %, fecha 98 %, razón social 88 %;
-  el modelo a veces copia el nombre del cliente en vez del emisor). Carpeta: 106
-  de 129 (tus decisiones por proveedor, 80 de 81; el modelo, 26 de 48).
+  53 de 58 aprobados (número, valor y moneda 100 %, fecha 98 %, razón social 93 %),
+  después de pedir en el prompt la razón social del emisor y nunca la del cliente
+  (antes, 51 y 88 %). Carpeta: 107 de 129 (tus decisiones por proveedor, 80 de 81;
+  el modelo, 27 de 48, casi siempre por elegir la carpeta madre o una subcarpeta
+  vecina). Pedir la subcarpeta más específica no mejoró y no se aplicó.
 
 **Pendiente de validar con un buzón real:** el buzón de facturas por Gmail
 (`invoices.provider: gmail`): sesión, lectura, etiquetas como carpetas, movimiento
