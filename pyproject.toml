@@ -37,8 +37,8 @@ monthly-close = "monthly_close.main:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-monthly_close = ["dashboard.html"]
-mail_invoices = ["review.html"]
+monthly_close = ["dashboard.html", "prompts/*.txt"]
+mail_invoices = ["review.html", "prompts/*.txt"]
 shared = ["pairing.html"]
 
 [tool.pytest.ini_options]

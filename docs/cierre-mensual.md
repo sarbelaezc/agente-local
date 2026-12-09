@@ -996,7 +996,7 @@ falla, la evaluación se detiene.
 
 Cada corrida se guarda en `.local/MonthlyCloseAgent/eval/resultados/` y se
 compara con la anterior del mismo conjunto de casos: muestra el modelo y el
-prompt de cada una y qué casos pasaron a aprobar o a fallar.
+versión del prompt de cada una (el hash de los tres prompts de `src/monthly_close/prompts/`) y qué casos pasaron a aprobar o a fallar.
 
 ## El panel
 
