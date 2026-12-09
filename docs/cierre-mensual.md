@@ -1595,6 +1595,16 @@ archivos de la carpeta nunca se tocan.
 - Un token de Google ausente o vacío no se entrega ni sobrescribe la sesión;
   los presupuestos inválidos de reintentos y capturas producen errores explícitos.
 
+- Casos reales confirmados (2026-12-09): 30 avisos capturados con
+  `import -SaveCases` sobre la carpeta real, confirmados con tus decisiones del
+  panel (monto, moneda, día, tipo y cuenta coincidían en todos; se tomó la categoría
+  del panel en 15). Con qwen2.5:7b, 23 de 30 aprobados: todos los campos al 100 %
+  menos la categoría (77 %); los 7 fallos son de categoría. Quien paga en «Recibiste
+  un pago de Nomina de X» o «pago PROVEEDOR de X» se lee de la frase del banco.
+- Comparación de modelos (2026-12-09) con esos casos y los 27 sintéticos:
+  qwen2.5:7b (24/27 y 22/30) superó a gemma3:12b, qwen2.5:14b, qwen3.5:9b,
+  llama3.1:8b, phi4:14b y qwen3.5:4b, y es de los más rápidos; se mantiene.
+
 **Pendiente**
 
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
@@ -1618,9 +1628,6 @@ archivos de la carpeta nunca se tocan.
   marca, que es un traslado real decidido «No cuenta». En los datos reales, la
   parte que llega fue siempre un abono a tarjeta; un ingreso que nombra al otro
   titular solo está probado con pruebas sintéticas.
-- Captura en un `import -SaveCases` sobre la carpeta de datos real, con avisos
-  nuevos: solo se ejerció sobre una copia. Casos reales confirmados: todavía
-  ninguno.
 
 **Limitaciones conocidas**
 
