@@ -434,9 +434,11 @@ def _launcher_with_ollama(tmp_path, arguments):
         "$args | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'args.json')\n"
         "exit 0\n", encoding="utf-8",
     )
+    asked = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            asked.append(self.path)
             body = json.dumps({"models": [{"name": "local-test"}]}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
@@ -471,6 +473,7 @@ def _launcher_with_ollama(tmp_path, arguments):
         thread.join()
     args_file = root / "args.json"
     args = json.loads(args_file.read_text(encoding="utf-8-sig")) if args_file.exists() else None
+    result.ollama_requests = len(asked)
     return result, args
 
 
@@ -483,7 +486,7 @@ def test_evaluate_model_passes_the_case_set_and_uses_ollama(tmp_path):
 def test_invoice_evaluation_uses_ollama_and_the_invoice_log(tmp_path):
     result, args = _launcher_with_ollama(tmp_path, ["invoices-evaluate-model", "-Cases", "synthetic"])
     assert result.returncode == 0, result.stderr
-    assert args[2] == "mail_invoices.main" and "--evaluate-model" in args
+    assert args[2] == "mail_invoices.main" and "--evaluate-model" in args and result.ollama_requests > 0
     assert args[args.index("--cases") + 1] == "synthetic"
     log = Path(args[args.index("--log-file") + 1])
     assert log.parent.parts[-2:] == ("MailInvoiceAgent", "logs") and log.name.endswith("-evaluate-model.log")
@@ -494,7 +497,7 @@ def test_invoice_capture_reads_without_starting_ollama(tmp_path):
     assert result.returncode == 0, result.stderr
     assert args[2] == "mail_invoices.main" and "--capture-cases" in args
     assert Path(args[args.index("--log-file") + 1]).name.endswith("-capture-cases.log")
-    assert "Ollama" not in result.stdout
+    assert result.ollama_requests == 0
 
 
 @pytest.mark.parametrize("arguments", [["invoices-capture-cases", "-Cases", "real"], ["import", "-Cases", "real"]])
