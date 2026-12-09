@@ -72,6 +72,27 @@ def test_a_fund_sentence_with_another_or_unreadable_amount_keeps_the_merchant(pr
     assert extract(other, preferences, model)[0]["merchant"] == "tu fondo"
 
 
+@pytest.mark.parametrize(("sentence", "model_merchant"), [
+    ("Recibiste un pago de Nomina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "Nomina de EMPRESA FICTICIA SAS"),
+    ("Recibiste un pago de Nómina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "Bancolombia"),
+    ("Recibiste un pago PROVEEDOR de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "PROVEEDOR de EMPRESA FICTICIA SAS"),
+    ("Recibiste un pago proveedor de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001", "PROVEEDOR"),
+])
+def test_a_received_payment_takes_the_payer_named_by_the_bank(preferences, sentence, model_merchant):
+    mail = notice(f"Bancolombia te informa. {sentence} el 01/03/2026 a las 10:00.")
+    model = FakeExtractionModel(merchant=model_merchant, amount_text="$2,500,000", kind="income", category="Nómina")
+    assert extract(mail, preferences, model)[0]["merchant"] == "EMPRESA FICTICIA SAS"
+
+
+def test_a_payment_sentence_with_another_amount_keeps_the_merchant(preferences):
+    mail = notice(
+        "Recibiste un pago de Nomina de EMPRESA FICTICIA SAS por $2,500,000 en tu cuenta *0001. "
+        "Ajuste de $40,000 de PERSONA FICTICIA."
+    )
+    model = FakeExtractionModel(merchant="PERSONA FICTICIA", amount_text="$40,000", kind="income", category="Otros ingresos")
+    assert extract(mail, preferences, model)[0]["merchant"] == "PERSONA FICTICIA"
+
+
 def test_ambiguous_destination_is_left_empty():
     source = (
         "Transferiste $10,000 desde tu cuenta *0001 a la cuenta *0007 el 01/03/2026. "
