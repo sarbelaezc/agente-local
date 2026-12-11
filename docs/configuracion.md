@@ -28,7 +28,8 @@ como usuario de prueba.
 2. Clona el repositorio y ejecuta el script de preparación. Comprueba que hay
    Python 3.12 o posterior (con `py -3` o `python`; si falta, se detiene con la
    dirección de descarga),
-   crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
+   crea `.venv`, instala las dependencias de `requirements.lock` (versiones exactas,
+   comprobadas con su hash) y el proyecto, y descarga
    Chromium para las pruebas del panel. Después crea `configuracion.yaml` en la
    carpeta de datos a partir de la plantilla, solo si no existe: nunca sobrescribe
    lo que ya tienes.
@@ -55,8 +56,9 @@ computadora (`127.0.0.1`, `localhost` o `::1`); con otra dirección avisa y no l
 
 Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
-Para actualizar las dependencias más adelante:
-`.\.venv\Scripts\python.exe -m pip install -e ".[dev]"`.
+Si `requirements.lock` cambia en una versión nueva, vuelve a ejecutar
+`.\scripts\bootstrap.ps1`: instala las versiones nuevas sin tocar tu configuración. Para
+cambiar las versiones fijadas, consulta [Dependencias](desarrollo.md#dependencias).
 
 ### Archivos de configuración
 

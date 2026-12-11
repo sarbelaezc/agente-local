@@ -8,7 +8,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 
 | Parte | Tecnología |
 |---|---|
-| Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml` |
+| Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml`, fijadas en `requirements.lock` |
 | Modelo local | Ollama (`qwen2.5:7b`), con un cliente propio sin herramientas |
 | Outlook | Microsoft Graph con `msal`, una app compartida: `Mail.Read` (cierre, solo `GET`) y `Mail.ReadWrite` (facturas, solo leer y mover) |
 | Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`: `gmail.readonly` (cierre, solo lectura) y `gmail.modify` (facturas, solo leer y mover) |
@@ -63,6 +63,7 @@ tests/
   shared/  monthly_close/  mail_invoices/
   monthly_close/model_cases/  casos sintéticos de la evaluación del modelo
   mail_invoices/model_cases/  casos sintéticos de la evaluación de los prompts de facturas
+requirements.lock  versiones exactas y hashes de las dependencias
 scripts/
   agente-local.ps1          lanzador único
   bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
@@ -122,6 +123,22 @@ Módulos de facturas (`src/mail_invoices/`):
 Cada funcionalidad mantiene separados su acceso al buzón, su uso de Ollama, su
 interfaz de aprobación, su persistencia y su configuración. Lo que use más de una
 va en `src/shared/`.
+
+## Dependencias
+
+`pyproject.toml` declara las versiones mínimas y `requirements.lock` fija la versión exacta
+y los hashes de cada paquete, incluidos los indirectos, los de prueba y `setuptools`, que
+construye el proyecto. `bootstrap.ps1` instala solo desde ese archivo con
+`--require-hashes`: pip se detiene si un paquete no está fijado o su archivo es distinto.
+
+Para añadir una dependencia o actualizar versiones, edita `pyproject.toml` y regenera el
+archivo con [uv](https://docs.astral.sh/uv/) (añade `--upgrade` para subir todas las versiones):
+
+```powershell
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.12 --generate-hashes --no-annotate -o requirements.lock
+```
+
+Después ejecuta `.\scripts\bootstrap.ps1` y las pruebas antes de versionar el cambio.
 
 ## Pruebas
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -111,9 +113,21 @@ def test_bootstrap_stderr_failing_pythons_give_friendly_message(tmp_path):
 def test_bootstrap_stops_when_installing_the_dependencies_fails(tmp_path):
     result = _run_with_stubs(tmp_path, {"py": "echo 3.12"}, install=True)
     assert result.returncode != 0
-    assert "No se pudo actualizar pip" in result.stderr + result.stdout
+    assert "No se pudieron instalar las dependencias" in result.stderr + result.stdout
     assert not (tmp_path / "d" / "configuracion.yaml").exists()
     assert "Siguiente paso" not in result.stdout
+
+
+def test_every_dependency_is_locked_with_its_hash():
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declared = {
+        re.match(r"[\w-]+", requirement)[0].lower()
+        for requirement in project["dependencies"] + project["optional-dependencies"]["dev"]
+    }
+    lock = (REPO / "requirements.lock").read_text(encoding="utf-8")
+    packages = re.findall(r"^([\w.-]+)==[^\n]*\\\n    --hash=sha256:", lock, re.MULTILINE)
+    assert declared <= set(packages)
+    assert len(packages) == len(re.findall(r"^[\w.-]+==", lock, re.MULTILINE))
 
 
 def test_bootstrap_falls_back_to_python_when_py_fails(tmp_path):
