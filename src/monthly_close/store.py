@@ -540,14 +540,11 @@ class Store(CreditLedgerMixin, StatementsMixin):
     @staticmethod
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
         """The notice becomes the source of a file-imported movement; its decisions stay."""
-        unverified = UNVERIFIED_NOTE if UNVERIFIED_NOTE in (event.get("note") or "") else None
         old = db.execute("SELECT message_id, merchant, account, time FROM transactions WHERE id=?", (twin,)).fetchone()
         db.execute(
             "UPDATE transactions SET message_id=?, merchant=?, account=?, time=?,"
-            " card_suffix=COALESCE(card_suffix, ?), note=CASE WHEN ? IS NULL THEN note"
-            " WHEN coalesce(note,'')='' THEN ? ELSE note || ' · ' || ? END WHERE id=?",
-            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"),
-             unverified, unverified, unverified, twin),
+            " card_suffix=COALESCE(card_suffix, ?) WHERE id=?",
+            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"), twin),
         )
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
         Store._audit(db, "mailbox-complete-previous", twin, json.dumps(dict(old), ensure_ascii=False))
@@ -581,7 +578,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         twin["id"] for twin in twins
                         if twin["id"] in same and self._same_minute(twin["time"], event.get("time"))
                     ]
-                if len(same) == 1:
+                if len(same) == 1 and UNVERIFIED_NOTE not in marks:
                     self._complete_from_notice(db, same[0], message_id, event)
                     imported.append(same[0])
                     continue

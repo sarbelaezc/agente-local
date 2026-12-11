@@ -1645,3 +1645,20 @@ def test_the_unverified_statements_of_a_run_share_the_time_to_read_them(store, t
         files={name: StatementFile(name, name.encode(), RECEIVED, verified=False) for name in names[1:]},
     )
     assert given[0] is None and given[1] is given[2] is not None
+
+
+def test_an_unverified_statement_of_an_owner_without_password_waits_and_never_stops_the_run(
+    store, tmp_path, preferences, monkeypatch,
+):
+    monkeypatch.setattr(app, "statement_settings", lambda: {
+        "passwords": {"titular2": "clave"}, "approved_senders": ["banco@example.test"],
+    })
+    unverified = StatementFile(REAL_SAVINGS, REAL_SAVINGS.encode(), RECEIVED, verified=False)
+    result = run_reconcile(
+        store, tmp_path, preferences, monkeypatch, {REAL_SAVINGS: SAVINGS}, files={REAL_SAVINGS: unverified},
+    )
+    assert result["statements"] == 0 and store.state()["transactions"] == []
+    [queued] = store.queued_failures()
+    assert (queued["subject"], queued["field"]) == (REAL_SAVINGS, app.STATEMENT_FIELD)
+    with pytest.raises(ValueError, match="Falta la contraseña de los extractos de titular1"):
+        run_reconcile(store, tmp_path, preferences, monkeypatch, {REAL_SAVINGS: SAVINGS})

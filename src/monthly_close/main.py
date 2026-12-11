@@ -885,7 +885,8 @@ def _read_statement(
 
     It opens only with the password of the mailbox's owner: a statement of another
     person in that mailbox is never counted as the owner's. A StatementError speaks of
-    this statement alone; a missing password is the configuration's and stops the run.
+    this statement alone; a missing password is the configuration's and stops the run,
+    unless the sender is not verified: anyone can send one of those.
     """
     found_name = statements_module.identify(file.name)
     if found_name is None:
@@ -894,7 +895,10 @@ def _read_statement(
     if product not in statements_module.PRODUCTS or period < start.strftime("%Y%m"):
         return None
     if box.owner not in passwords:
-        raise ValueError(f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name}).")
+        missing = f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name})."
+        if not file.verified:
+            raise statements_module.StatementError(f"{missing} El remitente del extracto no está verificado (DMARC).")
+        raise ValueError(missing)
     if file.content is None:
         raise statements_module.StatementError(f"Extracto {product} {period} del buzon {box.name}: {file.problem}")
     try:

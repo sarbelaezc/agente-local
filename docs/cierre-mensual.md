@@ -1267,17 +1267,17 @@ igual**, porque también le ocurre a correo legítimo, pero:
 
 - Sus movimientos llevan la marca «Remitente sin verificar (DMARC)» y quedan
   pendientes: no los deciden las reglas, los textos fijos ni el tipo del aviso.
-- Si completa un movimiento que vino por archivo, ese movimiento conserva su decisión y
-  recibe la marca.
 - No ocupa el lugar del aviso verdadero: si un correo falso copia su `Message-ID`, el
   verdadero se importa igual y verás los dos. Si el verdadero ya se importó, la copia se omite.
-- Un aviso sin verificar no se une a un movimiento del extracto: entra aparte, como posible
-  duplicado. Tampoco hace que se decida solo el pago de la tarjeta del otro titular.
+- Un aviso sin verificar no completa un movimiento del extracto ni uno que vino por
+  archivo, que quedan como estaban: entra aparte, como posible duplicado. Tampoco hace que se decida solo el pago de la tarjeta del otro titular.
 - De un extracto sin verificar solo entran los movimientos. No se guardan su saldo, su
   tarjeta ni su periodo, así que no concilia el mes ni obliga a tener más extractos de un
   producto inventado. Tampoco marca compras parecidas, da el número de tarjeta a otros
   movimientos ni ocupa los que corresponden a uno verificado. Si el mismo extracto llega
   también verificado, se usa el verificado.
+- Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
+  [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.
 - Todos los extractos sin verificar de una lectura comparten 30 segundos para leerse. Los que
   no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer).
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
