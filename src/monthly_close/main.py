@@ -45,6 +45,7 @@ from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.mailboxes import (
     Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
+from shared.pdf_text import PDF_SECONDS, ReadingTime
 from shared.run_log import console, detail, report_stop, run_log
 from monthly_close.outlook import Candidate, MalformedNotice, OutlookError, StatementFile
 from monthly_close.server import create_server
@@ -739,6 +740,8 @@ def reconcile_statements(
     read: list[tuple[statements_module.Statement, Mailbox, str, StatementFile]] = []
     unreadable: set[str] = set()
     unverified = 0
+    # Anyone can send unverified ones, and many: they share the time of one statement.
+    unverified_reading = ReadingTime(PDF_SECONDS)
     for box in load_mailboxes(settings):
         with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
             for sender in config["approved_senders"]:
@@ -748,6 +751,7 @@ def reconcile_statements(
                     try:
                         statement = _read_statement(
                             file, config["passwords"], start, box, store.identity_key(box.owner),
+                            None if file.verified else unverified_reading,
                         )
                     except statements_module.StatementError as exc:
                         unreadable.add(_queue_statement(store, box, sender, file, exc, preferences.timezone))
@@ -787,7 +791,8 @@ def reconcile_statements(
     if unverified:
         attention(
             f"{unverified} extracto(s) leidos sin verificar su remitente (DMARC). "
-            "Los movimientos que solo estan en ellos quedan pendientes y marcados en Decision."
+            "Los movimientos que solo estan en ellos quedan pendientes y marcados en Decision; "
+            "sus saldos no se guardan ni concilian el mes."
         )
     drop_register_movements(found.values(), credit_ledger.load_configs(), store.register_ends())
     report = statements_module.reconcile(list(found.values()), store.state()["transactions"], start)
@@ -874,7 +879,7 @@ def _queue_statement(
 
 def _read_statement(
     file: StatementFile, passwords: dict[str, str], start: date, box: Mailbox,
-    identity_key: str | None = None,
+    identity_key: str | None = None, reading: ReadingTime | None = None,
 ) -> statements_module.Statement | None:
     """One statement attachment of a mailbox, or None when it is not a statement to reconcile.
 
@@ -895,7 +900,9 @@ def _read_statement(
     try:
         statement = statements_module.parse(
             product, period,
-            statements_module.decrypt_text(file.content, passwords[box.owner], layout=product == "CTA_AHORROS"),
+            statements_module.decrypt_text(
+                file.content, passwords[box.owner], layout=product == "CTA_AHORROS", reading=reading,
+            ),
         )
     except (ValueError, LookupError) as exc:  # also a date or a row the layout does not have
         reason = exc if isinstance(exc, statements_module.StatementError) else "Formato no reconocido."

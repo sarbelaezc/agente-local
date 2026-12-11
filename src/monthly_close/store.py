@@ -595,7 +595,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                     self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(twin["id"] for twin in twins))
                 else:
                     lines = self._statement_twins(db, owner, event)
-                    if len(lines) == 1:
+                    if len(lines) == 1 and UNVERIFIED_NOTE not in marks:
                         # The statement prevails: only the notice and its hour are added.
                         db.execute(
                             "UPDATE transactions SET message_id=?, time=coalesce(time,?) WHERE id=?",
@@ -607,7 +607,8 @@ class Store(CreditLedgerMixin, StatementsMixin):
                     if lines:
                         event = {
                             **event, "decision": None,
-                            "note": f"{DUPLICATE_NOTE} de {len(lines)} movimientos del extracto con el mismo valor: "
+                            "note": f"{DUPLICATE_NOTE} de {len(lines)} {'movimiento' if len(lines) == 1 else 'movimientos'} "
+                                    "del extracto con el mismo valor: "
                                     f"si es el mismo dinero, elige No cuenta{marks}",
                         }
                         self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(lines))
