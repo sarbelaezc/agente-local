@@ -19,10 +19,10 @@ from monthly_close import runtime_config
 from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_client import GmailSessionError
 from monthly_close.main import due_close_month, months
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import Candidate, MalformedNotice, OutlookError
 from monthly_close.store import Store
 from shared.config import config_path
-from shared.local_model import PromptTooLongError
+from shared.local_model import LocalModelError, PromptTooLongError
 from tests.local_config import update_close, write_close_settings
 
 
@@ -217,9 +217,8 @@ def test_extraction_failure_invalidates_review_and_empty_import_resolves_queue(
 
 
 @pytest.mark.parametrize("error", [
-    ValueError("Cuenta no autorizada"),
-    ValueError("Dos movimientos indistinguibles"),
     OutlookError("Seleccion ambigua"),
+    LocalModelError("Ollama no responde"),
 ])
 def test_scan_does_not_continue_after_other_failures(tmp_path, preferences, monkeypatch, error):
     store = Store(tmp_path / "fatal.sqlite3")
@@ -264,7 +263,9 @@ def test_reprocess_replaces_card_payments_guessed_by_the_model(tmp_path, prefere
     store = Store(tmp_path / "legacy.sqlite3")
     store.configure(preferences.to_dict())
     guessed = [
-        {**extract(mail, preferences, FakeExtractionModel(kind="card_payment"))[0], "id": name, "account": name}
+        # As versions that let the model leave card payments out stored them.
+        {**extract(mail, preferences, FakeExtractionModel())[0], "id": name, "account": name,
+         "kind": "card_payment", "decision": "exclude"}
         for name in ("Tarjeta A", "Cuenta B")
     ]
     store.import_message(mail.id, guessed)
@@ -942,13 +943,14 @@ def test_a_captured_case_is_not_rewritten_on_a_later_scan(tmp_path, preferences,
     assert before == {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in _captured(tmp_path)}
 
 
-def test_a_hard_failure_is_captured_and_still_stops_the_scan(tmp_path, preferences, monkeypatch):
-    bodies = {"boom": "Tienda $ 1.234,56"}
+def test_a_notice_that_fails_validation_is_captured_and_queued(tmp_path, preferences, monkeypatch):
     store, args = _capture_scan(
-        tmp_path, preferences, monkeypatch, bodies, {"boom": FakeExtractionModel(account="Cuenta inexistente")},
+        tmp_path, preferences, monkeypatch, {"boom": "Tienda $ 1.234,56"},
+        {"boom": FakeExtractionModel(account="Cuenta inexistente")},
     )
-    with pytest.raises(ValueError):
-        app.scan(*args, capture_cases=True)
+    app.scan(*args, capture_cases=True)
+    assert [row["field"] for row in store.state()["extraction_failures"]] == ["invalid"]
+    assert store.state()["transactions"] == []
     [path] = _captured(tmp_path)
     assert json.loads(path.read_text(encoding="utf-8"))["expected"]["outcome"] == "error"
     assert not store.seen("boom")
@@ -1050,3 +1052,82 @@ def test_an_ollama_failure_while_categorizing_notices_does_not_stop_the_import(
     assert len(rows) == 2 and {row["category"] for row in rows} == {"Compras"}
     assert capsys.readouterr().out.count("Ollama no respondio") == 1
     assert len(model.asked) == 1
+
+
+class MalformedReader:
+    """Three notices; the middle one cannot be read until it is repaired."""
+
+    active_folder = ("dinero",)
+    client = SimpleNamespace(on_wait=None)
+    broken = True
+    dated = True
+
+    def __init__(self, sender):
+        self.sender = sender
+        self._received = {name: "2026-02-15T12:00:00Z" for name in ("one", "bad", "two")} if self.dated else {}
+
+    def checkpoint_key(self, candidate):
+        return candidate.item_id
+
+    def read(self, candidate):
+        if candidate.item_id == "bad" and self.broken:
+            raise MalformedNotice("Encabezado Message-ID ausente, defectuoso o ambiguo.")
+        return Mail(candidate.item_id, self.sender, "Aviso", "2026-02-15T12:00:00Z", "Tienda $ 1.234,56")
+
+    def walk_folders(self, limit, visit):
+        for name in ("one", "bad", "two"):
+            visit(Candidate(name, self.sender, f"Aviso {name}"))
+        return []
+
+
+def _malformed_scan(tmp_path, preferences, monkeypatch, reader):
+    store, args = _notice_scan(tmp_path, preferences, monkeypatch, FakeExtractionModel())
+    monkeypatch.setattr(app, "open_source", lambda *a: nullcontext(reader))
+    return store, args
+
+
+def test_an_unreadable_notice_is_queued_and_leaves_the_queue_once_it_can_be_read(
+    tmp_path, preferences, monkeypatch,
+):
+    reader = MalformedReader(preferences.approved_senders[0])
+    store, args = _malformed_scan(tmp_path, preferences, monkeypatch, reader)
+    app.scan(*args)
+    [failure] = store.state()["extraction_failures"]
+    assert (failure["field"], failure["subject"], failure["day"]) == ("unreadable", "Aviso bad", "2026-02-15")
+    assert store.seen("one") and store.seen("two") and not store.seen("bad")
+    app.scan(*args)
+    assert len(store.state()["extraction_failures"]) == 1  # retried, never repeated
+    reader.broken = False
+    app.scan(*args)
+    assert store.state()["extraction_failures"] == [] and store.seen("bad")
+
+
+def test_a_dismissed_unreadable_notice_is_not_queued_again(tmp_path, preferences, monkeypatch):
+    store, args = _malformed_scan(
+        tmp_path, preferences, monkeypatch, MalformedReader(preferences.approved_senders[0]),
+    )
+    app.scan(*args)
+    store.dismiss_failure(store.state()["extraction_failures"][0]["message_id"])
+    app.scan(*args)
+    assert store.state()["extraction_failures"] == []
+
+
+def test_an_unreadable_notice_without_a_list_date_still_stops(tmp_path, preferences, monkeypatch):
+    monkeypatch.setattr(MalformedReader, "dated", False)
+    store, args = _malformed_scan(
+        tmp_path, preferences, monkeypatch, MalformedReader(preferences.approved_senders[0]),
+    )
+    with pytest.raises(MalformedNotice):
+        app.scan(*args)
+
+
+def test_a_failure_after_the_extraction_is_not_blamed_on_the_notice(tmp_path, preferences, monkeypatch):
+    store, args = _notice_scan(tmp_path, preferences, monkeypatch, FakeExtractionModel())
+
+    def broken(*a):
+        raise ValueError("Fallo posterior.")
+
+    monkeypatch.setattr(app, "propose_purchase_categories", broken)
+    with pytest.raises(ValueError, match="Fallo posterior"):
+        app.scan(*args)
+    assert store.state()["extraction_failures"] == []

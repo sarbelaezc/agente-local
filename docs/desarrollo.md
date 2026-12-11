@@ -8,7 +8,7 @@ humana, privacidad, ramas y commits) están en [AGENTS.md](../AGENTS.md).
 
 | Parte | Tecnología |
 |---|---|
-| Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml` |
+| Lenguaje | Python 3.12 o posterior; dependencias en `pyproject.toml`, fijadas en `requirements.lock` |
 | Modelo local | Ollama (`qwen2.5:7b`), con un cliente propio sin herramientas |
 | Outlook | Microsoft Graph con `msal`, una app compartida: `Mail.Read` (cierre, solo `GET`) y `Mail.ReadWrite` (facturas, solo leer y mover) |
 | Gmail | API de Gmail con `google-auth-oauthlib` (solo inicio de sesión y renovación) y `httpx`: `gmail.readonly` (cierre, solo lectura) y `gmail.modify` (facturas, solo leer y mover) |
@@ -63,6 +63,7 @@ tests/
   shared/  monthly_close/  mail_invoices/
   monthly_close/model_cases/  casos sintéticos de la evaluación del modelo
   mail_invoices/model_cases/  casos sintéticos de la evaluación de los prompts de facturas
+requirements.lock  versiones exactas y hashes de las dependencias
 scripts/
   agente-local.ps1          lanzador único
   bootstrap.ps1             comprueba requisitos, prepara .venv y crea la configuración inicial
@@ -79,10 +80,10 @@ Módulos del cierre mensual (`src/monthly_close/`):
 | `diagnosis.py` | Qué falta para el cierre (`check-config`), en orden y sin contactar un buzón |
 | `runtime_config.py` | Lectura de la sección `monthly_close` (con `ollama` y `microsoft`), el hogar y la base; los usan el comando principal y el diagnóstico, sin que este importe a aquel |
 | `mailboxes.py` | Buzones de `monthly_close.mailboxes`: proveedor, sesión, titular y verificación del recorrido |
-| `outlook.py` | Tipos comunes de lectura (`Candidate`) y el error que detiene la lectura |
+| `outlook.py` | Tipos comunes de lectura (`Candidate`, `StatementFile`), el error que detiene la lectura y el de un aviso dañado, que va a la cola |
 | `graph_client.py`, `graph_reader.py` | Cliente de Graph con lista cerrada (solo `GET`), su sesión, y el recorrido de carpetas y avisos |
 | `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
-| `source_reader.py` | Del mensaje en bruto al aviso que se extrae, y la clave de avance de cada carpeta |
+| `source_reader.py` | Del mensaje en bruto al aviso que se extrae, la comprobación DMARC del remitente y la clave de avance de cada carpeta |
 | `prompts/*.md` | Los prompts del modelo, uno por archivo; su hash es la versión del prompt de la evaluación |
 | `extraction.py`, `destinations.py`, `model.py` | Extracción de movimientos con evidencia literal (lectores fijos y Ollama), destinos de las salidas y cliente JSON de Ollama |
 | `model_cases.py` | Formato de los casos de evaluación del modelo (sintéticos y reales), su carga y escritura |
@@ -122,6 +123,22 @@ Módulos de facturas (`src/mail_invoices/`):
 Cada funcionalidad mantiene separados su acceso al buzón, su uso de Ollama, su
 interfaz de aprobación, su persistencia y su configuración. Lo que use más de una
 va en `src/shared/`.
+
+## Dependencias
+
+`pyproject.toml` declara las versiones mínimas y `requirements.lock` fija la versión exacta
+y los hashes de cada paquete, incluidos los indirectos, los de prueba y `setuptools`, que
+construye el proyecto. `bootstrap.ps1` instala solo desde ese archivo con
+`--require-hashes`: pip se detiene si un paquete no está fijado o su archivo es distinto.
+
+Para añadir una dependencia o actualizar versiones, edita `pyproject.toml` y regenera el
+archivo con [uv](https://docs.astral.sh/uv/) (añade `--upgrade` para subir todas las versiones):
+
+```powershell
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.12 --generate-hashes --no-annotate -o requirements.lock
+```
+
+Después ejecuta `.\scripts\bootstrap.ps1` y las pruebas antes de versionar el cambio.
 
 ## Pruebas
 
@@ -215,7 +232,7 @@ donde ocurrió, sin traza completa.
 | [`AGENTS.md`](../AGENTS.md) | GitHub Copilot directamente; Claude Code a través de `CLAUDE.md` | Reglas del proyecto, seguridad y catálogo de skills |
 | [`CLAUDE.md`](../CLAUDE.md) | Claude Code | Una línea, `@AGENTS.md`, porque Claude Code no lee `AGENTS.md` por sí solo |
 | [`.claude/skills/`](../.claude/skills/) | Ambos | Única ubicación de las skills del proyecto |
-| [`.claude/settings.json`](../.claude/settings.json) | Claude Code | Permisos compartidos: impide leer las sesiones de Microsoft y Google y el cliente OAuth de Gmail |
+| [`.claude/settings.json`](../.claude/settings.json) | Claude Code | Permisos compartidos: impide leer las sesiones de Microsoft y Google, los clientes OAuth de Gmail, las contraseñas de los extractos y las claves de la red local |
 
 Para cambiar una regla, edita solo `AGENTS.md`. Los ajustes personales de Claude
 Code van en `.claude/settings.local.json`, que Git ignora.

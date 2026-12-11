@@ -260,6 +260,17 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **ZIP con fallos.** Si un archivo del ZIP falla y otro es válido, se conservan
   las facturas válidas y el fallo se informa (`adjunto.zip:archivo.pdf`); el correo
   sigue bloqueado hasta revisarlo, porque ese archivo podría ser otra factura.
+- **Mismo número dentro de un ZIP.** Si un XML y su PDF no coinciden en fecha o valor,
+  se muestran los datos del XML con una advertencia. Dos XML (o dos PDF) con el mismo
+  número y distinta fecha, valor o proveedor se muestran como dos facturas.
+- **Valores con tres decimales.** Un XML que dice `150000.000` se muestra como 150000;
+  el punto nunca se toma como separador de miles. Los valores con más de dos decimales
+  distintos de cero no se pueden aprobar sin corregirlos.
+- **Adjuntos dañados.** Un ZIP corrupto o con una compresión distinta de la habitual
+  (deflate o sin comprimir), o un PDF ilegible, se informa en su correo para revisarlo a mano; los demás correos del lote
+  siguen.
+- **Límite de OCR.** Los PDF escaneados de un mismo correo tienen 5 minutos de OCR en total.
+  Los que no alcancen a leerse se informan para revisarlos a mano y el lote sigue.
 - **PDF que no es factura.** Un PDF cuyo texto no dice «factura» (por ejemplo, un
   recibo de cobro) se informa como «El PDF no se reconoce como factura»: el correo
   queda pendiente, sin registrarse en el Excel ni moverse. Para que deje de salir,

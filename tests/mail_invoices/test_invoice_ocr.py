@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -112,6 +113,39 @@ def test_a_page_that_cannot_be_rendered_needs_manual_review(monkeypatch):
     monkeypatch.setattr(ocr.pdfium, "PdfDocument", lambda data: Document())
     with pytest.raises(DocumentError, match="No se puede renderizar"):
         ocr.render_pdf_pages(b"%PDF")
+
+
+def test_the_scans_of_one_message_share_its_ocr_time(tmp_path, monkeypatch):
+    import subprocess
+
+    from mail_invoices import ocr
+    from mail_invoices.classification import review_items
+
+    clock, timeouts = [0.0], []
+
+    def run(*args, timeout, **kwargs):
+        timeouts.append(timeout)
+        clock[0] += min(timeout, 50)
+        if timeout < 50:
+            raise subprocess.TimeoutExpired("tesseract", timeout)
+        return subprocess.CompletedProcess(args, 0, "\n".join(PDF_LINES).encode(), b"")
+
+    monkeypatch.setattr(ocr.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ocr.subprocess, "run", run)
+    monkeypatch.setattr(ocr, "MESSAGE_SECONDS", 120.0)
+    executable = tmp_path / "tesseract.exe"
+    executable.write_bytes(b"")
+    engine = TesseractOcr(executable)
+    with ZipFile(tmp_path / "scans.zip", "w") as archive:
+        for index in range(4):
+            archive.writestr(f"{index}.pdf", _scanned_pdf([str(index)]))
+
+    for _ in range(2):  # the second message gets its own time
+        timeouts.clear()
+        errors: list[str] = []
+        items = review_items([tmp_path / "scans.zip"], "Facturas", engine, None, errors, [])
+        assert items and timeouts == [60.0, 60.0, 20.0]
+        assert len(errors) == 2 and "tardó demasiado" in errors[0] and "agotó su tiempo" in errors[1]
 
 
 def test_ocr_limits_and_tesseract_failures_need_manual_review(tmp_path, monkeypatch):

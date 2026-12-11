@@ -15,7 +15,7 @@ from monthly_close.destinations import (
 )
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
-    INCOME_CATEGORIES, KINDS, NON_EXPENSES, Preferences, amount_minor, clean_text,
+    INCOME_CATEGORIES, KINDS, MODEL_DOUBT_NOTE, NON_EXPENSES, Preferences, amount_minor, clean_text,
     decision_reason, notice_currency, received_local,
 )
 
@@ -30,6 +30,8 @@ class Mail:
     subject: str
     received: str
     body: str
+    verified: bool = True  # the mailbox provider confirmed the sender's domain (DMARC)
+    claimed_id: str | None = None  # unverified only: the id its Message-ID would have if it were genuine
 
 
 class EvidenceError(ValueError):
@@ -322,12 +324,16 @@ AMOUNT_TEXT = r"(?P<amount>\$\s?\d[\d.,]*\d|\$\s?\d)"
 
 
 def _sentence(pattern: str) -> re.Pattern:
-    """A fixed bank sentence whose words the mail may wrap onto the next line."""
+    """A fixed bank sentence whose words the mail may wrap onto the next line.
+
+    Every free text of these patterns starts with a letter that is no space: next to a
+    \\s+ that could also match its spaces, a long run of them takes minutes.
+    """
     return re.compile(pattern.replace(" ", r"\s+"), re.IGNORECASE)
 
 
 CARD_ABONO = _sentence(
-    r"(?:Bancolombia:\s*)(?P<payer>[^:\n$]{3,80}?)\s+hizo un abono por\s+" + AMOUNT_TEXT
+    r"(?:Bancolombia:\s*)(?P<payer>[^:$\s][^:\n$]{2,79}?)\s+hizo un abono por\s+" + AMOUNT_TEXT
     + r"\s+a tu tarjeta de cr[eé]dito terminada en\s+\*+(?P<card>\d{4}),?\s+el\s+(?P<day>\d{2}/\d{2}/\d{4})(?:\s+(?P<time>\d{2}:\d{2}))?"
 )
 
@@ -353,7 +359,7 @@ def _card_abonos(mail: Mail, preferences: Preferences, source: str) -> list[dict
 
 KEY_TRANSFER = _sentence(
     r"transferiste\s+" + AMOUNT_TEXT + r"\s+a la llave\s+(?P<key>\S+)\s+desde tu cuenta\s+\*?\d{4}\s+a\s+"
-    r"(?P<name>[^\n]{2,80}?)\s+el\s+(?P<day>\d{2}/\d{2}/\d{2,4})(?:\s+a las\s+(?P<time>\d{2}:\d{2}))?"
+    r"(?P<name>\S[^\n]{1,79}?)\s+el\s+(?P<day>\d{2}/\d{2}/\d{2,4})(?:\s+a las\s+(?P<time>\d{2}:\d{2}))?"
 )
 
 
@@ -401,7 +407,7 @@ def _qr_payments(mail: Mail, preferences: Preferences, source: str) -> list[dict
 
 
 PRODUCT_PAYMENT = _sentence(
-    r"pagaste\s+" + AMOUNT_TEXT + r" a (?P<name>[^$]{2,80}?) desde tu producto \*?\d{4}"
+    r"pagaste\s+" + AMOUNT_TEXT + r" a (?P<name>[^$\s][^$]{1,79}?) desde tu producto \*?\d{4}"
     r" el (?P<day>\d{2}/\d{2}/\d{4})(?: (?P<time>\d{2}:\d{2})(?::\d{2})?)?"
 )
 
@@ -452,7 +458,7 @@ def _card_top_ups(mail: Mail, preferences: Preferences, source: str) -> list[dic
 # A contribution to an Invesbot plan, in the wordings the bank used over the year.
 INVESBOT_CONTRIBUTION = _sentence(
     r"(?:la inversi[oó]n que programaste por|adicionaste|transferiste(?: \$)?) (?:COP )?" + AMOUNT_TEXT
-    + r" a tu (?:plan (?P<plan>[^\n$]{1,60}?) en Inve(?:st|s)bot\b|inversi[oó]n (?P<fund>[^\n$]{1,60}?)\.(?=\s|$))"
+    + r" a tu (?:plan (?P<plan>[^$\s][^\n$]{0,59}?) en Inve(?:st|s)bot\b|inversi[oó]n (?P<fund>[^$\s][^\n$]{0,59}?)\.(?=\s|$))"
 )
 # Notices about a contribution that move no money of their own: the bank confirming or
 # repeating one already announced (one debit in the statement), a coming debit, a reminder.
@@ -484,7 +490,7 @@ def _invesbot_contributions(mail: Mail, preferences: Preferences, source: str) -
 
 
 RECEIVED_TRANSFER = _sentence(
-    r"recibiste una transferencia de\s+(?P<name>[^\n$]{2,80}?)\s+por\s+" + AMOUNT_TEXT
+    r"recibiste una transferencia de\s+(?P<name>[^$\s][^\n$]{1,79}?)\s+por\s+" + AMOUNT_TEXT
     + r"\s+en tu cuenta\s+\*?\d{4}[^\n]{0,80}?\s+el\s+(?P<day>\d{2}/\d{2}/\d{2,4})(?:\s+a las\s+(?P<time>\d{2}:\d{2}))?"
 )
 
@@ -605,7 +611,7 @@ def _with_card(proposals: list[dict], source: str) -> list[dict]:
 
 
 CARD_PURCHASE = re.compile(
-    r"compraste\s+(?P<amount>(?:COP|USD|EUR)?\s*\$?\s*\d[\d.,]*\d)\s+en\s+(?P<merchant>[^$]{2,80}?)"
+    r"compraste\s+(?P<amount>(?:(?:COP|USD|EUR)\s*)?(?:\$\s*)?\d[\d.,]*\d)\s+en\s+(?P<merchant>[^$\s][^$]{1,79}?)"
     r"(?:\s+con\s+tu\s+T\.\s?(?:Cred|Deb)\w*\s+\*\d{4}"
     r"|,\s+el\s+\d{2}/\d{2}/\d{4}[^$]{0,40}?esta\s+compra\s+est[aá]\s+asociada\s+a\s+T\.)",
     re.IGNORECASE,
@@ -614,11 +620,11 @@ CARD_PURCHASE = re.compile(
 
 FUND_WITHDRAWAL = re.compile(
     r"retiraste\s+(?P<amount>\$\s?\d[\d.,]*\d)\s+de\s+tu\s+cuenta\s+de\s+inversi[oó]n\s+\*\s?\w+?\s*"
-    r"del\s+fondo\s+de\s+inversi[oó]n\s+colectiva\s+(?P<name>[^\n$]{2,60}?)\s+el\s+\d",
+    r"del\s+fondo\s+de\s+inversi[oó]n\s+colectiva\s+(?P<name>[^$\s][^\n$]{1,59}?)\s+el\s+\d",
     re.IGNORECASE,
 )
 PAYMENT_RECEIVED = re.compile(
-    r"recibiste\s+un\s+pago\s+(?:de\s+)?(?:n[oó]mina|proveedor)\s+de\s+(?P<name>[^\n$]{2,60}?)"
+    r"recibiste\s+un\s+pago\s+(?:de\s+)?(?:n[oó]mina|proveedor)\s+de\s+(?P<name>[^$\s][^\n$]{1,59}?)"
     r"\s+por\s+(?P<amount>\$\s?\d[\d.,]*\d)",
     re.IGNORECASE,
 )
@@ -747,11 +753,12 @@ def _proposals(
             raise ValueError("Dos movimientos indistinguibles en un correo; revisar el hilo.")
         fingerprints.add(identity)
         identifier = hashlib.sha256((mail.id + "\n" + identity).encode()).hexdigest()
+        # The model alone never leaves money out: a person says whether it counts.
+        doubt = {"kind": "unknown", "note": MODEL_DOUBT_NOTE} if kind in NON_EXPENSES else {"kind": kind}
         proposals.append({
             "id": identifier, "message_id": mail.id, "day": day, "merchant": merchant,
             "account": account, "amount_minor": minor, "currency": currency,
-            "category": category, "kind": kind,
-            "decision": "exclude" if kind in NON_EXPENSES else None,
+            "category": category, "decision": None, **doubt,
             "reason": decision_reason(kind, account, event["savings"], preferences)
             + ("" if date_text else " Fecha del aviso; sin fecha de compra explicita."),
         })

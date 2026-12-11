@@ -68,9 +68,36 @@ def test_zip_pdf_duplicate_prefers_xml_candidate():
         ),
         "message",
     )
-    assert _prefer_xml_candidates([pdf, xml, other]) == [xml, other]
+    assert _prefer_xml_candidates([pdf, xml, other], []) == [xml, other]
     # A second XML of the same invoice never replaces the first.
-    assert _prefer_xml_candidates([xml, xml]) == [xml]
+    assert _prefer_xml_candidates([xml, xml], []) == [xml]
+
+
+def _zip_item(method: str, entry: str, **fields) -> ReviewItem:
+    values = {"number": "FE-1", "legal_name": "Proveedor SAS", "amount": Decimal("100"), **fields}
+    return ReviewItem(InvoiceCandidate(f"m/a.zip:{entry}", entry, method=method, **values), "asunto")
+
+
+@pytest.mark.parametrize("change", [
+    {"amount": Decimal("900")}, {"legal_name": "Otro SAS"}, {"issued": date(2026, 2, 1)},
+])
+def test_two_invoices_of_a_zip_with_one_number_are_both_shown(change):
+    first = _zip_item("xml", "a.xml", issued=date(2026, 1, 1))
+    second = _zip_item("xml", "b.xml", **{"issued": date(2026, 1, 1), **change})
+    warnings = []
+    assert _prefer_xml_candidates([first, second], warnings) == [first, second]
+    assert warnings == []
+
+
+def test_a_pdf_that_disagrees_with_its_xml_is_left_out_with_a_warning():
+    xml, pdf = _zip_item("xml", "a.xml"), _zip_item("pdf_text", "b.pdf", amount=Decimal("900"))
+    warnings = []
+    assert _prefer_xml_candidates([pdf, xml], warnings) == [xml]
+    assert "FE-1" in warnings[0]
+    # The same values, or fields the PDF does not give, are the same invoice.
+    silent = []
+    same = _zip_item("pdf_text", "c.pdf", legal_name="PROVEEDOR S.A.S.", amount=None)
+    assert _prefer_xml_candidates([xml, same], silent) == [xml] and silent == []
 
 
 def test_company_suggestions_use_only_unanimous_history(tmp_path):

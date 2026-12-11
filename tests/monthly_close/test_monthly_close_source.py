@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import re
+import time
 from contextlib import contextmanager
 from email.message import EmailMessage
 
 import httpx
 import pytest
 
+from monthly_close import extraction
 from monthly_close.outlook import Candidate, OutlookError
-from monthly_close.source_reader import parse_source
+from monthly_close.source_reader import parse_source, sender_verified
 from monthly_close import main as app
 from monthly_close.store import Store
 
@@ -16,6 +19,7 @@ CANDIDATE = Candidate("row-1", "avisos@example.test", "Compra Tienda")
 
 def source(*, html: bool = False) -> str:
     message = EmailMessage()
+    message["Authentication-Results"] = "mx.test; dmarc=pass header.from=example.test"
     message["Received"] = "from sender.test by outlook.test; Sun, 01 Mar 2026 02:15:00 +0000"
     message["From"] = "Avisos <avisos@example.test>"
     message["To"] = "test@example.test"
@@ -32,6 +36,61 @@ def source(*, html: bool = False) -> str:
         message.set_content("Compraste en Tienda $ 1.234,56.")
     message.add_attachment(b"do not decode", maintype="application", subtype="pdf", filename="test.pdf")
     return message.as_string()
+
+
+@pytest.mark.parametrize(("results", "verified"), [
+    (["spf=pass (sender IP is 1.2.3.4) smtp.mailfrom=b.test; dkim=pass header.d=example.test;"
+      "dmarc=pass action=none header.from=example.test;compauth=pass reason=100"], True),
+    (["mx.google.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=Example.test"], True),
+    ([], False),
+    (["mx.test; spf=pass; dkim=pass"], False),
+    (["mx.test; dmarc=fail header.from=example.test"], False),
+    (["mx.test; dmarc=permerror action=none header.from=example.test"], False),
+    (["mx.test; dmarc=pass header.from=otro.test"], False),
+    (["mx.test; dmarc=pass"], False),
+    # Only the provider's own header counts, never one the sender wrote below it.
+    (["mx.test; dmarc=fail header.from=example.test", "mx.test; dmarc=pass header.from=example.test"], False),
+    # Nor a result the sender slips into a comment, a quoted value or a second segment.
+    (["mx.test; spf=pass (; dmarc=pass header.from=example.test;) smtp.mailfrom=x"], False),
+    (['mx.test; spf=pass smtp.mailfrom="; dmarc=pass header.from=example.test;"'], False),
+    (["mx.test; dmarc=pass header.from=example.test; dmarc=fail header.from=example.test"], False),
+    (["mx.test; dmarc=pass header.from=example.test" + " " * 20_000], False),
+])
+def test_the_sender_is_verified_only_by_the_providers_own_dmarc_result(results, verified):
+    assert sender_verified(results, "avisos@example.test") is verified
+
+
+@pytest.mark.parametrize(("checked", "verified"), [
+    ("banco.test", True),  # Gmail names the organization's domain
+    ("an.banco.test", True),
+    ("otro.an.banco.test", False), ("anco.test", False), ("xbanco.test", False),
+    ("test", False), (".test", False), ("", False),
+])
+def test_a_sender_in_a_subdomain_is_verified_by_its_organizations_domain(checked, verified):
+    results = [f"mx.google.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={checked}"]
+    assert sender_verified(results, "avisos@an.banco.test") is verified
+
+
+def test_a_notice_is_read_the_same_with_or_without_a_verified_sender():
+    raw = source()
+    unverified = raw.replace("dmarc=pass", "dmarc=fail")
+    assert parse_source(raw, CANDIDATE, "x").verified
+    mail = parse_source(unverified, CANDIDATE, "x")
+    assert not mail.verified and mail.body == parse_source(raw, CANDIDATE, "x").body
+
+
+@pytest.mark.parametrize("start", [
+    "Bancolombia: ANA", "transferiste $1.000 a la llave abc desde tu cuenta *1234 a", "pagaste $1.000 a", "compraste",
+    "compraste COP", "compraste $1.000 en", "recibiste una transferencia de", "recibiste un pago de nomina de",
+    "adicionaste $1.000 a tu plan", "retiraste $1.000 de tu cuenta de inversion *1 del fondo de inversion colectiva",
+])
+def test_long_runs_of_spaces_do_not_hold_the_fixed_sentences(start):
+    text = start + " " * 39_000 + "x"
+    patterns = [value for value in vars(extraction).values() if isinstance(value, re.Pattern)]
+    started = time.perf_counter()
+    for pattern in patterns:
+        list(pattern.finditer(text))
+    assert time.perf_counter() - started < 5
 
 
 def test_source_checks_sender_subject_message_id_and_received_timezone():

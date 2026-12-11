@@ -39,11 +39,12 @@ Write-Host "Python encontrado: $($pythonCommand -join ' ')"
 if (-not $SkipInstall) {
     $pythonArguments = @($pythonCommand | Select-Object -Skip 1)
     & $pythonCommand[0] @pythonArguments -m venv .venv
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo crear .venv" }
-    .venv\Scripts\python.exe -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar pip" }
-    .venv\Scripts\python.exe -m pip install -e ".[dev]"
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo crear .venv. Si hay un panel u otro comando del agente abierto, ciérralo con Ctrl+C en su terminal y repite" }
+    # Versiones exactas con su hash: pip rechaza cualquier archivo distinto al probado.
+    .venv\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias" }
+    .venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar el proyecto" }
     .venv\Scripts\python.exe -m playwright install chromium
     if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar Chromium para las pruebas del panel" }
 }

@@ -9,8 +9,10 @@ from urllib.parse import quote
 from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.gmail_client import GMAIL_ROOT, GmailClient, GmailError
-from monthly_close.outlook import Candidate, OutlookError
-from monthly_close.source_reader import checkpoint_key, parse_source
+from monthly_close.outlook import (
+    LIMIT_REACHED, STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
+)
+from monthly_close.source_reader import checkpoint_key, parse_source, sender_verified
 from shared.mail_api import gmail_decode, gmail_parts
 
 DEFAULT_ORIGIN = "mail.google.com"
@@ -26,7 +28,7 @@ QUERY_MARGIN = timedelta(days=1)
 # Part names and sizes only, three levels deep: no message text is downloaded.
 # shortcut: an attachment nested deeper is not seen; add a level if a bank nests more.
 _PART = "filename,body(attachmentId,size)"
-PARTS_FIELDS = f"id,payload(headers,{_PART},parts({_PART},parts({_PART},parts({_PART}))))"
+PARTS_FIELDS = f"id,internalDate,payload(headers,{_PART},parts({_PART},parts({_PART},parts({_PART}))))"
 
 
 def _received(message: dict) -> datetime:
@@ -130,8 +132,8 @@ class GmailSourceReader:
             return None
         try:
             subject = clean_text(_header(message, "Subject"), 300)
-        except ValueError as exc:
-            raise OutlookError("Asunto ausente o no valido en el resultado.") from exc
+        except ValueError:
+            subject = UNREADABLE_SUBJECT  # reading its source fails, and the scan queues it
         self._received[message["id"]] = _received(message).isoformat()
         return Candidate(message["id"], address, subject)
 
@@ -157,7 +159,7 @@ class GmailSourceReader:
             raise ValueError("El limite de filas debe ser positivo.")
         identifiers = list(self._ids(self._query(since)))
         if len(identifiers) > limit:
-            raise OutlookError("Limite total de filas alcanzado; recorrido parcial, no se omiten mensajes.")
+            raise OutlookError(LIMIT_REACHED)
         rows = sorted(self._candidates(identifiers, None), key=lambda item: item[0], reverse=True)
         authorized = 0
         stopped = False
@@ -231,17 +233,16 @@ class GmailSourceReader:
         if changes is None:
             latest = self._current_history()
             identifiers = list(self._ids(self._query(since)))
+            if len(identifiers) > limit:
+                raise OutlookError(LIMIT_REACHED)  # this listing is of approved senders only
         else:
             identifiers, latest = changes
-        if len(set(identifiers)) > limit:
-            raise OutlookError("Limite total de filas alcanzado; recorrido parcial, no se omiten mensajes.")
         rows = sorted(self._candidates(identifiers, since), key=lambda item: item[0])
-        authorized = 0
-        for _stamp, message in rows:
-            candidate = self._authorized(message)
-            if candidate is None:
-                continue
-            authorized += 1
+        candidates = [candidate for _stamp, row in rows if (candidate := self._authorized(row)) is not None]
+        authorized = len(candidates)
+        if authorized > limit:
+            raise OutlookError(LIMIT_REACHED)
+        for candidate in candidates:
             visit(candidate)
         save(HISTORY_KEY, latest)
         report = {"folder": "Gmail", "rows": len(rows), "authorized": authorized, "incremental": True}
@@ -284,13 +285,13 @@ class GmailSourceReader:
 
     def statement_files(
         self, sender: str, since: datetime, name_pattern, max_bytes: int,
-    ) -> Iterator[tuple[str, bytes]]:
+    ) -> Iterator[StatementFile]:
         """PDF statements attached by one exact approved sender, read into memory only.
 
         Same contract as the Outlook reader: messages are listed by that sender only and
         any other sender in the answer stops the run. Only part names and sizes are
         requested, and only attachments matching the statement pattern and size limit
-        are downloaded.
+        are downloaded. One the sender made unusable is given without content.
         """
         if not EMAIL.fullmatch(sender) or any(char in sender for char in "\"(){}"):
             raise ValueError("Remitente de extractos invalido.")
@@ -304,12 +305,22 @@ class GmailSourceReader:
             addresses = getaddresses([header]) if header else []
             if len(addresses) != 1 or addresses[0][1].strip().lower() != sender:
                 raise OutlookError("Gmail devolvio un correo de otro remitente al listar extractos.")
+            received = _received(message).isoformat()
+            verified = sender_verified([
+                str(item.get("value", "")) for item in message["payload"]["headers"]
+                if isinstance(item, dict) and str(item.get("name", "")).lower() == "authentication-results"
+            ], sender)
             for part in gmail_parts(message.get("payload") or {}):
                 name, body = part.get("filename"), part.get("body") or {}
                 if not isinstance(name, str) or not name_pattern.fullmatch(name):
                     continue
                 size, attachment_id = body.get("size"), body.get("attachmentId")
-                if type(size) is not int or not 0 < size <= max_bytes or not isinstance(attachment_id, str):
+                if type(size) is not int:
+                    raise OutlookError("Adjunto de extracto con tamano no verificable.")
+                if not 0 < size <= max_bytes:
+                    yield StatementFile(name, None, received, verified, STATEMENT_SIZE)
+                    continue
+                if not isinstance(attachment_id, str):
                     raise OutlookError("Adjunto de extracto con tamano no verificable.")
                 data = self.client.get_json(f"{url}/attachments/{quote(attachment_id, safe='')}").get("data")
                 if not isinstance(data, str):
@@ -319,8 +330,9 @@ class GmailSourceReader:
                 except ValueError as exc:
                     raise OutlookError("Contenido de extracto no valido.") from exc
                 if len(content) > max_bytes:
-                    raise OutlookError("Adjunto de extracto con tamano no verificable.")
-                yield name, content
+                    yield StatementFile(name, None, received, verified, STATEMENT_SIZE)
+                    continue
+                yield StatementFile(name, content, received, verified)
 
     def read(self, candidate: Candidate) -> Mail:
         data = self.client.get_json(
@@ -331,7 +343,10 @@ class GmailSourceReader:
             raise OutlookError("Gmail no devolvio el origen del aviso solicitado.")
         try:
             raw = gmail_decode(encoded)
-            text = raw.decode("utf-8")
         except ValueError as exc:
-            raise OutlookError("Origen no UTF-8 estricto; requiere revision manual.") from exc
+            raise OutlookError("Gmail devolvio un origen que no se puede decodificar.") from exc
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise MalformedNotice("Origen no UTF-8 estricto; requiere revision manual.") from exc
         return parse_source(text, candidate, self.origin)

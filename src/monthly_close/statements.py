@@ -19,7 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
-from monthly_close.domain import PRIMARY_OWNER
+from monthly_close.domain import PRIMARY_OWNER, UNVERIFIED_NOTE
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
 # Protección names its attachments "<id>_PensionVoluntaria_202610.pdf".
@@ -51,6 +51,8 @@ PRODUCTS = {
 # Statements that list every movement of a credit card.
 CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 100
+MAX_PDF_TEXT = 2_000_000
 # Protección's PDFs make pypdf warn about every embedded font (fontTools is not
 # installed). The text is read correctly; those warnings only flood the terminal.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -87,6 +89,7 @@ class Statement:
     withdrawals_minor: int | None = None
     returns_minor: int | None = None
     owner: str = PRIMARY_OWNER  # the owner of the mailbox the statement arrived in
+    verified: bool = True  # its e-mail passed the mailbox provider's DMARC check
     # The key the owner's identifiers are built with (Store.identity_key): it outlives a
     # change of owner key, so statements read again never import their lines twice.
     identity_key: str | None = None
@@ -134,8 +137,16 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(password):
             raise StatementError("La contraseña configurada no abre el extracto.")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise StatementError("El extracto tiene demasiadas páginas.")
         mode = "layout" if layout else "plain"
-        return "\n".join(page.extract_text(extraction_mode=mode) or "" for page in reader.pages)
+        pieces, size = [], 0
+        for page in reader.pages:
+            pieces.append(page.extract_text(extraction_mode=mode) or "")
+            size += len(pieces[-1])
+            if size > MAX_PDF_TEXT:
+                raise StatementError("El extracto tiene demasiado texto.")
+        return "\n".join(pieces)
     except StatementError:
         raise
     except PDF_READ_ERRORS as exc:
@@ -755,12 +766,12 @@ def names_merchant(line: str, merchant: str) -> bool:
 def find_twins(
     lines: list[tuple[Candidate, str]], rows: list[dict], used: set[str], owner: str,
 ) -> list[tuple[Candidate, str, str]]:
-    """Movements the statement shows only once but the panel has twice; the statement prevails.
+    """Purchases the panel may have twice: one from the statement and one it does not show.
 
     lines pairs each purchase the statement alone shows with the id it has (or will have)
     in the panel. A twin is another movement of the same owner and merchant within a few
-    days that matched no statement line: the same purchase recorded in another currency
-    or for another amount. Each line takes at most one twin, the closest in time.
+    days that matched no statement line: maybe the same purchase recorded in another
+    currency or amount, maybe another real one; a person decides. Each line takes at most one twin, the closest in time.
     Returns (line, its id, twin id).
     """
     free = [
@@ -817,6 +828,7 @@ def missing_event(candidate: Candidate, category: str, income_category: str) -> 
         "decision": None, "owner": statement.owner,
         "reason": f"Leído del extracto {PRODUCTS.get(statement.product, statement.product)} "
         f"*{statement.suffix}; no llegó por aviso. Confirma qué es.",
+        "note": None if statement.verified else UNVERIFIED_NOTE,
         **card,
     }
 
@@ -828,7 +840,7 @@ class Reconciliation:
     statements: list[Statement]
     matched: list[tuple[Candidate, str]]
     missing: list[Candidate]
-    # (statement line, its id in the panel, the other movement that duplicates it)
+    # (statement line, its id in the panel, the other movement that may duplicate it)
     twins: list[tuple[Candidate, str, str]] = field(default_factory=list)
 
     def checks(self) -> list[dict]:

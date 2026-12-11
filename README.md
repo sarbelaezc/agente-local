@@ -131,7 +131,10 @@ También puedes habilitarlo solo para la terminal actual con
 - **Uso.** `import` para leer y revisar; la tarea programada cierra cada mes el
   día 2 del mes siguiente a las 22:00. Los extractos se buscan en todos los buzones y cada uno
   se concilia con los movimientos de su titular. Cuando los extractos de todos los titulares
-  cuadran y no queda nada pendiente, el mes se marca solo como **Conciliado**. Si
+  cuadran y no queda nada pendiente, el mes se marca solo como **Conciliado**. Un
+  extracto que no se puede leer se omite entero, queda a la vista en «Avisos sin
+  extraer» y su mes no se concilia. Un correo cuyo remitente no pasa la comprobación
+  DMARC de tu proveedor se importa, pero sus movimientos quedan pendientes y marcados. Si
   aparece una tarjeta de crédito con un número nuevo, el panel pregunta si
   reemplaza a otra tarjeta o si es una tarjeta nueva. Los informes mensuales de
   Invesbot que dejes en `invesbot\<clave del titular>` (dentro de la

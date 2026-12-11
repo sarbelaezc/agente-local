@@ -4,7 +4,11 @@
       "Read(./.local/MonthlyCloseAgent/graph_token_cache.bin)",
       "Read(./.local/MonthlyCloseAgent/gmail_token_*.json)",
       "Read(./.local/MonthlyCloseAgent/gmail_client_secret.json)",
-      "Read(./.local/MailInvoiceAgent/graph_token_cache.bin)"
+      "Read(./.local/MailInvoiceAgent/graph_token_cache.bin)",
+      "Read(./.local/MailInvoiceAgent/gmail_token.json)",
+      "Read(./.local/MailInvoiceAgent/gmail_client_secret.json)",
+      "Read(./.local/secretos.yaml)",
+      "Read(./.local/red-local/*.key)"
     ]
   }
 }

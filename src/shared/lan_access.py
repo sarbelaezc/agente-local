@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -50,10 +51,14 @@ PRIVATE_NETWORKS = tuple(
 PANEL_PORTS = {"cierre": 8767, "facturas": 8768}
 SESSION_SECONDS = 12 * 3600
 CODE_SECONDS = 5 * 60
-# Failed codes allowed per run; then pairing stays closed until the panel restarts.
+# Failed codes allowed to one device per run; then it cannot pair until the panel restarts.
 MAX_FAILURES = 5
-# Codes a run may show; each one is announced in the terminal, so asking is limited too.
+# Codes one device may ask for; each one is announced in the terminal, so asking is limited too.
 MAX_CODES = 10
+# Codes a run may show in all, so a device that changes its address gets no more guesses.
+MAX_TOTAL_CODES = 100
+# Connections one device may hold open; a browser uses about six.
+MAX_CONNECTIONS = 16
 SOCKET_TIMEOUT = 30
 CA_NAME = "agente-local red de casa"
 
@@ -223,12 +228,18 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+UNSAFE_IN_COMMAND = frozenset('"$`\\\u201c\u201d\u201e')
+
+
 def clean_device_name(value: object) -> str:
     if not isinstance(value, str):
         raise LanError("Nombre de dispositivo inválido.")
     name = " ".join(value.split())
     if not 1 <= len(name) <= 40 or not name.isprintable():
         raise LanError("Escribe un nombre de dispositivo de 1 a 40 caracteres.")
+    # The terminal shows the name inside a PowerShell command to copy (devices -Revoke).
+    if name.startswith("-") or set(name) & UNSAFE_IN_COMMAND:
+        raise LanError("El nombre del dispositivo no puede empezar por guion ni llevar comillas dobles, $, ` o \\.")
     return name
 
 
@@ -323,26 +334,27 @@ class DeviceRegistry:
 
 
 class Pairing:
-    """One-time codes, shown only in this computer's terminal, that pair a device."""
+    """One-time codes, shown only in this computer's terminal, that pair a device.
+
+    Codes, attempts and the pending code are kept per network address, so a device that
+    spends its own never keeps another one from pairing.
+    """
 
     def __init__(self, announce: Callable[[str], None], clock: Callable[[], float] = _now) -> None:
         self._announce, self._clock = announce, clock
         self._lock = threading.Lock()
-        self._pending: tuple[str, str, str, float] | None = None  # name, client, code, expires
-        self.failures = 0
-        self.codes = 0
+        self._pending: dict[str, tuple[str, str, float]] = {}  # client -> name, code, expires
+        self._failures: Counter[str] = Counter()
+        self._codes: Counter[str] = Counter()
 
     def request(self, name: str, client: str, panel: str) -> None:
         with self._lock:
-            self._check_open()
-            now = self._clock()
-            if self._pending and self._pending[3] > now and self._pending[1] != client:
-                raise LanError("Otro dispositivo está emparejándose; espera unos minutos.")
-            if self.codes >= MAX_CODES:
+            self._check_open(client)
+            if self._codes[client] >= MAX_CODES or self._codes.total() >= MAX_TOTAL_CODES:
                 raise LanError("Ya se pidieron demasiados códigos; reinicia el panel en el computador.")
-            self.codes += 1
+            self._codes[client] += 1
             code = f"{secrets.randbelow(10**8):08d}"
-            self._pending = (name, client, code, now + CODE_SECONDS)
+            self._pending[client] = (name, code, self._clock() + CODE_SECONDS)
         self._announce(
             f"El dispositivo «{name}» ({client}) pide entrar al panel de {panel}. "
             f"Código: {code[:4]} {code[4:]} (vence en {CODE_SECONDS // 60} minutos). "
@@ -352,32 +364,33 @@ class Pairing:
     def confirm(self, code: object, client: str) -> str:
         """The paired device's name for a correct code from the client that asked for it.
 
-        Only a wrong guess at a code pending for this client uses an attempt: otherwise any
-        device of the network could close pairing without ever having asked for a code.
-        A success starts the attempts again.
+        Only a wrong guess at a code pending for this client uses an attempt. A success
+        starts its attempts again.
         """
         with self._lock:
-            self._check_open()
-            pending = self._pending
-            if pending is None or pending[3] <= self._clock() or pending[1] != client:
+            self._check_open(client)
+            pending = self._pending.get(client)
+            if pending is None or pending[2] <= self._clock():
                 raise LanError("No hay un código vigente para este dispositivo: pide uno nuevo.")
             typed = "".join(code.split()) if isinstance(code, str) else ""
-            if not secrets.compare_digest(typed.encode(), pending[2].encode()):
-                self.failures += 1
-                left = MAX_FAILURES - self.failures
+            if not secrets.compare_digest(typed.encode(), pending[1].encode()):
+                self._failures[client] += 1
+                left = MAX_FAILURES - self._failures[client]
                 if left <= 0:
-                    self._pending = None
-                    self._announce("Emparejamiento bloqueado por códigos fallidos; reinicia el panel para volver a intentarlo.")
-                    self._check_open()
+                    del self._pending[client]
+                    self._announce(
+                        f"Emparejamiento bloqueado para {client} por códigos fallidos; "
+                        "reinicia el panel para volver a intentarlo."
+                    )
+                    self._check_open(client)
                 attempts = "queda 1 intento" if left == 1 else f"quedan {left} intentos"
                 self._announce(f"Código fallido para «{pending[0]}» ({client}): {attempts}.")
                 raise LanError(f"Código incorrecto. Te {attempts}.")
-            self._pending = None
-            self.failures = 0
+            del self._pending[client], self._failures[client]
             return pending[0]
 
-    def _check_open(self) -> None:
-        if self.failures >= MAX_FAILURES:
+    def _check_open(self, client: str) -> None:
+        if self._failures[client] >= MAX_FAILURES:
             raise LanError("Emparejamiento bloqueado por códigos fallidos; reinicia el panel en el computador.")
 
 
@@ -392,6 +405,8 @@ class _TlsServer(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], handler, context: ssl.SSLContext, lan: LanAccess) -> None:
         self.context, self.lan_access = context, lan
+        self._open: Counter[str] = Counter()
+        self._open_lock = threading.Lock()
         super().__init__(address, handler)
 
     def server_bind(self) -> None:
@@ -402,6 +417,23 @@ class _TlsServer(ThreadingHTTPServer):
             raise LanError("La dirección del servidor HTTPS no es válida.")
         self.server_name = address[0]
         self.server_port = address[1]
+
+    def verify_request(self, request, client_address) -> bool:
+        """Refuse a device that already holds too many connections; each one takes a thread."""
+        with self._open_lock:
+            return self._open[client_address[0]] < MAX_CONNECTIONS
+
+    def process_request(self, request, client_address) -> None:
+        with self._open_lock:
+            self._open[client_address[0]] += 1
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._open_lock:
+                self._open[client_address[0]] -= 1
 
     def finish_request(self, request, client_address) -> None:
         if not isinstance(request, socket.socket):

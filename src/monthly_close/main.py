@@ -32,9 +32,9 @@ from monthly_close import credit_ledger
 from monthly_close import invesbot
 from monthly_close import statements as statements_module
 from monthly_close.domain import (
-    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, configure_owners, received_local,
+    EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, configure_owners, received_local,
 )
-from monthly_close.extraction import TOO_LONG, EvidenceError, extract, income_category
+from monthly_close.extraction import TOO_LONG, EvidenceError, Mail, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
 from monthly_close.runtime_config import load_household, load_merchant_aliases, open_store, runtime
@@ -46,8 +46,9 @@ from monthly_close.mailboxes import (
     Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
 from shared.run_log import console, detail, report_stop, run_log
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import Candidate, MalformedNotice, OutlookError, StatementFile
 from monthly_close.server import create_server
+from monthly_close.source_reader import unreadable_id
 from monthly_close.store import Store
 
 
@@ -357,28 +358,45 @@ def _scan_mailbox(
         sort_keys=True, ensure_ascii=False,
     ).encode()).hexdigest()
     failed_ids: set[str] = set()
+    unverified_ids: set[str] = set()
     clear_progress = _ClearProgress(progress)
     extraction_log = logging.getLogger("monthly_close.extraction")
     extraction_log.addFilter(clear_progress)
     try:
         reports = _walk(
             store, data_dir, settings, box, box.preferences(preferences), start, end,
-            mode, model, scope, failed_ids, progress,
+            mode, model, scope, failed_ids, unverified_ids, progress,
         )
     finally:
         progress.clear()
         extraction_log.removeFilter(clear_progress)
     _report(store, scope, reports, failed_ids, mode.read_only)
+    if unverified_ids:
+        attention(
+            f"{len(unverified_ids)} aviso(s) de {box.name} importados sin verificar su remitente (DMARC). "
+            "Sus movimientos quedan pendientes y marcados en Decision."
+        )
     return reports
+
+
+def flag_unverified(mail: Mail, proposals: list[dict]) -> list[dict]:
+    """Proposals of a notice whose sender was not verified: kept, marked and left for a person."""
+    if mail.verified:
+        return proposals
+    return [
+        {**event, "decision": None, "note": " · ".join(filter(None, [event.get("note"), UNVERIFIED_NOTE]))}
+        for event in proposals
+    ]
 
 
 def _walk(
     store: Store, data_dir: Path, settings: dict, box: Mailbox, preferences: Preferences,
     start: date, end: date, mode: ScanMode, model,
-    scope: str, failed_ids: set[str], progress: Progress,
+    scope: str, failed_ids: set[str], unverified_ids: set[str], progress: Progress,
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
+    queued_before = set() if read_only else {row["message_id"] for row in store.queued_failures()}
     ollama_warned = False
 
     @functools.cache
@@ -414,9 +432,9 @@ def _walk(
                 return
             checkpoint = reader.checkpoint_key(candidate)
             status = store.scan_status(scope, checkpoint)
+            stamp = getattr(reader, "_received", {}).get(candidate.item_id)
             if status == "complete":
                 # Resumed runs skip finished notices; show their date when the reader knows it.
-                stamp = getattr(reader, "_received", {}).get(candidate.item_id)
                 if isinstance(stamp, str):
                     progress.update(
                         getattr(reader, "active_folder", None),
@@ -427,8 +445,36 @@ def _walk(
                 progress.clear()
                 print("Reintentando aviso pendiente desde el punto de reanudacion.", flush=True)
             store.scan_checkpoint(scope, checkpoint, "pending")
-            mail = reader.read(candidate)
+            unread_id = unreadable_id(box.origin, candidate, stamp) if isinstance(stamp, str) else None
+            unreadable = None
+            try:
+                mail = reader.read(candidate)
+            except MalformedNotice as exc:
+                if unread_id is None:
+                    raise  # without a date it cannot be placed in a month nor found again
+                unreadable = exc
+                mail = Mail(unread_id, candidate.sender, candidate.subject, stamp, "")
             local_day = received_local(mail.received, preferences.timezone).date()
+
+            def settle() -> None:
+                """Forget the entry this notice left in the queue while it could not be read."""
+                if unreadable is None and unread_id in queued_before:
+                    store.forget_failure(unread_id)
+
+            def queue(field: str, reason: str) -> None:
+                folder = " / ".join(reader.active_folder or ())
+                store.record_extraction_failure(
+                    mail.id, mail.sender, mail.subject, mail.received, local_day.isoformat(), folder, field,
+                )
+                failed_ids.add(mail.id)
+                settle()
+                detail(
+                    f"Aviso pendiente de revision ({reason}); sin importar movimientos: " + json.dumps({
+                        "carpeta": folder, "remitente": mail.sender,
+                        "asunto": mail.subject, "fecha": mail.received, "campo": field,
+                    }, ensure_ascii=True),
+                )
+
             progress.update(
                 getattr(reader, "active_folder", None), local_day, counted=start <= local_day < end,
             )
@@ -442,11 +488,15 @@ def _walk(
                 return
             if mail.id in failed_ids:
                 return
-            if mail.id in received_ids or (store.seen(mail.id) and not (
+            if any(known in received_ids or (store.seen(known) and not (
                 # Notices read before that left no movement, such as income once discarded.
-                reprocess_empty and store.processed_without_events(mail.id)
-            )):
+                reprocess_empty and store.processed_without_events(known)
+            )) for known in filter(None, (mail.id, mail.claimed_id))):
+                settle()
                 store.scan_checkpoint(scope, checkpoint, "complete")
+                return
+            if unreadable is not None:
+                queue("unreadable", f"no se puede leer: {unreadable}")
                 return
             assert model is not None
             context = CaseContext(
@@ -458,6 +508,7 @@ def _walk(
             outcome = Expected("error", None, [])
             local_model_failed = False
             extraction_calls = None
+            proposals: list[dict] | None = None
             try:
                 proposals = extract(
                     mail, preferences, recorder or model, context.own_accounts, context.known_credits,
@@ -480,20 +531,15 @@ def _walk(
                 ])
             except EvidenceError as exc:
                 outcome = Expected("queued", exc.field, [])
-                folder = " / ".join(reader.active_folder or ())
-                store.record_extraction_failure(
-                    mail.id, mail.sender, mail.subject, mail.received,
-                    local_day.isoformat(), folder, exc.field,
+                queue(
+                    exc.field,
+                    "no cabe en la ventana del modelo" if exc.field == TOO_LONG else "evidencia no literal",
                 )
-                failed_ids.add(mail.id)
-                detail(
-                    "Aviso pendiente de revision ("
-                    + ("no cabe en la ventana del modelo" if exc.field == TOO_LONG else "evidencia no literal")
-                    + "); sin importar movimientos: " + json.dumps({
-                        "carpeta": folder, "remitente": mail.sender,
-                        "asunto": mail.subject, "fecha": mail.received, "campo": exc.field,
-                    }, ensure_ascii=True),
-                )
+                return
+            except ValueError as exc:
+                if proposals is not None:
+                    raise  # the notice was read; what failed afterwards is not its content
+                queue("invalid", f"no pasa la validacion: {exc}")
                 return
             except LocalModelError:
                 # Ollama failing is not a property of the notice: a case saved now would spoil the reference.
@@ -507,11 +553,16 @@ def _walk(
                     write_case(real_dir(data_dir), Case(
                         mail.id, "real", False, "", box.owner, mail, context, outcome,
                     ))
-            store.import_message(mail.id, proposals, reprocess=reprocess_empty, owner=box.owner)
+            store.import_message(
+                mail.id, flag_unverified(mail, proposals), reprocess=reprocess_empty, owner=box.owner,
+            )
+            if proposals and not mail.verified:
+                unverified_ids.add(mail.id)
             if suggestions:
                 # Kept so the panel can say where each proposed category came from.
                 store.save_category_suggestions(suggestions, replace=False)
             received_ids.add(mail.id)
+            settle()
             store.scan_checkpoint(scope, checkpoint, "complete")
 
         since = datetime.combine(start, datetime.min.time(), ZoneInfo(preferences.timezone))
@@ -536,6 +587,8 @@ def _walk(
 # Received header and list timestamps of the same notice differ by seconds; this
 # window finds it again without reading a day's worth of alerts.
 QUEUE_WINDOW = timedelta(minutes=15)
+# Queue entries of statements that could not be read; the rest are notices.
+STATEMENT_FIELD = "statement"
 
 
 def _retry_queue(store: Store, reader, visit, failed_ids: set[str]) -> int:
@@ -547,6 +600,8 @@ def _retry_queue(store: Store, reader, visit, failed_ids: set[str]) -> int:
     """
     retried = 0
     for failure in store.queued_failures():
+        if failure["field"] == STATEMENT_FIELD:
+            continue  # the reconciliation reads every statement again
         if failure["message_id"] in failed_ids or failure["sender"] not in reader.approved_senders:
             continue
         received = datetime.fromisoformat(failure["received"])
@@ -623,7 +678,7 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
             "Sin Ollama ni importacion. El escaneo general sigue bloqueado."
         )
         return
-    if store.seen(mail.id):
+    if store.seen(mail.id) or (mail.claimed_id and store.seen(mail.claimed_id)):
         print("Piloto: aviso ya importado; se conservan las decisiones existentes.")
         return
     model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
@@ -631,7 +686,7 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
         mail, preferences, model, store.own_account_suffixes(PRIMARY_OWNER),
         card_accounts=card_accounts(store, PRIMARY_OWNER, preferences),
     )
-    store.import_message(mail.id, proposals)
+    store.import_message(mail.id, flag_unverified(mail, proposals))
     for month in {event["day"][:7] for event in proposals}:
         store.coverage(month, "partial", "Piloto de un solo aviso; no representa el gasto del mes.")
     print(
@@ -674,34 +729,66 @@ def reconcile_statements(
 ) -> dict:
     """Read the statements of every mailbox in memory, reconcile them and import what only they show.
 
-    Each statement belongs to the owner of the mailbox it arrived in. Any statement that
-    cannot be read exactly stops the run: nothing is imported from a partial reading.
+    Each statement belongs to the owner of the mailbox it arrived in. One that cannot be
+    read exactly is left out whole and queued for review, which keeps its month
+    unreconciled: whoever can send a message must not be able to stop every run.
     """
     config = statement_settings()
     since = datetime.combine(start - timedelta(days=31), datetime.min.time(), ZoneInfo(preferences.timezone))
     found: dict[str, statements_module.Statement] = {}
-    owners: dict[tuple, str] = {}  # whose mailbox each numbered product's statement came from
+    read: list[tuple[statements_module.Statement, Mailbox, str, StatementFile]] = []
+    unreadable: set[str] = set()
+    unverified = 0
     for box in load_mailboxes(settings):
         with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
             for sender in config["approved_senders"]:
-                for name, content in reader.statement_files(
+                for file in reader.statement_files(
                     sender, since, statements_module.STATEMENT_NAME, statements_module.MAX_PDF_BYTES,
                 ):
-                    statement = _read_statement(
-                        name, content, config["passwords"], start, box, store.identity_key(box.owner),
-                    )
-                    if statement is None:
-                        continue
-                    key = (statement.product, statement.suffix, statement.period_end)
-                    known = owners.setdefault(key, statement.owner) if statement.suffix else statement.owner
-                    if known != statement.owner:
-                        # A shared product would count twice or for the wrong person.
-                        raise ValueError(
-                            f"El extracto {statement.product} *{statement.suffix} con corte "
-                            f"{statement.period_end.isoformat()} llega a los buzones de {known} y "
-                            f"{statement.owner}; no se sabe de quien es. Detenido sin importar."
+                    try:
+                        statement = _read_statement(
+                            file, config["passwords"], start, box, store.identity_key(box.owner),
                         )
-                    found.setdefault(statement.identity, statement)
+                    except statements_module.StatementError as exc:
+                        unreadable.add(_queue_statement(store, box, sender, file, exc, preferences.timezone))
+                        continue
+                    if statement is not None:
+                        read.append((statement, box, sender, file))
+    # Whose mailboxes each numbered product's statement came to, apart for verified senders.
+    owners: dict[tuple, set[str]] = {}
+    for statement, *_ in read:
+        owners.setdefault((statement.verified, *_numbered(statement)), set()).add(statement.owner)
+    for statement, box, sender, file in read:
+        key = _numbered(statement)
+        claimed = {statement.owner} | (owners.get((True, *key)) or owners[(False, *key)])
+        if statement.suffix and len(claimed) > 1:
+            # A shared product would count twice or for the wrong person.
+            problem = (
+                f"El extracto {statement.product} *{statement.suffix} con corte "
+                f"{statement.period_end.isoformat()} llega a los buzones de {' y '.join(sorted(claimed))}"
+            )
+            if statement.verified:
+                raise ValueError(f"{problem}; no se sabe de quien es. Detenido sin importar.")
+            # Anyone can send one that fails DMARC: it waits for a person and never stops the run.
+            unreadable.add(_queue_statement(
+                store, box, sender, file,
+                f"{problem}; el de {statement.owner} no tiene el remitente verificado (DMARC).", preferences.timezone,
+            ))
+            continue
+        unverified += not statement.verified
+        kept = found.get(statement.identity)
+        if kept is None or (statement.verified and not kept.verified):
+            found[statement.identity] = statement
+    for failure in store.queued_failures():
+        if failure["field"] == STATEMENT_FIELD and failure["message_id"] not in unreadable and (
+            datetime.fromisoformat(failure["received"]) >= since
+        ):
+            store.forget_failure(failure["message_id"])  # it can be read now, or its e-mail is gone
+    if unverified:
+        attention(
+            f"{unverified} extracto(s) leidos sin verificar su remitente (DMARC). "
+            "Los movimientos que solo estan en ellos quedan pendientes y marcados en Decision."
+        )
     drop_register_movements(found.values(), credit_ledger.load_configs(), store.register_ends())
     report = statements_module.reconcile(list(found.values()), store.state()["transactions"], start)
     events = [
@@ -710,7 +797,10 @@ def reconcile_statements(
         )
         for candidate in report.missing
     ]
-    twins = [(line_id, twin_id) for _, line_id, twin_id in report.twins]
+    # A statement whose sender was not verified never decides or changes other movements.
+    twins = store.new_twins(
+        [(line_id, twin_id) for line, line_id, twin_id in report.twins if line.statement.verified],
+    )
     proposals: dict[str, dict] = {}
     if any(event["kind"] == "purchase" for event in events):
         model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
@@ -722,7 +812,8 @@ def reconcile_statements(
             attention("Ollama no respondio: las categorias se sugirieron solo con tus reglas y decisiones anteriores.")
     cards = [
         (row_id, candidate.statement.product, candidate.statement.suffix)
-        for candidate, row_id in report.matched if candidate.statement.product in statements_module.CARD_PRODUCTS
+        for candidate, row_id in report.matched
+        if candidate.statement.verified and candidate.statement.product in statements_module.CARD_PRODUCTS
     ]
     imported = store.record_statements(report.checks(), events, twins, cards)
     if proposals:
@@ -737,6 +828,11 @@ def reconcile_statements(
         "reclassified": reclassified,
         "categories_proposed": proposed,
     }
+
+
+def _numbered(statement: statements_module.Statement) -> tuple[str, str, date]:
+    """The product and cut a statement is of, whoever received it."""
+    return statement.product, statement.suffix, statement.period_end
 
 
 def drop_register_movements(
@@ -755,16 +851,38 @@ def drop_register_movements(
             statement.movements = []
 
 
+def _queue_statement(
+    store: Store, box: Mailbox, sender: str, file: StatementFile, problem: Exception | str, timezone: str,
+) -> str:
+    """Queue a statement that cannot be read or trusted, in the month its name gives; returns its queue id."""
+    queue_id = unreadable_id(box.origin, Candidate("", sender, file.name), file.received)
+    if store.seen(queue_id):
+        detail(f"Extracto ya descartado en Decision: {problem}")
+        return queue_id
+    received = received_local(file.received, timezone).date()
+    period = statements_module.identify(file.name)[1]
+    try:
+        day = min(date(int(period[:4]), int(period[4:]), 1), received)
+    except ValueError:
+        day = received
+    store.record_extraction_failure(
+        queue_id, sender, file.name, file.received, day.isoformat(), box.name, STATEMENT_FIELD,
+    )
+    attention(f"{problem} Se omite; su mes queda sin conciliar. Revisalo en Decision.")
+    return queue_id
+
+
 def _read_statement(
-    name: str, content: bytes, passwords: dict[str, str], start: date, box: Mailbox,
+    file: StatementFile, passwords: dict[str, str], start: date, box: Mailbox,
     identity_key: str | None = None,
 ) -> statements_module.Statement | None:
     """One statement attachment of a mailbox, or None when it is not a statement to reconcile.
 
     It opens only with the password of the mailbox's owner: a statement of another
-    person in that mailbox stops the run instead of being counted as the owner's.
+    person in that mailbox is never counted as the owner's. A StatementError speaks of
+    this statement alone; a missing password is the configuration's and stops the run.
     """
-    found_name = statements_module.identify(name)
+    found_name = statements_module.identify(file.name)
     if found_name is None:
         return None
     product, period = found_name
@@ -772,17 +890,21 @@ def _read_statement(
         return None
     if box.owner not in passwords:
         raise ValueError(f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name}).")
+    if file.content is None:
+        raise statements_module.StatementError(f"Extracto {product} {period} del buzon {box.name}: {file.problem}")
     try:
         statement = statements_module.parse(
             product, period,
-            statements_module.decrypt_text(content, passwords[box.owner], layout=product == "CTA_AHORROS"),
+            statements_module.decrypt_text(file.content, passwords[box.owner], layout=product == "CTA_AHORROS"),
         )
-    except statements_module.StatementError as exc:
-        raise ValueError(
-            f"Extracto {product} {period} del buzon {box.name}: {exc} Se probo solo la de {box.owner}: "
+    except (ValueError, LookupError) as exc:  # also a date or a row the layout does not have
+        reason = exc if isinstance(exc, statements_module.StatementError) else "Formato no reconocido."
+        raise statements_module.StatementError(
+            f"Extracto {product} {period} del buzon {box.name}: {reason} Se probo solo la de {box.owner}: "
             "si el extracto es de otra persona, no se cuenta como suyo."
         ) from exc
     statement.owner = box.owner
+    statement.verified = file.verified
     statement.identity_key = identity_key
     return statement
 
@@ -944,13 +1066,13 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
         detail(
             f"Extractos: {result['statements']} leidos desde {since.isoformat()}; {result['matched']} coinciden con "
             f"los avisos; {result['imported']} importados como pendientes; "
-            f"{result['duplicates']} duplicados marcados No cuenta."
+            f"{result['duplicates']} posibles duplicados por revisar."
         )
         print(f"Extractos: {result['statements']} leidos.", flush=True)
         if result["imported"]:
             attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
         if result["duplicates"]:
-            attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
+            attention(f"{result['duplicates']} compras del extracto se parecen a otra ya registrada; revisalas en Decision.")
     configs = credit_ledger.load_configs()
     if configs:
         _report_credits(import_credit_ledgers(store, data_dir, preferences, configs))

@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 
 from builders import movement
 from tests.page_checks import assert_readable, in_both_themes
+from monthly_close.domain import MODEL_DOUBT_NOTE
 from monthly_close.store import Store
 
 
@@ -290,6 +291,23 @@ def test_usd_decision_requires_manual_rate_and_updates_cop_reports(dashboard):
     assert "12,34" in history.inner_text()
     assert re.search(r"51[.\s]?834,17", history.inner_text())
     assert history.get_by_label(re.compile("Tasa estimada COP por USD")).input_value() == "4200.50"
+
+
+def test_what_the_model_read_as_no_expense_waits_with_its_note_and_every_option(dashboard):
+    page, store, month, _ = dashboard
+    store.import_message("doubt", [movement(
+        "doubt", "PAGO DUDOSO", message_id="doubt", day=f"{month}-07", kind="unknown", note=MODEL_DOUBT_NOTE,
+    )])
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    page.get_by_role("tab", name=re.compile("Decisi")).click()
+    card = page.locator("#pending-list .decision-card").filter(has_text="PAGO DUDOSO")
+    assert MODEL_DOUBT_NOTE in card.inner_text()
+    for option in ("Gasto personal", "No cuenta"):
+        expect(card.get_by_role("button", name=option, exact=True)).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith("/api/decision")):
+        card.get_by_role("button", name="Abono de tercero", exact=True).click()
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["doubt"] == "third_party_payment"
 
 
 def test_a_copied_third_party_payment_asks_first_and_the_between_mark_says_it_does_not_decide(dashboard):

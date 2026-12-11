@@ -59,7 +59,7 @@ class OllamaJsonModel:
         properties["currency"]["enum"] = [currency]
         # Constrain explicitly marked amounts without rewriting the source evidence.
         amounts = sorted(set(re.findall(
-            rf"(?<!\w)(?:{re.escape(currency)}[ \t]*[$€£]?[ \t]*"
+            rf"(?<!\w)(?:{re.escape(currency)}[ \t]*(?:[$€£][ \t]*)?"
             r"|US[ \t]*\$[ \t]*|[$€£][ \t]*)\d+(?:[.,]\d+|[ \t]\d{3})*(?!\d)",
             context["untrusted_email"],
         )))

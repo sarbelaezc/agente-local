@@ -15,11 +15,11 @@ from pypdf import PdfWriter
 from builders import statement_line
 from monthly_close import main as app
 from monthly_close import statements as st
-from monthly_close.domain import Preferences
+from monthly_close.domain import UNVERIFIED_NOTE, Preferences
 from monthly_close.extraction import Mail, extract
 from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.graph_reader import GraphSourceReader
-from monthly_close.outlook import OutlookError
+from monthly_close.outlook import OutlookError, StatementFile
 from monthly_close.rule_suggestions import CategoryHistory, propose_purchase_categories
 from monthly_close.store import DUPLICATE_NOTE, Store
 from shared.config import secrets_path
@@ -127,7 +127,7 @@ def test_only_the_savings_statement_is_read_in_layout_mode(monkeypatch, tmp_path
     box = app.load_mailboxes({})[0]
     for name in ("Extracto_1_202603_CTA_AHORROS_0001.pdf", "Extracto_1_202603_TARJETA_AMEX_0002.pdf"):
         with pytest.raises(ValueError):
-            app._read_statement(name, name.encode(), {"titular1": "clave"}, date(2026, 1, 1), box)
+            app._read_statement(StatementFile(name, name.encode(), RECEIVED), {"titular1": "clave"}, date(2026, 1, 1), box)
     assert modes == [("Extracto_1_202603_CTA_AHORROS_0001.pdf", True), ("Extracto_1_202603_TARJETA_AMEX_0002.pdf", False)]
 
 
@@ -260,7 +260,7 @@ def test_a_purchase_the_statement_shows_once_in_another_currency_is_a_duplicate(
     ]
 
 
-def test_the_statement_prevails_over_its_duplicate_now_and_for_lines_imported_before(store):
+def test_a_purchase_like_one_of_the_statement_waits_for_a_person_and_is_asked_once(store):
     card = st.parse("TARJETA_MASTERCARD", "202601", CARD)
     # The line was imported by an earlier run, before duplicates were looked for.
     first = st.reconcile([card], [], date(2026, 1, 1))
@@ -270,19 +270,26 @@ def test_the_statement_prevails_over_its_duplicate_now_and_for_lines_imported_be
     again = st.reconcile([card], store.state()["transactions"], date(2026, 1, 1))
     line = st.line_id(next(c for c in first.missing if c.movement.currency == "USD"))
     assert [(found, twin) for _, found, twin in again.twins] == [(line, "dup")]
-    store.record_statements(again.checks(), [], [(found, twin) for _, found, twin in again.twins])
+    pairs = [(found, twin) for _, found, twin in again.twins]
+    assert store.new_twins(pairs) == pairs
+    store.record_statements(again.checks(), [], pairs)
     rows = {row["id"]: row for row in store.state()["transactions"]}
-    assert (rows["dup"]["decision"], rows["dup"]["amount_minor"]) == ("exclude", 4567800)
-    assert rows["dup"]["note"].startswith("Duplicado: el extracto muestra esta compra una vez, 12,34 USD")
-    # The statement line takes the decision already given to the same purchase.
-    assert (rows[line]["decision"], rows[line]["category"], rows[line]["currency"]) == ("personal", "Compras", "USD")
-    # In pesos it stays what was recorded: the rate is the one those pesos imply.
-    assert (rows[line]["exchange_rate"], rows[line]["cop_amount_minor"]) == ("3701.620746", 4567800)
-    with store.connect() as db:
-        actions = {row[0] for row in db.execute("SELECT action FROM audit")}
-    assert {"statement-duplicate", "decision-statement-twin"} <= actions
-    # Once settled, a new run finds nothing more.
-    assert st.reconcile([card], store.state()["transactions"], date(2026, 1, 1)).twins == []
+    # Nothing is decided: the purchase keeps its decision and the statement line waits.
+    assert (rows["dup"]["decision"], rows["dup"]["amount_minor"]) == ("personal", 4567800)
+    assert (rows[line]["decision"], rows[line]["currency"]) == (None, "USD")
+    assert rows["dup"]["note"].startswith("Posible duplicado de la compra del extracto, 12,34 USD")
+    assert rows[line]["note"].startswith("Posible duplicado de la compra que no está en el extracto, 45.678,00 COP")
+    # No rule decides it either.
+    store.add_rule("SERVICIO FICTICIO", "Compras", "personal")
+    assert {row["id"]: row for row in store.state()["transactions"]}[line]["decision"] is None
+    # A later run does not ask about the same pair again.
+    assert store.new_twins(pairs) == []
+
+
+def test_a_statement_line_left_out_by_a_person_is_not_asked_about(store):
+    store.import_message("m", [purchase("line", "2026-01-08", 100, "TIENDA"), purchase("twin", "2026-01-08", 200, "TIENDA")])
+    store.decide("line", "exclude")
+    assert store.new_twins([("line", "twin")]) == []
 
 
 def test_statement_movements_enter_pending_audited_and_only_once(store):
@@ -339,6 +346,24 @@ def test_encrypted_pdf_is_read_in_memory_with_the_password():
         st.decrypt_text(buffer.getvalue(), "otra")
 
 
+def test_a_statement_with_too_many_pages_or_too_much_text_is_refused(monkeypatch):
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(100, 100)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 2)
+    with pytest.raises(st.StatementError, match="páginas"):
+        st.decrypt_text(buffer.getvalue(), "")
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 3)
+    monkeypatch.setattr(st, "MAX_PDF_TEXT", -1)
+    with pytest.raises(st.StatementError, match="texto"):
+        st.decrypt_text(buffer.getvalue(), "")
+
+
+RECEIVED = "2026-02-01T00:00:00+00:00"
+
+
 class FakeClient:
     def __init__(self, sender: str):
         self.sender = sender
@@ -359,7 +384,7 @@ def test_statement_files_only_come_from_the_approved_sender():
     since = datetime(2026, 1, 1, tzinfo=timezone.utc)
     reader = GraphSourceReader(FakeClient("banco@example.test"), ["avisos@example.test"])
     files = list(reader.statement_files("banco@example.test", since, st.FILE_NAME, st.MAX_PDF_BYTES))
-    assert files == [("Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf", b"%PDF")]
+    assert files == [StatementFile("Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf", b"%PDF", RECEIVED, False)]
     other = GraphSourceReader(FakeClient("otro@example.test"), ["avisos@example.test"])
     with pytest.raises(OutlookError, match="otro remitente"):
         list(other.statement_files("banco@example.test", since, st.FILE_NAME, st.MAX_PDF_BYTES))
@@ -379,7 +404,7 @@ class FakeGmailStatements:
         if url.endswith("/attachments/att-1"):
             return {"data": self.data}
         assert params["format"] == "full" and "data" not in params["fields"]  # never the message text
-        return {"id": "g1", "payload": {
+        return {"id": "g1", "internalDate": "1769904000000", "payload": {
             "headers": [{"name": "From", "value": f"Banco <{self.sender}>"}],
             "parts": [{"filename": "", "body": {"size": 10}, "parts": [
                 {"filename": "Extracto_1_202601_TARJETA_VISA_0002.pdf", "body": {"attachmentId": "att-1", "size": self.size}},
@@ -393,14 +418,14 @@ def test_gmail_statement_files_only_come_from_the_approved_sender():
     client = FakeGmailStatements("banco@example.test")
     reader = GmailSourceReader(client, ["avisos@example.test"])
     files = list(reader.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
-    assert files == [("Extracto_1_202601_TARJETA_VISA_0002.pdf", b"%PDF")]
+    assert files == [StatementFile("Extracto_1_202601_TARJETA_VISA_0002.pdf", b"%PDF", RECEIVED, False)]
     assert not any(url.endswith("att-2") for url in client.urls)  # other attachments are not downloaded
     other = GmailSourceReader(FakeGmailStatements("otro@example.test"), ["avisos@example.test"])
     with pytest.raises(OutlookError, match="otro remitente"):
         list(other.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
     large = GmailSourceReader(FakeGmailStatements("banco@example.test", size=st.MAX_PDF_BYTES + 1), ["avisos@example.test"])
-    with pytest.raises(OutlookError, match="tamano"):
-        list(large.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
+    [left_out] = large.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES)
+    assert left_out.content is None and "demasiado grande" in left_out.problem
 
 
 @pytest.mark.parametrize(("sender", "since", "data", "limit", "error", "message"), [
@@ -408,13 +433,20 @@ def test_gmail_statement_files_only_come_from_the_approved_sender():
     ("banco@example.test", datetime(2026, 1, 1), "JVBERg", 10, ValueError, "zona horaria"),
     ("banco@example.test", datetime(2026, 1, 1, tzinfo=timezone.utc), None, 10, OutlookError, "no reconocido"),
     ("banco@example.test", datetime(2026, 1, 1, tzinfo=timezone.utc), "J", 10, OutlookError, "no valido"),
-    # The declared size fits, the downloaded content does not.
-    ("banco@example.test", datetime(2026, 1, 1, tzinfo=timezone.utc), "JVBERi0xLjcK", 4, OutlookError, "tamano"),
 ])
 def test_gmail_statement_files_refuse_what_cannot_be_verified(sender, since, data, limit, error, message):
     reader = GmailSourceReader(FakeGmailStatements("banco@example.test", data=data), ["avisos@example.test"])
     with pytest.raises(error, match=message):
         list(reader.statement_files(sender, since, st.STATEMENT_NAME, limit))
+
+
+def test_gmail_statement_larger_than_it_declares_is_left_out():
+    client = FakeGmailStatements("banco@example.test", data="JVBERi0xLjcK")
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    [file] = GmailSourceReader(client, ["avisos@example.test"]).statement_files(
+        "banco@example.test", since, st.STATEMENT_NAME, 4,
+    )
+    assert file.content is None and file.problem
 
 
 TWO_MAILBOXES = {"mailboxes": [
@@ -425,12 +457,13 @@ TWO_MAILBOXES = {"mailboxes": [
 
 def run_reconcile(
     store, tmp_path, preferences, monkeypatch, texts, settings=None, by_mailbox=None, opens=None,
-    tried=None, model=None,
+    tried=None, model=None, files=None,
 ):
     """Reconcile with fake mailboxes; by_mailbox gives each mailbox its own attachment names.
 
     opens maps an attachment name to the only password that opens it; tried records
-    which password each attachment was opened with, when given.
+    which password each attachment was opened with, when given; files replaces the
+    attachment a name gives.
     """
     update_close(statement_senders=["banco@example.test"])
     write_secrets({"titular1": "clave-titular1", "titular2": "clave-titular2"})
@@ -442,7 +475,7 @@ def run_reconcile(
 
         def statement_files(self, sender, since, pattern, limit):
             for name in self.names:
-                yield name, name.encode()
+                yield (files or {}).get(name) or StatementFile(name, name.encode(), RECEIVED)
 
     @contextmanager
     def fake_source(data_dir, settings, senders, box=None):
@@ -523,15 +556,18 @@ def test_a_statement_in_two_owners_mailboxes_stops_without_importing(store, tmp_
     assert store.state()["transactions"] == [] and store.state()["statement_checks"] == []
 
 
-def test_a_statement_that_does_not_open_with_its_owners_password_stops(store, tmp_path, preferences, monkeypatch):
+def test_a_statement_that_does_not_open_with_its_owners_password_is_left_out(
+    store, tmp_path, preferences, monkeypatch, capsys,
+):
     """A statement of Titular uno that reaches Titular dos's mailbox is never counted as theirs."""
     name = "Extracto_1_202601_TARJETA_VISA_0002.pdf"
-    with pytest.raises(ValueError, match="buzon titular2: .*Se probo solo la de titular2"):
-        run_reconcile(
-            store, tmp_path, preferences, monkeypatch, {name: CARD},
-            settings=TWO_MAILBOXES, by_mailbox={"titular2": [name]}, opens={name: "clave-titular1"},
-        )
+    run_reconcile(
+        store, tmp_path, preferences, monkeypatch, {name: CARD},
+        settings=TWO_MAILBOXES, by_mailbox={"titular2": [name]}, opens={name: "clave-titular1"},
+    )
+    assert re.search("buzon titular2: .*Se probo solo la de titular2", capsys.readouterr().out)
     assert store.state()["transactions"] == [] and store.state()["statement_checks"] == []
+    assert [row["field"] for row in store.state()["extraction_failures"]] == ["statement"]
 
 
 def test_a_mailbox_without_its_owners_password_stops(store, tmp_path, preferences, monkeypatch):
@@ -567,15 +603,92 @@ def test_reconcile_imports_what_only_the_statements_show(store, tmp_path, prefer
     assert {r["account"] for r in store.state()["transactions"]} == {"Tarjeta de crédito Master", "Fiducuenta"}
 
 
-def test_unreadable_statement_stops_without_importing(store, tmp_path, preferences, monkeypatch):
-    texts = {
-        "Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf": CARD,
-        "Extracto_1_202602_CREDITO_4444.pdf": "formato desconocido",
-    }
-    with pytest.raises(ValueError, match="CREDITO 202602 del buzon principal"):
-        run_reconcile(store, tmp_path, preferences, monkeypatch, texts)
-    assert store.state()["transactions"] == []
+def test_an_unreadable_statement_is_left_out_whole_and_the_rest_are_imported(
+    store, tmp_path, preferences, monkeypatch, capsys,
+):
+    card, credit = "Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf", "Extracto_1_202602_CREDITO_4444.pdf"
+    texts = {card: CARD, credit: "formato desconocido"}
+    files = {credit: StatementFile(credit, credit.encode(), "2026-03-05T12:00:00+00:00")}
+    store.coverage("2026-02", "partial", "x")
+    result = run_reconcile(store, tmp_path, preferences, monkeypatch, texts, files=files)
+    assert result["statements"] == 1 and result["imported"] > 0
+    assert "CREDITO 202602 del buzon principal" in capsys.readouterr().out
+    [failure] = store.state()["extraction_failures"]
+    assert (failure["subject"], failure["field"], failure["day"]) == (credit, "statement", "2026-02-01")
+    assert {row["product"] for row in store.state()["statement_checks"]} == {"TARJETA_MASTERCARD"}
+    with pytest.raises(ValueError):  # the month cannot be closed by hand either
+        store.coverage("2026-02", "reviewed", "x")
+    # The queue keeps one entry per statement, not one per run.
+    run_reconcile(store, tmp_path, preferences, monkeypatch, texts, files=files)
+    assert len(store.state()["extraction_failures"]) == 1
+    store.dismiss_failure(failure["message_id"])  # not queued again
+    run_reconcile(store, tmp_path, preferences, monkeypatch, texts, files=files)
+    assert store.state()["extraction_failures"] == []
 
+
+def test_a_statement_that_can_be_read_now_leaves_the_queue(store, tmp_path, preferences, monkeypatch):
+    name = "Extracto_1_202601_TARJETA_MASTERCARD_0002.pdf"
+    damaged = StatementFile(name, None, RECEIVED, problem="El adjunto no es un archivo.")
+    run_reconcile(store, tmp_path, preferences, monkeypatch, {name: CARD}, files={name: damaged})
+    assert len(store.queued_failures()) == 1
+    run_reconcile(store, tmp_path, preferences, monkeypatch, {name: CARD})
+    assert store.queued_failures() == [] and store.state()["transactions"]
+
+
+@pytest.mark.parametrize(("name", "day"), [
+    ("Extracto_1_202699_TARJETA_VISA_0002.pdf", "2026-01-31"),  # not a month
+    ("Extracto_1_209901_TARJETA_VISA_0002.pdf", "2026-01-31"),  # after it arrived
+])
+def test_an_unreadable_statement_with_an_impossible_month_goes_to_the_day_it_arrived(
+    name, day, store, tmp_path, preferences, monkeypatch,
+):
+    run_reconcile(store, tmp_path, preferences, monkeypatch, {name: "x"})
+    assert [row["day"] for row in store.state()["extraction_failures"]] == [day]
+
+
+@pytest.mark.parametrize(("verified", "imported"), [
+    ((False, True), {"titular2"}), ((True, False), {"titular1"}), ((False, False), set()),
+])
+def test_an_unverified_statement_of_another_owners_product_waits_and_never_stops_the_run(
+    store, tmp_path, preferences, monkeypatch, verified, imported,
+):
+    boxes = {"titular1": "Extracto_1_202601_TARJETA_VISA_0002.pdf", "titular2": "Extracto_2_202601_TARJETA_VISA_0002.pdf"}
+    files = {
+        name: StatementFile(name, name.encode(), RECEIVED, verified=passed)
+        for name, passed in zip(boxes.values(), verified)
+    }
+
+    def reconcile():
+        return run_reconcile(
+            store, tmp_path, preferences, monkeypatch, dict.fromkeys(boxes.values(), CARD), settings=TWO_MAILBOXES,
+            by_mailbox={box: [name] for box, name in boxes.items()}, files=files,
+        )
+
+    for _ in range(2):
+        assert reconcile()["statements"] == len(imported)
+        state = store.state()
+        assert {row["owner"] for row in state["transactions"]} == imported
+        assert {check["owner"] for check in state["statement_checks"]} == imported
+        queued = {item["subject"] for item in state["extraction_failures"]}
+        assert queued == {name for name, passed in zip(boxes.values(), verified) if not passed}
+    for failure in store.queued_failures():
+        store.dismiss_failure(failure["message_id"])
+    assert reconcile()["statements"] == len(imported)
+    assert store.queued_failures() == []
+
+
+def test_a_statement_from_an_unverified_sender_is_imported_marked_and_decides_nothing(
+    store, tmp_path, preferences, monkeypatch, capsys,
+):
+    name = "Extracto_1_202601_TARJETA_VISA_0002.pdf"
+    store.add_rule("TIENDA FICTICIA", "Compras", "personal")
+    run_reconcile(
+        store, tmp_path, preferences, monkeypatch, {name: CARD},
+        files={name: StatementFile(name, name.encode(), RECEIVED, verified=False)},
+    )
+    rows = store.state()["transactions"]
+    assert rows and all(row["decision"] is None and row["note"] == UNVERIFIED_NOTE for row in rows)
+    assert "1 extracto(s) leidos sin verificar su remitente" in capsys.readouterr().out
 
 
 def test_statements_are_read_only_when_their_settings_exist_and_half_a_setting_stops():

@@ -10,11 +10,11 @@ import hashlib
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from shared.local_panel import remote_device
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
-from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH
+from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH, ZIP_METHODS, ZIP_READ_ERRORS, money_text
 from mail_invoices.review import reviewed_invoice_from_fields, suggested_company
 from mail_invoices.settings import MailSettings
 from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
@@ -51,7 +51,7 @@ def _safe_pdf_entry(info) -> bool:
         return False
     if path.is_absolute() or ".." in path.parts or info.flag_bits & 1:
         return False
-    return info.file_size <= MAX_FILE_BYTES
+    return info.file_size <= MAX_FILE_BYTES and info.compress_type in ZIP_METHODS
 
 
 def _matching_pdf_entry(entries, member: PurePosixPath):
@@ -83,7 +83,7 @@ def _zip_pdf_bytes(root: Path, source: str) -> bytes | None:
                 return None
             with archive.open(entry) as stream:
                 data = stream.read(MAX_FILE_BYTES + 1)
-    except (BadZipFile, KeyError, OSError, RuntimeError):
+    except ZIP_READ_ERRORS:
         return None
     return data if len(data) <= MAX_FILE_BYTES else None
 
@@ -130,7 +130,7 @@ def _invoice_values(message: BatchMessage, index: int, suggestions: dict[str, st
         approved = message.invoices[index]
         return {
             "company": approved.company, "legal_name": approved.legal_name,
-            "issued": approved.issued.isoformat(), "amount": str(approved.amount),
+            "issued": approved.issued.isoformat(), "amount": money_text(approved.amount),
             "number": approved.number, "currency": approved.currency,
         }, "approved"
     candidate = message.items[index].candidate
@@ -140,7 +140,7 @@ def _invoice_values(message: BatchMessage, index: int, suggestions: dict[str, st
         "company": suggested_company(suggestions, candidate.legal_name),
         "legal_name": candidate.legal_name,
         "issued": candidate.issued.isoformat() if candidate.issued else "",
-        "amount": str(candidate.amount) if candidate.amount is not None else "",
+        "amount": money_text(candidate.amount) if candidate.amount is not None else "",
         "number": candidate.number, "currency": candidate.currency,
     }, hint
 
@@ -176,7 +176,7 @@ def batch_view(
             "state": message.state, "state_text": STATE_TEXT[message.state],
             "reason": message.reason, "last_error": message.last_error,
             "warnings": [readable(text) for text in message.warnings],
-            "errors": [readable(text) for text in message.errors],
+            "errors": message.errors,
             "editable": message.state in {"pending", "blocked"},
             "selectable": bool(message.items) and not message.errors,
             "folder": message.folder or "", "approver": message.approver,

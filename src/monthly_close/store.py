@@ -13,8 +13,9 @@ from shared.local_panel import remote_device
 from monthly_close.destinations import OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON
 from monthly_close.statements import TWIN_DAYS, names_merchant
 from monthly_close.domain import (
-    COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, MONTH, NON_EXPENSES,
-    OTHER_CARD, OWNERS, PRIMARY_OWNER, Preferences, clean_text, merchant_words, owner_id,
+    COUNTERPART_KINDS, DECISIONS, DUPLICATE_NOTE, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS,
+    MODEL_DOUBT_NOTE, MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text,
+    merchant_words, owner_id,
 )
 from monthly_close.store_credits import CreditLedgerMixin
 from monthly_close.store_statements import CONTRIBUTION_CHECKS, INVESTMENT_FIGURES, StatementsMixin
@@ -124,12 +125,15 @@ INVESTMENT_CATEGORIES = {SPECIAL_CATEGORIES["investment"], SPECIAL_CATEGORIES["i
 
 # Movements brought once from a member's exported files, before their mailbox was read.
 # A notice matching exactly one of them completes it; matching several, it stays pending
-# with this note and no rule decides it: a person compares them.
+# with this note and no rule decides it: a person compares them. Neither does a rule decide
+# a movement whose sender was not verified or that the model alone read as no expense.
 FILE_IMPORT_PREFIX = "{owner}-import:"
-DUPLICATE_NOTE = "Posible duplicado"
 # Copies of the database kept next to it, newest first (schema changes and manual changes).
 BACKUPS_KEPT = 3
-NOT_DUPLICATE = f"(note IS NULL OR note NOT LIKE '{DUPLICATE_NOTE}%')"
+RULES_MAY_DECIDE = (
+    f"(note IS NULL OR (note NOT LIKE '{DUPLICATE_NOTE}%' AND note NOT LIKE '%{UNVERIFIED_NOTE}%'"
+    f" AND note NOT LIKE '%{MODEL_DOUBT_NOTE}%'))"
+)
 
 # Movements of a notice that a reprocessing run must leave alone: everything except
 # card payments the model guessed before they were read from the bank's fixed sentence.
@@ -411,13 +415,19 @@ class Store(CreditLedgerMixin, StatementsMixin):
             return db.execute("SELECT COUNT(*) FROM transactions WHERE decision IS NULL").fetchone()[0]
 
     def queued_failures(self) -> list[dict]:
-        """Notices waiting in the review queue, with the metadata needed to find them again."""
+        """Notices and statements waiting in the review queue, with the metadata needed to find them again."""
         with self.connect() as db:
             return [
                 dict(row) for row in db.execute(
-                    "SELECT message_id,sender,subject,received,folder FROM extraction_failures ORDER BY received",
+                    "SELECT message_id,sender,subject,received,folder,field FROM extraction_failures ORDER BY received",
                 )
             ]
+
+    def forget_failure(self, message_id: str) -> None:
+        """Drop the queue entry of a notice or statement that could not be read before and now can."""
+        with self.connect() as db:
+            if db.execute("DELETE FROM extraction_failures WHERE message_id=?", (message_id,)).rowcount:
+                self._audit(db, "extraction-readable", message_id, "")
 
     def dismiss_failure(self, message_id: str) -> None:
         """A person reviewed a queued notice and decided it has nothing to import.
@@ -530,12 +540,17 @@ class Store(CreditLedgerMixin, StatementsMixin):
     @staticmethod
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
         """The notice becomes the source of a file-imported movement; its decisions stay."""
+        unverified = UNVERIFIED_NOTE if UNVERIFIED_NOTE in (event.get("note") or "") else None
+        old = db.execute("SELECT message_id, merchant, account, time FROM transactions WHERE id=?", (twin,)).fetchone()
         db.execute(
             "UPDATE transactions SET message_id=?, merchant=?, account=?, time=?,"
-            " card_suffix=COALESCE(card_suffix, ?) WHERE id=?",
-            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"), twin),
+            " card_suffix=COALESCE(card_suffix, ?), note=CASE WHEN ? IS NULL THEN note"
+            " WHEN coalesce(note,'')='' THEN ? ELSE note || ' · ' || ? END WHERE id=?",
+            (message_id, event["merchant"], event["account"], event.get("time"), event.get("card_suffix"),
+             unverified, unverified, unverified, twin),
         )
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
+        Store._audit(db, "mailbox-complete-previous", twin, json.dumps(dict(old), ensure_ascii=False))
 
     def import_message(
         self, message_id: str, events: list[dict], reprocess: bool = False, owner: str = PRIMARY_OWNER,
@@ -556,6 +571,9 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 self._audit(db, "reprocess-replace-card-payments", message_id, str(replaced))
             imported = []
             for event in events:
+                marks = "".join(
+                    f" · {mark}" for mark in (MODEL_DOUBT_NOTE, UNVERIFIED_NOTE) if mark in (event.get("note") or "")
+                )
                 twins = self._file_twins(db, owner, event)
                 same = [twin["id"] for twin in twins if self._same_flow(twin["kind"], event["kind"])]
                 if len(same) > 1:
@@ -572,7 +590,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         **event, "decision": None,
                         "note": f"{DUPLICATE_NOTE} de {len(twins)} "
                                 f"{'movimiento importado' if len(twins) == 1 else 'movimientos importados'} del {event['day']} "
-                                "con el mismo valor: si es el mismo dinero, elige No cuenta",
+                                f"con el mismo valor: si es el mismo dinero, elige No cuenta{marks}",
                     }
                     self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(twin["id"] for twin in twins))
                 else:
@@ -590,7 +608,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         event = {
                             **event, "decision": None,
                             "note": f"{DUPLICATE_NOTE} de {len(lines)} movimientos del extracto con el mismo valor: "
-                                    "si es el mismo dinero, elige No cuenta",
+                                    f"si es el mismo dinero, elige No cuenta{marks}",
                         }
                         self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(lines))
                 imported.append(event["id"])
@@ -660,7 +678,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         with self.connect() as db:
             pending = db.execute(
                 """SELECT id,merchant,kind FROM transactions
-                WHERE decision IS NULL AND kind IN ('purchase','income') AND """ + NOT_DUPLICATE,
+                WHERE decision IS NULL AND kind IN ('purchase','income') AND """ + RULES_MAY_DECIDE,
             ).fetchall()
         decided = 0
         for row in pending:
@@ -720,7 +738,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         with self.connect() as db:
             pending = db.execute(
                 """SELECT merchant FROM transactions
-                WHERE decision IS NULL AND kind='purchase' AND """ + NOT_DUPLICATE,
+                WHERE decision IS NULL AND kind='purchase' AND """ + RULES_MAY_DECIDE,
             ).fetchall()
         patterns = [rule["pattern"] for rule in self.rules() if rule["decision"] != "income"]
         counts: dict[str, int] = {}
@@ -745,7 +763,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
             if not rules:
                 return 0
             pending = db.execute(
-                "SELECT * FROM transactions WHERE decision IS NULL AND " + NOT_DUPLICATE,
+                "SELECT * FROM transactions WHERE decision IS NULL AND " + RULES_MAY_DECIDE,
             ).fetchall()
         decided = 0
         for row in pending:
@@ -794,7 +812,9 @@ class Store(CreditLedgerMixin, StatementsMixin):
         row = db.execute("SELECT * FROM transactions WHERE id=?", (event_id,)).fetchone()
         if row is None:
             raise ValueError("Movimiento inexistente.")
-        if decision == "third_party_payment" and row["kind"] != "card_payment":
+        if decision == "third_party_payment" and row["kind"] != "card_payment" and (
+            MODEL_DOUBT_NOTE not in (row["note"] or "")
+        ):
             raise ValueError("Solo un abono recibido en una tarjeta puede ser abono de tercero.")
         if row["kind"] in NON_EXPENSES and decision not in {"exclude", "third_party_payment"}:
             raise ValueError("Prestamos y pagos de tarjeta no cuentan como gasto ni ingreso.")
@@ -1183,7 +1203,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
         """
         pending = db.execute(
             """SELECT * FROM transactions WHERE decision IS NULL AND currency='USD'
-            AND exchange_rate IS NULL AND """ + NOT_DUPLICATE,
+            AND exchange_rate IS NULL AND """ + RULES_MAY_DECIDE,
         ).fetchall()
         if not pending:
             return {}

@@ -14,7 +14,7 @@ from monthly_close import graph_client, graph_reader
 from monthly_close.gmail_client import GmailClient, GmailError
 from monthly_close.graph_client import GraphClient, GraphError, validate_graph_url
 from monthly_close.graph_reader import Folder, GraphSourceReader
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
 from shared import mail_api
@@ -38,6 +38,7 @@ def mime(
     received: str = "Fri, 13 Nov 2026 10:00:00 +0000",
 ) -> bytes:
     message = EmailMessage()
+    message["Authentication-Results"] = "mx.test; dmarc=pass header.from=example.test"
     message["Received"] = "from sender.test by outlook.test; " + received
     message["From"] = f"Avisos <{sender}>"
     message["To"] = "test@example.test"
@@ -265,8 +266,9 @@ def test_unusable_folder_or_message_payloads_stop():
         reader(box).walk_folders(100, lambda candidate: None)
     box = mailbox()
     box.folders["inbox"]["messages"][0]["subject"] = ""
-    with pytest.raises(OutlookError, match="Asunto"):
-        reader(box).walk_folders(100, lambda candidate: None)
+    listed = []
+    reader(box).walk_folders(100, lambda candidate: listed.append(candidate.subject))
+    assert UNREADABLE_SUBJECT in listed  # the scan queues it instead of stopping
 
 
 def test_requires_exact_approved_senders():
@@ -822,9 +824,27 @@ def test_an_unexpected_pilot_listing_stops(listing, error):
 STATEMENT = {"id": "m1", "from": {"emailAddress": {"address": SENDER}}, "receivedDateTime": "2026-11-02T10:00:00Z"}
 
 
+@pytest.mark.parametrize("size,detail,problem", [
+    (101, {}, "demasiado grande"), (0, {}, "vacío"),
+    (10, {"@odata.type": "#microsoft.graph.itemAttachment"}, "no es un archivo"),
+])
+def test_a_statement_attachment_the_sender_made_unusable_is_given_without_content(size, detail, problem):
+    import re
+
+    headers = [{"name": "authentication-results", "value": "spf=pass; dmarc=pass action=none header.from=example.test"}]
+    reader = scripted(**{
+        "messages": {"value": [{**STATEMENT, "internetMessageHeaders": headers}]},
+        "messages/m1/attachments": {"value": [{"id": "a1", "name": "Extracto.pdf", "size": size}]},
+        "messages/m1/attachments/a1": detail,
+    })
+    [file] = reader.statement_files(SENDER, ZONED, re.compile(r"Extracto\.pdf"), 100)
+    assert file.content is None and problem in file.problem and file.verified
+    assert file.received == "2026-11-02T10:00:00+00:00"
+
+
 @pytest.mark.parametrize("attachment,detail,error", [
     ({"id": "a1", "name": "Extracto.pdf", "size": "10"}, {}, "tamano no verificable"),
-    ({"id": "a1", "name": "Extracto.pdf", "size": 10}, {"@odata.type": "#microsoft.graph.itemAttachment"}, "no reconocido"),
+    ({"id": "a1", "name": "Extracto.pdf", "size": 10}, {"@odata.type": "#microsoft.graph.otro"}, "no reconocido"),
     ({"id": "a1", "name": "Extracto.pdf", "size": 10},
      {"@odata.type": "#microsoft.graph.fileAttachment", "contentBytes": "@@"}, "no valido"),
 ])

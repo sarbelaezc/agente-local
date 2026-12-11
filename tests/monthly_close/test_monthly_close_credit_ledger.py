@@ -15,6 +15,7 @@ from monthly_close import credit_ledger
 from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import Preferences
+from monthly_close.outlook import StatementFile
 from monthly_close.store import Store
 from shared.config import ledgers_view, load_config
 from shared.run_log import run_log
@@ -293,7 +294,7 @@ def test_statement_instalments_are_not_imported_again_for_a_credit_with_register
     class Reader:
         def statement_files(self, *args):
             for name in texts:
-                yield name, name.encode()
+                yield StatementFile(name, name.encode(), "2026-03-01T00:00:00+00:00")
 
     @contextmanager
     def fake_source(*args):
@@ -413,7 +414,7 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
     assert screen.getvalue().splitlines() == [
         "Extractos: 152 leidos.",
         "Atencion: 2 movimientos solo estan en los extractos; quedan pendientes en Decision.",
-        "Atencion: 3 movimientos duplicados marcados No cuenta.",
+        "Atencion: 3 compras del extracto se parecen a otra ya registrada; revisalas en Decision.",
         "Creditos *7736 y *9055: cuadran con el banco; sin cambios.",
         "Atencion: Credito *2366: 12 pagos leidos; 1 nuevos.",
         "Invesbot: 8 informes leidos; 1 aportes contados de nuevo.",
