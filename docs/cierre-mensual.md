@@ -578,7 +578,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   no dio ninguno de los dos aparece como «… sin número»; uno sin tarjeta ni cuenta
   conocida queda «Sin identificar».
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
-  exactitud (PDF dañado o demasiado grande, contraseña que no lo abre, formato
+  exactitud (PDF dañado, de más de 10 MB o 100 páginas, contraseña que no lo abre, formato
   desconocido o cifras que no cuadran) **se omite entero** y los demás se concilian.
   Queda en [Avisos sin extraer](#avisos-sin-extraer), en el mes que dice su nombre, y
   ese mes no se concilia ni se puede marcar como revisado. Cada lectura lo intenta de

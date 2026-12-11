@@ -51,6 +51,8 @@ PRODUCTS = {
 # Statements that list every movement of a credit card.
 CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 100
+MAX_PDF_TEXT = 2_000_000
 # Protección's PDFs make pypdf warn about every embedded font (fontTools is not
 # installed). The text is read correctly; those warnings only flood the terminal.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -135,8 +137,16 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(password):
             raise StatementError("La contraseña configurada no abre el extracto.")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise StatementError("El extracto tiene demasiadas páginas.")
         mode = "layout" if layout else "plain"
-        return "\n".join(page.extract_text(extraction_mode=mode) or "" for page in reader.pages)
+        pieces, size = [], 0
+        for page in reader.pages:
+            pieces.append(page.extract_text(extraction_mode=mode) or "")
+            size += len(pieces[-1])
+            if size > MAX_PDF_TEXT:
+                raise StatementError("El extracto tiene demasiado texto.")
+        return "\n".join(pieces)
     except StatementError:
         raise
     except PDF_READ_ERRORS as exc:

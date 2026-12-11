@@ -344,6 +344,12 @@ def test_coverage_never_claims_completeness_automatically(tmp_path):
     assert store.state()["coverage"][0]["note"] == "Comparado manualmente."
 
 
+def test_a_month_of_the_year_zero_is_not_a_month(tmp_path):
+    store = Store(tmp_path / "close.sqlite3")
+    with pytest.raises(ValueError):
+        store.coverage("0000-01", "reviewed", "x")
+
+
 def test_new_events_invalidate_reconciled_coverage(tmp_path, preferences, mail):
     store = Store(tmp_path / "test.sqlite3")
     store.coverage("2026-02", "reviewed", "Comparado manualmente.")

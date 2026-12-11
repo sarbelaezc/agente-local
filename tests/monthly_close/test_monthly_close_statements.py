@@ -339,6 +339,21 @@ def test_encrypted_pdf_is_read_in_memory_with_the_password():
         st.decrypt_text(buffer.getvalue(), "otra")
 
 
+def test_a_statement_with_too_many_pages_or_too_much_text_is_refused(monkeypatch):
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(100, 100)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 2)
+    with pytest.raises(st.StatementError, match="páginas"):
+        st.decrypt_text(buffer.getvalue(), "")
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 3)
+    monkeypatch.setattr(st, "MAX_PDF_TEXT", -1)
+    with pytest.raises(st.StatementError, match="texto"):
+        st.decrypt_text(buffer.getvalue(), "")
+
+
 RECEIVED = "2026-02-01T00:00:00+00:00"
 
 

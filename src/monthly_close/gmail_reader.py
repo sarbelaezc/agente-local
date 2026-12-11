@@ -10,7 +10,7 @@ from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.gmail_client import GMAIL_ROOT, GmailClient, GmailError
 from monthly_close.outlook import (
-    STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
+    LIMIT_REACHED, STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
 )
 from monthly_close.source_reader import checkpoint_key, parse_source, sender_verified
 from shared.mail_api import gmail_decode, gmail_parts
@@ -159,7 +159,7 @@ class GmailSourceReader:
             raise ValueError("El limite de filas debe ser positivo.")
         identifiers = list(self._ids(self._query(since)))
         if len(identifiers) > limit:
-            raise OutlookError("Limite total de filas alcanzado; recorrido parcial, no se omiten mensajes.")
+            raise OutlookError(LIMIT_REACHED)
         rows = sorted(self._candidates(identifiers, None), key=lambda item: item[0], reverse=True)
         authorized = 0
         stopped = False
@@ -233,17 +233,16 @@ class GmailSourceReader:
         if changes is None:
             latest = self._current_history()
             identifiers = list(self._ids(self._query(since)))
+            if len(identifiers) > limit:
+                raise OutlookError(LIMIT_REACHED)  # this listing is of approved senders only
         else:
             identifiers, latest = changes
-        if len(set(identifiers)) > limit:
-            raise OutlookError("Limite total de filas alcanzado; recorrido parcial, no se omiten mensajes.")
         rows = sorted(self._candidates(identifiers, since), key=lambda item: item[0])
-        authorized = 0
-        for _stamp, message in rows:
-            candidate = self._authorized(message)
-            if candidate is None:
-                continue
-            authorized += 1
+        candidates = [candidate for _stamp, row in rows if (candidate := self._authorized(row)) is not None]
+        authorized = len(candidates)
+        if authorized > limit:
+            raise OutlookError(LIMIT_REACHED)
+        for candidate in candidates:
             visit(candidate)
         save(HISTORY_KEY, latest)
         report = {"folder": "Gmail", "rows": len(rows), "authorized": authorized, "incremental": True}

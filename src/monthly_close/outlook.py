@@ -18,6 +18,10 @@ class MalformedNotice(OutlookError):
 # Shown for a notice listed without a readable subject; its source fails the same check.
 UNREADABLE_SUBJECT = "(Asunto ausente o no válido)"
 
+# Only notices of approved senders count: anyone can fill a mailbox with the rest.
+LIMIT_REACHED = (
+    "Limite total de avisos alcanzado (max_messages); recorrido parcial, no se omite ninguno."
+)
 # Why a statement attachment is left out before it is opened.
 STATEMENT_SIZE = "El adjunto está vacío o es demasiado grande."
 

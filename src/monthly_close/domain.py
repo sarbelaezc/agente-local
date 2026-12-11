@@ -32,7 +32,7 @@ COUNTERPART_KINDS = {"transfer", "own_transfer", "income", "unknown", "card_paym
 # Note of a movement whose e-mail did not pass its provider's DMARC check (see
 # source_reader.sender_verified): it is imported, but no rule decides it.
 UNVERIFIED_NOTE = "Remitente sin verificar (DMARC)"
-MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+MONTH = re.compile(r"(?!0000)\d{4}-(0[1-9]|1[0-2])")
 # The payment of a card as its notice names it (see extraction.CARD_PAYMENT).
 OTHER_CARD = re.compile(r"tarjeta\s+de\s+cr[eé]dito\s+\*(\d{4})", re.IGNORECASE)
 

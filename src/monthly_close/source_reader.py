@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 
 from monthly_close.domain import clean_text
 from monthly_close.extraction import Mail
+from shared.mail_api import closed_markup
 from monthly_close.outlook import Candidate, MalformedNotice, OutlookError
 
 
@@ -128,7 +129,7 @@ def parse_source(raw: str, candidate: Candidate, origin: str) -> Mail:
         raise MalformedNotice("Cuerpo MIME defectuoso o no textual.")
     if part.get_content_type() == "text/html":
         parser = _BodyText()
-        parser.feed(content)
+        parser.feed(closed_markup(content))
         parser.close()
         content = "".join(parser.parts)
     try:
