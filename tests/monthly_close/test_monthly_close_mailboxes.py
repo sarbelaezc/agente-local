@@ -11,12 +11,14 @@ from builders import file_imported
 from monthly_close import gmail_client
 from shared import gmail_auth
 from monthly_close import main as app
+from monthly_close.extraction import Mail
 from monthly_close.gmail_client import GmailClient, GmailError, validate_gmail_url
 from monthly_close.gmail_reader import GmailSourceReader
+from monthly_close.domain import UNVERIFIED_NOTE
 from monthly_close.graph_client import GraphError, validate_graph_url
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, OutlookError
 from monthly_close.store import Store
 from tests.local_config import write_close_settings
 
@@ -29,6 +31,7 @@ BOGOTA = datetime(2026, 11, 1, 5, tzinfo=timezone.utc)  # 2026-11-01 00:00 in Bo
 
 def mime(identifier: str, received: str, amount: str = "$ 1.234,56", subject: str = "Compra Tienda") -> bytes:
     message = EmailMessage()
+    message["Authentication-Results"] = "mx.test; dmarc=pass header.from=example.test"
     message["Received"] = "from sender.test by mx.test; " + received
     message["From"] = f"Avisos <{SENDER}>"
     message["To"] = "persona@example.test"
@@ -661,6 +664,23 @@ def test_a_notice_completes_its_only_file_twin_and_flags_several_without_decidin
     assert audit == {"mailbox-complete-file-import": twin, "mailbox-possible-duplicate": "d"}
 
 
+def test_an_unverified_notice_marks_what_it_touches_and_rules_leave_it(tmp_path, preferences):
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    twin = insert_imported(store, "titular2", "2026-11-05", 123456)
+    for legacy in "ab":
+        insert_imported(store, "titular2", "2026-11-07", 500, legacy)
+    store.import_message("m-x", [
+        {**event(name, day, amount), "note": UNVERIFIED_NOTE}
+        for name, day, amount in (("a", "2026-11-05", 123456), ("b", "2026-11-06", 999), ("d", "2026-11-07", 500))
+    ], owner="titular2")
+    store.add_rule("TIENDA", "Compras", "personal")
+    rows = {row["id"]: row for row in store.state()["transactions"]}
+    assert (rows[twin]["decision"], rows[twin]["note"]) == ("family", f"Nota del titular · {UNVERIFIED_NOTE}")
+    assert (rows["b"]["decision"], rows["b"]["note"]) == (None, UNVERIFIED_NOTE)
+    assert rows["d"]["note"].startswith("Posible duplicado de 2") and rows["d"]["note"].endswith(UNVERIFIED_NOTE)
+
+
 def test_a_notice_only_completes_a_file_movement_of_its_own_kind(tmp_path, preferences):
     """A purchase and the payment to the card for the same value on the same day are not copies."""
     store = Store(tmp_path / "close.sqlite3")
@@ -998,11 +1018,18 @@ LISTED = {"messages": {"messages": [{"id": "g1"}]}}
     ({**LISTED, "messages/g1": gmail_meta(millis=None)}, "Fecha de recepcion"),
     ({**LISTED, "messages/g1": gmail_meta(millis="ayer")}, "Fecha de recepcion"),
     ({**LISTED, "messages/g1": gmail_meta(payload={"headers": "x"})}, "Encabezados"),
-    ({**LISTED, "messages/g1": gmail_meta(subject="")}, "Asunto ausente"),
 ])
 def test_an_unexpected_gmail_listing_stops_the_walk(routes, error):
     with pytest.raises(OutlookError, match=error):
         walk_gmail(gmail_reader(**routes))
+
+
+def test_a_gmail_notice_without_subject_is_visited_so_the_scan_can_queue_it():
+    listed = []
+    gmail_reader(**{**LISTED, "messages/g1": gmail_meta(subject="")}).walk_folders(
+        10, lambda candidate: listed.append(candidate.subject),
+    )
+    assert listed == [UNREADABLE_SUBJECT]
 
 
 def test_gmail_pages_are_followed_and_deleted_or_unrelated_messages_are_skipped():
@@ -1094,7 +1121,9 @@ def test_a_queued_notice_is_located_only_for_its_exact_sender():
 def test_an_unverifiable_gmail_statement_attachment_stops(parts, error):
     import re
 
-    message = {"id": "g1", "payload": {"headers": [{"name": "From", "value": SENDER}], "parts": ["x", *parts]}}
+    message = {"id": "g1", "internalDate": "1794000000000", "payload": {
+        "headers": [{"name": "From", "value": SENDER}], "parts": ["x", *parts],
+    }}
     reader = gmail_reader(**{
         **LISTED, "messages/g1": message,
         "messages/g1/attachments/a1": {"data": None}, "messages/g1/attachments/a2": {"data": "a"},
@@ -1110,3 +1139,47 @@ def test_gmail_must_return_the_requested_source():
     reader = gmail_reader(**{"messages/g1": {"id": "otro", "raw": "x"}})
     with pytest.raises(OutlookError, match="origen del aviso"):
         reader.read(Candidate("g1", SENDER, "Compra Tienda"))
+
+
+def test_a_notice_that_fails_dmarc_is_imported_marked_and_left_for_a_person(tmp_path, preferences, monkeypatch, capsys):
+    outlook = DeltaGraph()
+    outlook.messages = [row("bad", "2026-11-13T10:00:00Z"), row("ok", "2026-11-13T11:00:00Z")]
+    outlook.raw["bad"] = mime("bad", "Fri, 13 Nov 2026 10:00:03 +0000").replace(b"dmarc=pass", b"dmarc=fail")
+    outlook.raw["ok"] = mime("ok", "Fri, 13 Nov 2026 11:00:03 +0000")
+    monkeypatch.setattr(app, "silent_token", lambda *args: (lambda: "t"))
+    monkeypatch.setattr(app, "GraphClient", lambda token: outlook)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Model())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    store.add_rule("Tienda", preferences.categories[0], "personal")
+    app.scan(store, tmp_path, graph_settings(), preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
+    rows = store.state()["transactions"]
+    assert sorted((item["decision"] or "", item["note"]) for item in rows) == [("", UNVERIFIED_NOTE), ("personal", None)]
+    assert store.state()["extraction_failures"] == []
+    assert "1 aviso(s) de principal importados sin verificar su remitente" in capsys.readouterr().out
+
+
+def test_an_unverified_notice_never_keeps_an_automatic_decision():
+    mail = Mail("x", SENDER, "Pago", "2026-11-13T10:00:00+00:00", "texto", verified=False)
+    [event] = app.flag_unverified(mail, [{"decision": "exclude", "note": "Bre-B a la llave 1"}])
+    assert event == {"decision": None, "note": f"Bre-B a la llave 1 · {UNVERIFIED_NOTE}"}
+
+
+def test_a_notice_without_message_id_is_queued_and_the_sync_position_is_saved(tmp_path, preferences, monkeypatch):
+    outlook = DeltaGraph()
+    outlook.messages = [row("bad", "2026-11-13T10:00:00Z"), row("ok", "2026-11-13T11:00:00Z")]
+    outlook.messages[0]["subject"] = ""
+    outlook.raw["bad"] = mime("bad", "Fri, 13 Nov 2026 10:00:03 +0000").replace(b"Message-ID", b"X-Other")
+    outlook.raw["ok"] = mime("ok", "Fri, 13 Nov 2026 11:00:03 +0000")
+    monkeypatch.setattr(app, "silent_token", lambda *args: (lambda: "t"))
+    monkeypatch.setattr(app, "GraphClient", lambda token: outlook)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Model())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    app.scan(store, tmp_path, graph_settings(), preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
+    [failure] = store.state()["extraction_failures"]
+    assert (failure["field"], failure["received"]) == ("unreadable", "2026-11-13T10:00:00Z")
+    assert [item["merchant"] for item in store.state()["transactions"]] == ["Tienda"]
+    assert any(store.sync_state(box.name) for box in app.load_mailboxes(graph_settings()))

@@ -19,7 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
-from monthly_close.domain import PRIMARY_OWNER
+from monthly_close.domain import PRIMARY_OWNER, UNVERIFIED_NOTE
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
 # Protección names its attachments "<id>_PensionVoluntaria_202610.pdf".
@@ -87,6 +87,7 @@ class Statement:
     withdrawals_minor: int | None = None
     returns_minor: int | None = None
     owner: str = PRIMARY_OWNER  # the owner of the mailbox the statement arrived in
+    verified: bool = True  # its e-mail passed the mailbox provider's DMARC check
     # The key the owner's identifiers are built with (Store.identity_key): it outlives a
     # change of owner key, so statements read again never import their lines twice.
     identity_key: str | None = None
@@ -817,6 +818,7 @@ def missing_event(candidate: Candidate, category: str, income_category: str) -> 
         "decision": None, "owner": statement.owner,
         "reason": f"Leído del extracto {PRODUCTS.get(statement.product, statement.product)} "
         f"*{statement.suffix}; no llegó por aviso. Confirma qué es.",
+        "note": None if statement.verified else UNVERIFIED_NOTE,
         **card,
     }
 

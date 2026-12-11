@@ -169,7 +169,8 @@ error.
   la salida redirigida, el registro y `NO_COLOR` quedan sin color.
 
   Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
-  sin extraer, movimientos que solo están en los extractos, duplicados marcados
+  sin extraer, extractos omitidos, correos de un remitente sin verificar, movimientos
+  que solo están en los extractos, duplicados marcados
   «No cuenta», un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
   duplicados, una diferencia de Invesbot, meses que dejaron de estar conciliados y
   Ollama sin responder al sugerir categorías. El detalle por buzón, carpeta, extracto,
@@ -246,7 +247,8 @@ las aplica ni decide nada por su cuenta.
   categoría configurada. También admiten el tipo **Ingreso** para dinero recibido
   («si quien paga contiene `EMPRESA`, es Nómina»).
 - Deciden lo que llega por avisos y por extractos. Nunca deciden transferencias,
-  inversiones, cuentas excluidas, compras en USD sin tasa ni posibles duplicados.
+  inversiones, cuentas excluidas, compras en USD sin tasa, posibles duplicados ni
+  movimientos de un [remitente sin verificar](#remitente-sin-verificar-dmarc).
   Una compra en USD sin tasa que coincide con una regla queda pendiente con la
   decisión y la categoría de la regla ya elegidas (ver
   [Compras en dólares](#compras-en-dólares)).
@@ -311,7 +313,7 @@ preselecciona, sin guardar. Requiere un `configuracion.yaml` válido y Ollama ac
 
 En un cierre en COP, un aviso que dice `USD` o `US$` se guarda en dólares; el
 nombre del comercio (por ejemplo, AMAZON MKTPLACE) nunca decide la moneda. Un
-aviso con marcas de COP y USD a la vez se detiene por ambiguo.
+aviso con marcas de COP y USD a la vez queda en «Avisos sin extraer» por ambiguo.
 
 1. En **Decisión**, que también muestra los movimientos en USD, escribe la
    **tasa estimada COP por USD** de la fecha del movimiento, por ejemplo `4200,50`
@@ -399,8 +401,15 @@ su fecha, hora y remitente: si trae un movimiento, déjalo en la cola (cada lect
 lo reintenta); si no trae ninguno, descártalo.
 
 - El campo rechazado indica el motivo: `merchant` (comercio), `amount_text`
-  (monto), `events` (el aviso dice que salió dinero y no se extrajo nada) o
-  `correction` (la corrección cambió otros datos o quitó movimientos).
+  (monto), `events` (el aviso dice que salió dinero y no se extrajo nada),
+  `correction` (la corrección cambió otros datos o quitó movimientos), `length`
+  (no cabe en la ventana del modelo), `unreadable` (el correo está dañado o le falta
+  un encabezado, el asunto o el texto), `invalid` (los datos son ambiguos, como dos
+  monedas, o no pasan otra validación) o `statement` (un
+  [extracto](#conciliar-extractos) que no se pudo leer; su asunto es el nombre del PDF
+  y su carpeta, el buzón).
+- Un aviso `unreadable` o `invalid`, o un extracto ilegible, no detiene el recorrido: si lo hiciera, cualquiera
+  que envíe un correo dañado a nombre del banco podría bloquear todas las ejecuciones.
 - Mientras haya avisos en esa cola, el panel advierte que faltan movimientos y no
   deja marcar el mes como revisado.
 - Cada ejecución siguiente los reintenta.
@@ -409,8 +418,8 @@ lo reintenta); si no trae ninguno, descártalo.
 - Un aviso que dice «Transferiste/Compraste/Retiraste/Enviaste» con un importe y
   del que el modelo no saca nada también va a la cola, en vez de perderse.
 
-Los fallos de sesión, de Graph o de Gmail, y cualquier otra validación, sí
-detienen la ejecución.
+Los fallos de sesión, de Graph, de Gmail o de Ollama, un buzón que no se puede listar
+completo y un aviso sin fecha válida en la lista sí detienen la ejecución.
 
 ## Movimientos que vinieron por archivo
 
@@ -569,15 +578,22 @@ Fiducuenta, crédito de consumo e hipotecario):
   no dio ninguno de los dos aparece como «… sin número»; uno sin tarjeta ni cuenta
   conocida queda «Sin identificar».
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
-  exactitud detiene todo sin importar nada. En tarjetas, una fila de movimiento
-  con un importe vacío o sin los dos decimales esperados detiene la lectura;
-  nunca se omite para importar solo las demás.
+  exactitud (PDF dañado o demasiado grande, contraseña que no lo abre, formato
+  desconocido o cifras que no cuadran) **se omite entero** y los demás se concilian.
+  Queda en [Avisos sin extraer](#avisos-sin-extraer), en el mes que dice su nombre, y
+  ese mes no se concilia ni se puede marcar como revisado. Cada lectura lo intenta de
+  nuevo y, si ya se lee, sale solo de la cola; si no era un extracto tuyo, descártalo.
+  En tarjetas, una fila de movimiento con un importe vacío o sin los dos decimales
+  esperados hace omitir el extracto completo; nunca se importan solo las demás filas.
+- Un PDF sin contraseña se acepta. Si el correo no pasa la comprobación DMARC, el
+  extracto se importa con las limitaciones de
+  [Remitente sin verificar](#remitente-sin-verificar-dmarc).
 - El de ahorros se lee conservando cada fila impresa (desde la segunda página el
   texto simple separa fechas, descripciones y valores) y se valida dos veces: el
   saldo corrido, línea a línea, y el resumen del extracto. Saldo anterior más
   abonos menos cargos debe dar el saldo actual, y las líneas leídas deben sumar
   exactamente los abonos y los cargos del resumen. Si falta una sola línea, se
-  detiene.
+  omite el extracto.
 - El mismo dinero del mismo titular visto en dos extractos se cuenta una vez
   (pago de una tarjeta, adición o retiro del fondo, cuota de un crédito), y se omiten los movimientos
   que extractos consecutivos repiten. Compras con el mismo día, importe y moneda
@@ -620,7 +636,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   Cualquier otro texto, aunque se parezca (por ejemplo «PAGO AUTOM TC…»), sigue
   pendiente. Nunca cambia una decisión tomada y se puede corregir en el historial.
 - Se guarda el saldo de cada inversión de Fiducuenta y el saldo de capital de cada
-  crédito. Un extracto de Fiducuenta sin la fila de su nuevo saldo se detiene; nunca
+  crédito. Un extracto de Fiducuenta sin la fila de su nuevo saldo se omite; nunca
   toma el saldo de una línea de movimiento.
 - Las cuotas de crédito cuentan como gasto si se deciden Personal o Familiar.
 - Las recargas de tarjetas prepagadas (por ejemplo, «RECARGA DE TARJETA CIVICA»,
@@ -651,8 +667,8 @@ de producto, así que el buzón dice de quién es cada uno:
   (incluidos traslados), rendimientos y saldo final. Los rendimientos son la
   diferencia del saldo descontados aportes y retiros, así que incluyen la comisión.
 - Las cifras deben sumar el saldo final con una diferencia de hasta $10, porque
-  Protección redondea a pesos. Una diferencia mayor o un concepto que falte detiene
-  todo sin guardar nada.
+  Protección redondea a pesos. Con una diferencia mayor o un concepto que
+  falte, se omite el extracto.
 - La pensión obligatoria no imprime un saldo inicial. El saldo final es «Mi saldo
   total ahorrado», que debe ser la suma del resumen de toda la vida laboral
   (aportes obligatorios, voluntarios, rendimientos y bono) y coincidir con «Aportes
@@ -1238,6 +1254,26 @@ lanzador la usa antes de `import` (también con `-ReadOnly`) y
 inicia Ollama y comprueba el modelo después; así `import` funciona con Ollama
 apagado. `.\scripts\agente-local.ps1 check-config` sí lo comprueba.
 
+### Remitente sin verificar (DMARC)
+
+El remitente que muestra un correo se puede falsificar. Outlook y Gmail lo comprueban
+al recibirlo (DMARC) y escriben el resultado en el encabezado
+`Authentication-Results`. El agente lee solo el primero, que es el de tu proveedor, y
+da por verificado el correo si dice `dmarc=pass` para el dominio del remitente.
+
+Un aviso o un extracto que falla esa comprobación, o que no la trae, **se importa
+igual**, porque también le ocurre a correo legítimo, pero:
+
+- Sus movimientos llevan la marca «Remitente sin verificar (DMARC)» y quedan
+  pendientes: no los deciden las reglas, los textos fijos ni el tipo del aviso.
+- Si completa un movimiento que vino por archivo, ese movimiento conserva su decisión y
+  recibe la marca.
+- Un extracto sin verificar no marca duplicados ni da el número de tarjeta a otros
+  movimientos. Si el mismo extracto llega también verificado, se usa el verificado.
+- La lectura dice en la terminal cuántos hubo, con «Atencion:».
+
+Antes de decidir uno, comprueba el movimiento en la app del banco.
+
 ### Outlook (Microsoft Graph)
 
 - **Permisos.** Permiso `Mail.Read` y cliente limitado a `GET`: no puede enviar,
@@ -1362,8 +1398,8 @@ el comercio es el destinatario nombrado, no el banco.
   sin rellenar («Adicionaste {{valorAdicion}}…») va a la cola.
 - **Ingresos.** Un ingreso que el aviso no respalda con palabras de dinero
   recibido se convierte en desconocido.
-- **Duplicados.** Dos movimientos indistinguibles en un mismo correo detienen el
-  escaneo sin importar ese aviso.
+- **Duplicados.** Un aviso con dos movimientos indistinguibles no se importa: va a la
+  cola de revisión y el recorrido sigue.
 - **Avisos demasiado largos.** La ventana del modelo es de 8192 tokens, contando
   las instrucciones. El agente le pide a Ollama que nunca recorte el texto: un
   aviso que no cabe no se le envía cortado (Ollama lo rechaza) y va a la cola de
@@ -1573,7 +1609,9 @@ archivos de la carpeta nunca se tocan.
 
 - Compras de tarjeta con referencias distintas se conservan, incluso cuando
   coinciden en fecha e importe; las filas repetidas y los extractos solapados no
-  duplican la misma compra. Una fila con un importe ilegible detiene la lectura.
+  duplican la misma compra. Una fila con un importe ilegible omite el extracto.
+- Un extracto que no se puede leer se omite, queda en la cola y los demás se importan.
+- Un aviso o un extracto sin DMARC válido se importa marcado y pendiente.
 - La conciliación interna, la validación de registros de créditos y el cálculo
   de cuotas de nómina no usan movimientos ni extractos de otro titular.
 - Pagos iguales de distintos titulares o productos tienen IDs independientes.
@@ -1591,6 +1629,9 @@ archivos de la carpeta nunca se tocan.
 
 **Pendiente**
 
+- Comprobación DMARC en Gmail y en los correos de extractos: en Outlook, 176 de 177
+  correos reales (2026-12) la pasan; falta leer correos reales de Gmail.
+- Extractos omitidos y correos sin verificar en una importación real.
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos

@@ -7,18 +7,17 @@ attachments live in a temporary folder that is deleted at the end; only the case
 from __future__ import annotations
 
 import hashlib
-import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from mail_invoices.assist import grounded
 from mail_invoices.classification import incoming_message, review_items
-from mail_invoices.documents import MAX_FILE_BYTES, DocumentError, _pdf_invoice, zip_documents
+from mail_invoices.documents import MAX_FILE_BYTES, ZIP_READ_ERRORS, DocumentError, _pdf_invoice, zip_documents
 from mail_invoices.folders import model_view
 from mail_invoices.mailbox import InvoiceMailbox, discover_folders
 from mail_invoices.model_cases import FieldCase, FolderCase, real_dir, write_case
@@ -53,7 +52,7 @@ def _pdfs(paths: list[Path]) -> Iterator[tuple[str, bytes]]:
                         (f"{path.name}:{entry.filename}", archive.read(entry))
                         for kind, entry in zip_documents(archive) if kind == ".pdf"
                     ]
-            except (BadZipFile, DocumentError, NotImplementedError, EOFError, zlib.error):
+            except ZIP_READ_ERRORS:  # DocumentError included
                 continue  # a ZIP a batch would refuse, or that cannot be read: nothing to measure
             yield from found
 

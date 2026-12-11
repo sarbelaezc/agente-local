@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import lzma
 import re
+import zlib
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -27,6 +29,11 @@ REJECTED_FIELDS = "Campos de Ollama rechazados: "
 MAX_ZIP_BYTES = 30 * 1024 * 1024
 MAX_PDF_TEXT = 60000
 EVIDENCE_CHARS = 8000
+# What zipfile raises on a damaged archive or member, or on a compression it does not know.
+ZIP_READ_ERRORS = (
+    BadZipFile, NotImplementedError, RuntimeError, ValueError, KeyError, EOFError, OSError,
+    zlib.error, lzma.LZMAError,
+)
 INVOICE_NS = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
 
 
@@ -230,8 +237,12 @@ def _zip_member(
     failures: list[tuple[str, DocumentError]], containers: list[DocumentError],
 ) -> list[InvoiceCandidate]:
     name = f"{source}:{entry.filename}"
-    with archive.open(entry) as stream:
-        content = stream.read(MAX_FILE_BYTES + 1)
+    try:
+        with archive.open(entry) as stream:
+            content = stream.read(MAX_FILE_BYTES + 1)
+    except ZIP_READ_ERRORS:
+        failures.append((name, DocumentError("Documento dañado dentro del ZIP: requiere revisión manual")))
+        return []
     try:
         return parse_document(content, name, ocr)
     except ContainerWithoutInvoice as exc:
@@ -299,26 +310,27 @@ def parse_document(
     failures: list[tuple[str, DocumentError]] = []
     containers: list[DocumentError] = []
     try:
-        with ZipFile(BytesIO(data)) as archive:
-            documents = zip_documents(archive)
-            xmls: list[tuple[str, set[str]]] = []
-            for entry in [entry for suffix, entry in documents if suffix == ".xml"]:
-                parsed = _zip_member(archive, entry, source, ocr, failures, containers)
-                candidates.extend(parsed)
-                # Only an XML that yielded an invoice can make its PDF a mere rendering.
-                if parsed:
-                    key = str(PurePosixPath(entry.filename.replace("\\", "/")).with_suffix("")).lower()
-                    xmls.append((key, {c.number.lower() for c in parsed if c.number}))
-            claimed: set[int] = set()
-            for entry in [entry for suffix, entry in documents if suffix == ".pdf"]:
-                pair = rendered_xml(entry.filename, xmls)
-                # A PDF paired one-to-one with an XML is its DIAN graphic rendering; XML wins.
-                if pair is not None and pair not in claimed:
-                    claimed.add(pair)
-                    continue
-                candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
-    except BadZipFile as exc:
+        archive = ZipFile(BytesIO(data))
+    except ZIP_READ_ERRORS as exc:
         raise DocumentError("Adjunto ZIP inválido") from exc
+    with archive:
+        documents = zip_documents(archive)
+        xmls: list[tuple[str, set[str]]] = []
+        for entry in [entry for suffix, entry in documents if suffix == ".xml"]:
+            parsed = _zip_member(archive, entry, source, ocr, failures, containers)
+            candidates.extend(parsed)
+            # Only an XML that yielded an invoice can make its PDF a mere rendering.
+            if parsed:
+                key = str(PurePosixPath(entry.filename.replace("\\", "/")).with_suffix("")).lower()
+                xmls.append((key, {c.number.lower() for c in parsed if c.number}))
+        claimed: set[int] = set()
+        for entry in [entry for suffix, entry in documents if suffix == ".pdf"]:
+            pair = rendered_xml(entry.filename, xmls)
+            # A PDF paired one-to-one with an XML is its DIAN graphic rendering; XML wins.
+            if pair is not None and pair not in claimed:
+                claimed.add(pair)
+                continue
+            candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
     if failures and (not candidates or member_errors is None):
         raise failures[0][1]
     if not candidates:

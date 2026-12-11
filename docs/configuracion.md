@@ -382,9 +382,10 @@ lectura se detiene y dice qué falta. Se buscan en **todos los buzones**
 configurados, y el banco cifra los PDF de cada titular con su propia contraseña.
 `statement_passwords` asigna una a cada titular, y los PDF de un buzón se abren
 **solo con la contraseña de su titular**. Si no la abre (por ejemplo, un extracto
-de otra persona reenviado a ese buzón), la conciliación se detiene y dice cuál y de
-qué buzón, sin importar nada: nunca se cuenta como del titular equivocado. Un
-buzón con extractos y sin contraseña de su titular también la detiene. Escribe tú
+de otra persona reenviado a ese buzón), ese extracto se omite entero, la lectura dice
+cuál y de qué buzón, y queda en «Avisos sin extraer»: nunca se cuenta como del
+titular equivocado. Un buzón con extractos y sin contraseña de su titular sí detiene
+la conciliación. Escribe tú
 las contraseñas en el archivo: el agente nunca las pide.
 
 Las contraseñas quedan en texto plano en `secretos.yaml`, fuera de Git, por

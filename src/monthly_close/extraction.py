@@ -30,6 +30,7 @@ class Mail:
     subject: str
     received: str
     body: str
+    verified: bool = True  # the mailbox provider confirmed the sender's domain (DMARC)
 
 
 class EvidenceError(ValueError):
