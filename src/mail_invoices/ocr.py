@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from io import BytesIO
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from mail_invoices.documents import MAX_PDF_TEXT, DocumentError
 MAX_OCR_PAGES = 5
 MAX_PAGE_PIXELS = 40_000_000
 RENDER_SCALE = 300 / 72
+MESSAGE_SECONDS = 300.0  # OCR time of all the attachments of one message
 
 
 def render_pdf_pages(
@@ -65,6 +67,11 @@ class TesseractOcr:
         self._languages = languages
         self._timeout = timeout_seconds
         self._max_pages = max_pages
+        self.start_message()
+
+    def start_message(self) -> None:
+        """Give the next message its own OCR time, so one full of scans cannot hold the batch."""
+        self._left = MESSAGE_SECONDS
 
     def _command(self) -> list[str]:
         command = [str(self._executable), "stdin", "stdout", "-l", self._languages]
@@ -72,13 +79,13 @@ class TesseractOcr:
             command += ["--tessdata-dir", str(self._tessdata_dir)]
         return command + ["--psm", "3"]
 
-    def image_text(self, png: bytes) -> str:
+    def image_text(self, png: bytes, seconds: float = MESSAGE_SECONDS) -> str:
         if not self._executable.is_file():
             raise DocumentError("No se encontró Tesseract; el PDF escaneado requiere revisión manual")
         try:
             completed = subprocess.run(
                 self._command(), input=png, capture_output=True,
-                timeout=self._timeout, check=False,
+                timeout=max(0.0, min(self._timeout, seconds)), check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise DocumentError("El OCR tardó demasiado; el PDF escaneado requiere revisión manual") from exc
@@ -89,12 +96,18 @@ class TesseractOcr:
         return completed.stdout.decode("utf-8", errors="replace")
 
     def pdf_text(self, data: bytes) -> str:
+        if self._left <= 0:
+            raise DocumentError("El correo agotó su tiempo de OCR; el PDF escaneado requiere revisión manual")
+        deadline = time.monotonic() + self._left
         texts = []
         size = 0
-        for png in render_pdf_pages(data, self._max_pages):
-            text = self.image_text(png)
-            size += len(text)
-            if size > MAX_PDF_TEXT:
-                raise DocumentError("El texto del OCR supera el límite")
-            texts.append(text)
+        try:
+            for png in render_pdf_pages(data, self._max_pages):
+                text = self.image_text(png, deadline - time.monotonic())
+                size += len(text)
+                if size > MAX_PDF_TEXT:
+                    raise DocumentError("El texto del OCR supera el límite")
+                texts.append(text)
+        finally:
+            self._left = deadline - time.monotonic()
         return "\n".join(texts)

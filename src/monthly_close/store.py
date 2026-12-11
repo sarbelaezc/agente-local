@@ -541,6 +541,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
     def _complete_from_notice(db: sqlite3.Connection, twin: str, message_id: str, event: dict) -> None:
         """The notice becomes the source of a file-imported movement; its decisions stay."""
         unverified = UNVERIFIED_NOTE if UNVERIFIED_NOTE in (event.get("note") or "") else None
+        old = db.execute("SELECT message_id, merchant, account, time FROM transactions WHERE id=?", (twin,)).fetchone()
         db.execute(
             "UPDATE transactions SET message_id=?, merchant=?, account=?, time=?,"
             " card_suffix=COALESCE(card_suffix, ?), note=CASE WHEN ? IS NULL THEN note"
@@ -549,6 +550,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
              unverified, unverified, unverified, twin),
         )
         Store._audit(db, "mailbox-complete-file-import", twin, message_id)
+        Store._audit(db, "mailbox-complete-previous", twin, json.dumps(dict(old), ensure_ascii=False))
 
     def import_message(
         self, message_id: str, events: list[dict], reprocess: bool = False, owner: str = PRIMARY_OWNER,

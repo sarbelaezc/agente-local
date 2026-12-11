@@ -141,4 +141,8 @@ def parse_source(raw: str, candidate: Candidate, origin: str) -> Mail:
         raise MalformedNotice("Texto del aviso vacio o demasiado largo.") from exc
     identifier = hashlib.sha256((origin + "\n" + message_id).encode()).hexdigest()
     verified = sender_verified([str(value) for value in message.get_all("Authentication-Results", [])], candidate.sender)
-    return Mail(identifier, candidate.sender, subject, stamp.isoformat(), body, verified)
+    if verified:
+        return Mail(identifier, candidate.sender, subject, stamp.isoformat(), body)
+    # Anyone can copy a Message-ID: an unverified notice never takes the identity of the genuine one.
+    own = hashlib.sha256((identifier + "\nunverified").encode()).hexdigest()
+    return Mail(own, candidate.sender, subject, stamp.isoformat(), body, False, identifier)

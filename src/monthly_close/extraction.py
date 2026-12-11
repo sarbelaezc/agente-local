@@ -31,6 +31,7 @@ class Mail:
     received: str
     body: str
     verified: bool = True  # the mailbox provider confirmed the sender's domain (DMARC)
+    claimed_id: str | None = None  # unverified only: the id its Message-ID would have if it were genuine
 
 
 class EvidenceError(ValueError):

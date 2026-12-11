@@ -488,10 +488,10 @@ def _walk(
                 return
             if mail.id in failed_ids:
                 return
-            if mail.id in received_ids or (store.seen(mail.id) and not (
+            if any(known in received_ids or (store.seen(known) and not (
                 # Notices read before that left no movement, such as income once discarded.
-                reprocess_empty and store.processed_without_events(mail.id)
-            )):
+                reprocess_empty and store.processed_without_events(known)
+            )) for known in filter(None, (mail.id, mail.claimed_id))):
                 settle()
                 store.scan_checkpoint(scope, checkpoint, "complete")
                 return
@@ -678,7 +678,7 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
             "Sin Ollama ni importacion. El escaneo general sigue bloqueado."
         )
         return
-    if store.seen(mail.id):
+    if store.seen(mail.id) or (mail.claimed_id and store.seen(mail.claimed_id)):
         print("Piloto: aviso ya importado; se conservan las decisiones existentes.")
         return
     model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
@@ -736,9 +736,9 @@ def reconcile_statements(
     config = statement_settings()
     since = datetime.combine(start - timedelta(days=31), datetime.min.time(), ZoneInfo(preferences.timezone))
     found: dict[str, statements_module.Statement] = {}
+    read: list[tuple[statements_module.Statement, Mailbox, str, StatementFile]] = []
     unreadable: set[str] = set()
     unverified = 0
-    owners: dict[tuple, str] = {}  # whose mailbox each numbered product's statement came from
     for box in load_mailboxes(settings):
         with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
             for sender in config["approved_senders"]:
@@ -752,21 +752,33 @@ def reconcile_statements(
                     except statements_module.StatementError as exc:
                         unreadable.add(_queue_statement(store, box, sender, file, exc, preferences.timezone))
                         continue
-                    if statement is None:
-                        continue
-                    unverified += not statement.verified
-                    key = (statement.product, statement.suffix, statement.period_end)
-                    known = owners.setdefault(key, statement.owner) if statement.suffix else statement.owner
-                    if known != statement.owner:
-                        # A shared product would count twice or for the wrong person.
-                        raise ValueError(
-                            f"El extracto {statement.product} *{statement.suffix} con corte "
-                            f"{statement.period_end.isoformat()} llega a los buzones de {known} y "
-                            f"{statement.owner}; no se sabe de quien es. Detenido sin importar."
-                        )
-                    kept = found.get(statement.identity)
-                    if kept is None or (statement.verified and not kept.verified):
-                        found[statement.identity] = statement
+                    if statement is not None:
+                        read.append((statement, box, sender, file))
+    # Whose mailboxes each numbered product's statement came to, apart for verified senders.
+    owners: dict[tuple, set[str]] = {}
+    for statement, *_ in read:
+        owners.setdefault((statement.verified, *_numbered(statement)), set()).add(statement.owner)
+    for statement, box, sender, file in read:
+        key = _numbered(statement)
+        claimed = {statement.owner} | (owners.get((True, *key)) or owners[(False, *key)])
+        if statement.suffix and len(claimed) > 1:
+            # A shared product would count twice or for the wrong person.
+            problem = (
+                f"El extracto {statement.product} *{statement.suffix} con corte "
+                f"{statement.period_end.isoformat()} llega a los buzones de {' y '.join(sorted(claimed))}"
+            )
+            if statement.verified:
+                raise ValueError(f"{problem}; no se sabe de quien es. Detenido sin importar.")
+            # Anyone can send one that fails DMARC: it waits for a person and never stops the run.
+            unreadable.add(_queue_statement(
+                store, box, sender, file,
+                f"{problem}; el de {statement.owner} no tiene el remitente verificado (DMARC).", preferences.timezone,
+            ))
+            continue
+        unverified += not statement.verified
+        kept = found.get(statement.identity)
+        if kept is None or (statement.verified and not kept.verified):
+            found[statement.identity] = statement
     for failure in store.queued_failures():
         if failure["field"] == STATEMENT_FIELD and failure["message_id"] not in unreadable and (
             datetime.fromisoformat(failure["received"]) >= since
@@ -818,6 +830,11 @@ def reconcile_statements(
     }
 
 
+def _numbered(statement: statements_module.Statement) -> tuple[str, str, date]:
+    """The product and cut a statement is of, whoever received it."""
+    return statement.product, statement.suffix, statement.period_end
+
+
 def drop_register_movements(
     found, configs: list[credit_ledger.LedgerConfig], ends: dict[tuple[str, str, str], str],
 ) -> None:
@@ -835,9 +852,9 @@ def drop_register_movements(
 
 
 def _queue_statement(
-    store: Store, box: Mailbox, sender: str, file: StatementFile, problem: Exception, timezone: str,
+    store: Store, box: Mailbox, sender: str, file: StatementFile, problem: Exception | str, timezone: str,
 ) -> str:
-    """Queue a statement that cannot be read, in the month its name gives; returns its queue id."""
+    """Queue a statement that cannot be read or trusted, in the month its name gives; returns its queue id."""
     queue_id = unreadable_id(box.origin, Candidate("", sender, file.name), file.received)
     if store.seen(queue_id):
         detail(f"Extracto ya descartado en Decision: {problem}")

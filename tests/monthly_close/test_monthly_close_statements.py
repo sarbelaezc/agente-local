@@ -646,6 +646,37 @@ def test_an_unreadable_statement_with_an_impossible_month_goes_to_the_day_it_arr
     assert [row["day"] for row in store.state()["extraction_failures"]] == [day]
 
 
+@pytest.mark.parametrize(("verified", "imported"), [
+    ((False, True), {"titular2"}), ((True, False), {"titular1"}), ((False, False), set()),
+])
+def test_an_unverified_statement_of_another_owners_product_waits_and_never_stops_the_run(
+    store, tmp_path, preferences, monkeypatch, verified, imported,
+):
+    boxes = {"titular1": "Extracto_1_202601_TARJETA_VISA_0002.pdf", "titular2": "Extracto_2_202601_TARJETA_VISA_0002.pdf"}
+    files = {
+        name: StatementFile(name, name.encode(), RECEIVED, verified=passed)
+        for name, passed in zip(boxes.values(), verified)
+    }
+
+    def reconcile():
+        return run_reconcile(
+            store, tmp_path, preferences, monkeypatch, dict.fromkeys(boxes.values(), CARD), settings=TWO_MAILBOXES,
+            by_mailbox={box: [name] for box, name in boxes.items()}, files=files,
+        )
+
+    for _ in range(2):
+        assert reconcile()["statements"] == len(imported)
+        state = store.state()
+        assert {row["owner"] for row in state["transactions"]} == imported
+        assert {check["owner"] for check in state["statement_checks"]} == imported
+        queued = {item["subject"] for item in state["extraction_failures"]}
+        assert queued == {name for name, passed in zip(boxes.values(), verified) if not passed}
+    for failure in store.queued_failures():
+        store.dismiss_failure(failure["message_id"])
+    assert reconcile()["statements"] == len(imported)
+    assert store.queued_failures() == []
+
+
 def test_a_statement_from_an_unverified_sender_is_imported_marked_and_decides_nothing(
     store, tmp_path, preferences, monkeypatch, capsys,
 ):
