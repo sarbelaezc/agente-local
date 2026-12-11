@@ -559,7 +559,9 @@ Fiducuenta, crédito de consumo e hipotecario):
   se comparan con los de ese titular: lo que falta en un extracto de un titular
   entra pendiente a su nombre. Si el mismo extracto de un producto
   (mismo número y corte) llega a los buzones de dos titulares, no se sabe de quién es:
-  la conciliación se detiene sin importar nada.
+  la conciliación se detiene sin importar nada. Si alguno de los dos viene de un
+  [remitente sin verificar](#remitente-sin-verificar-dmarc), ese se omite y queda en
+  [Avisos sin extraer](#avisos-sin-extraer), y la conciliación sigue con los demás.
 - **Número de la tarjeta.** Cada movimiento con tarjeta de crédito guarda
   su franquicia y sus últimos 4 dígitos para el
   [gasto por medio de pago](#el-panel). El número sale del aviso (cualquier
