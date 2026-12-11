@@ -215,7 +215,7 @@ donde ocurrió, sin traza completa.
 | [`AGENTS.md`](../AGENTS.md) | GitHub Copilot directamente; Claude Code a través de `CLAUDE.md` | Reglas del proyecto, seguridad y catálogo de skills |
 | [`CLAUDE.md`](../CLAUDE.md) | Claude Code | Una línea, `@AGENTS.md`, porque Claude Code no lee `AGENTS.md` por sí solo |
 | [`.claude/skills/`](../.claude/skills/) | Ambos | Única ubicación de las skills del proyecto |
-| [`.claude/settings.json`](../.claude/settings.json) | Claude Code | Permisos compartidos: impide leer las sesiones de Microsoft y Google y el cliente OAuth de Gmail |
+| [`.claude/settings.json`](../.claude/settings.json) | Claude Code | Permisos compartidos: impide leer las sesiones de Microsoft y Google, los clientes OAuth de Gmail, las contraseñas de los extractos y las claves de la red local |
 
 Para cambiar una regla, edita solo `AGENTS.md`. Los ajustes personales de Claude
 Code van en `.claude/settings.local.json`, que Git ignora.
