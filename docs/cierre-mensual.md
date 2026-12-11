@@ -1267,6 +1267,8 @@ igual**, porque también le ocurre a correo legítimo, pero:
   pendientes: no los deciden las reglas, los textos fijos ni el tipo del aviso.
 - Si completa un movimiento que vino por archivo, ese movimiento conserva su decisión y
   recibe la marca.
+- No ocupa el lugar del aviso verdadero: si un correo falso copia su `Message-ID`, el
+  verdadero se importa igual y verás los dos. Si el verdadero ya se importó, la copia se omite.
 - Un extracto sin verificar no marca compras parecidas ni da el número de tarjeta a otros
   movimientos. Si el mismo extracto llega también verificado, se usa el verificado.
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
@@ -1300,7 +1302,8 @@ tarjeta con el texto fijo del banco se leen sin el modelo y siguen entrando como
   fechas con zona horaria. Solo se decodifica el texto (o el HTML sin scripts ni
   recursos remotos). No se guardan adjuntos.
 - **Identidad.** Cada mensaje se identifica con un hash de su origen
-  (`outlook.live.com`) y su `Message-ID`; ese origen es fijo.
+  (`outlook.live.com`) y su `Message-ID`; ese origen es fijo. Uno sin verificar (DMARC)
+  lleva un identificador aparte.
 - **Reintentos.** Los fallos momentáneos (red, 429, 500, 502, 503 y 504) se
   reintentan hasta tres veces.
 
@@ -1445,6 +1448,7 @@ etiquetas principales:
 | `decision-statement-member-abono` | Abono del extracto de tarjeta que pagó otro titular (con el pago) |
 | `mailbox-complete-statement` | Movimiento del extracto unido al aviso que llegó después (con el mensaje) |
 | `mailbox-complete-file-import` | Movimiento del archivo de un titular completado con su aviso (con el mensaje) |
+| `mailbox-complete-previous` | Comercio, cuenta, hora y origen que tenía ese movimiento antes de completarlo |
 | `mailbox-possible-duplicate` | Aviso igual a varios movimientos del archivo de su titular, dejado pendiente |
 | `reprocess-replace-card-payments` | Pagos de tarjeta reemplazados por `-ReprocessEmpty` |
 | `category-merge-local-user` | Categoría unida con `merge-category` |

@@ -488,10 +488,10 @@ def _walk(
                 return
             if mail.id in failed_ids:
                 return
-            if mail.id in received_ids or (store.seen(mail.id) and not (
+            if any(known in received_ids or (store.seen(known) and not (
                 # Notices read before that left no movement, such as income once discarded.
-                reprocess_empty and store.processed_without_events(mail.id)
-            )):
+                reprocess_empty and store.processed_without_events(known)
+            )) for known in filter(None, (mail.id, mail.claimed_id))):
                 settle()
                 store.scan_checkpoint(scope, checkpoint, "complete")
                 return
@@ -678,7 +678,7 @@ def run_pilot(store: Store, data_dir: Path, settings: dict, read_only: bool) -> 
             "Sin Ollama ni importacion. El escaneo general sigue bloqueado."
         )
         return
-    if store.seen(mail.id):
+    if store.seen(mail.id) or (mail.claimed_id and store.seen(mail.claimed_id)):
         print("Piloto: aviso ya importado; se conservan las decisiones existentes.")
         return
     model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])

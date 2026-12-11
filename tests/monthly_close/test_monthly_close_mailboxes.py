@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import unquote, urlparse
@@ -19,6 +20,7 @@ from monthly_close.graph_client import GraphError, validate_graph_url
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
 from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, OutlookError
+from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
 from tests.local_config import write_close_settings
 
@@ -661,7 +663,14 @@ def test_a_notice_completes_its_only_file_twin_and_flags_several_without_decidin
         audit = dict(db.execute(
             "SELECT action, target FROM audit WHERE action LIKE 'mailbox-%' ORDER BY id",
         ).fetchall())
-    assert audit == {"mailbox-complete-file-import": twin, "mailbox-possible-duplicate": "d"}
+        previous = db.execute("SELECT value FROM audit WHERE action='mailbox-complete-previous'").fetchone()[0]
+    assert audit == {
+        "mailbox-complete-file-import": twin, "mailbox-complete-previous": twin, "mailbox-possible-duplicate": "d",
+    }
+    assert json.loads(previous) == {
+        "message_id": "titular2-import:2026-11-05:123456:x", "merchant": "Comercio del archivo",
+        "account": "TC *0001", "time": None,
+    }
 
 
 def test_an_unverified_notice_marks_what_it_touches_and_rules_leave_it(tmp_path, preferences):
@@ -1179,6 +1188,61 @@ def test_a_notice_that_fails_dmarc_is_imported_marked_and_left_for_a_person(tmp_
     assert sorted((item["decision"] or "", item["note"]) for item in rows) == [("", UNVERIFIED_NOTE), ("personal", None)]
     assert store.state()["extraction_failures"] == []
     assert "1 aviso(s) de principal importados sin verificar su remitente" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("readable", [True, False])
+@pytest.mark.parametrize("forged_first", [True, False])
+def test_a_forged_copy_of_a_message_id_never_hides_the_genuine_notice(
+    tmp_path, preferences, monkeypatch, forged_first, readable,
+):
+    outlook = DeltaGraph()
+    hours = {"forged": 10, "real": 11} if forged_first else {"real": 10, "forged": 11}
+    outlook.messages = [row(name, f"2026-11-13T{hour}:00:00Z") for name, hour in hours.items()]
+    for name, hour in hours.items():
+        outlook.raw[name] = mime("real", f"Fri, 13 Nov 2026 {hour}:00:03 +0000")
+    outlook.raw["forged"] = outlook.raw["forged"].replace(b"dmarc=pass", b"dmarc=fail")
+    if not readable:  # its extraction fails and it waits in the queue
+        extract = app.extract
+
+        def failing(mail, *args, **kwargs):
+            if not mail.verified:
+                raise ValueError("ilegible")
+            return extract(mail, *args, **kwargs)
+
+        monkeypatch.setattr(app, "extract", failing)
+    monkeypatch.setattr(app, "silent_token", lambda *args: (lambda: "t"))
+    monkeypatch.setattr(app, "GraphClient", lambda token: outlook)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Model())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    for _ in range(2):
+        app.scan(store, tmp_path, graph_settings(), preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
+        notes = [item["note"] for item in store.state()["transactions"]]
+        # The copy is imported marked or queued when read first, and left out when the genuine one is in.
+        assert notes.count(None) == 1
+        assert notes.count(UNVERIFIED_NOTE) == (forged_first and readable)
+        assert len(store.state()["extraction_failures"]) == (forged_first and not readable)
+
+
+def test_an_unverified_notice_imported_before_under_the_plain_id_is_not_imported_again(
+    tmp_path, preferences, monkeypatch,
+):
+    raw = mime("old", "Fri, 13 Nov 2026 10:00:03 +0000")
+    outlook = DeltaGraph()
+    outlook.messages = [row("old", "2026-11-13T10:00:00Z")]
+    outlook.raw["old"] = raw.replace(b"dmarc=pass", b"dmarc=fail")
+    monkeypatch.setattr(app, "silent_token", lambda *args: (lambda: "t"))
+    monkeypatch.setattr(app, "GraphClient", lambda token: outlook)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Model())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    candidate = Candidate("old", SENDER, outlook.messages[0]["subject"])
+    plain = parse_source(raw.decode(), candidate, "outlook.live.com")
+    store.import_message(plain.id, [])
+    app.scan(store, tmp_path, graph_settings(), preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
+    assert store.state()["transactions"] == []
 
 
 def test_an_unverified_notice_never_keeps_an_automatic_decision():
