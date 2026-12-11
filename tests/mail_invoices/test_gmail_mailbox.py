@@ -347,6 +347,17 @@ def test_gmail_body_uses_the_charset_of_its_part(box, gmail):
     assert box.message("m1").body == text
 
 
+@pytest.mark.parametrize("charset", ["punycode", "idna", "unicode_escape", "utf-7"])
+def test_gmail_body_never_uses_a_codec_that_is_no_mail_charset(charset):
+    from mail_invoices.gmail_mailbox import _decoded_text
+
+    data = base64.urlsafe_b64encode(b"a-b" * 1000).decode()
+    part = {"headers": [{"name": "Content-Type", "value": f"text/plain; charset={charset}"}], "body": {"data": data}}
+    assert _decoded_text(part) == "a-b" * 1000
+    part["body"]["data"] = data * 500
+    assert len(_decoded_text(part)) < 400_000
+
+
 def test_gmail_body_with_an_unknown_charset_falls_back_to_utf8(box, gmail):
     gmail.messages["m1"]["payload"]["parts"] = [{
         "mimeType": "text/plain", "filename": "", "body": {"data": b64("Peña".encode())},

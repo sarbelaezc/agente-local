@@ -1,3 +1,4 @@
+import time
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
@@ -11,7 +12,7 @@ from pypdf.generic import (
     NameObject,
 )
 
-from mail_invoices.documents import DocumentError, parse_document, parse_money
+from mail_invoices.documents import DocumentError, money_text, parse_document, parse_money
 
 XML = b"""<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
 xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
@@ -32,6 +33,29 @@ def test_xml_supplier_total_and_all_years_are_preserved():
     assert invoice.amount == Decimal("1234.56")
     assert invoice.currency == "COP"
     assert not invoice.missing_fields
+
+
+@pytest.mark.parametrize("written", [
+    "150000.000", "1234.567", "1234.56", "100", "1500000", "0.5", "1E+5", "12.3400",
+])
+def test_the_amount_of_an_xml_reads_back_as_the_same_money(written):
+    data = XML.replace(b"1234.56", written.encode())
+    amount = parse_document(data, "invoice.xml")[0].amount
+    assert parse_money(money_text(amount)) == Decimal(written)
+
+
+@pytest.mark.parametrize("written", ["1E+999999", "1E-999999", "9" * 16, "NaN"])
+def test_an_impossible_xml_amount_is_refused(written):
+    with pytest.raises(DocumentError, match="Valor inválido"):
+        parse_document(XML.replace(b"1234.56", written.encode()), "invoice.xml")
+
+
+def test_a_pdf_with_long_runs_of_spaces_is_read_at_once():
+    text = "factura no. FE-9 total factura" + " " * 50_000 + "$ 1.000 fecha de emision" + " " * 5_000
+    started = time.perf_counter()
+    [invoice] = parse_document(_blank_pdf(), "a.pdf", ocr=TextOcr(text))
+    assert (invoice.number, invoice.amount) == ("FE-9", Decimal("1000"))
+    assert time.perf_counter() - started < 5
 
 
 def test_zip_xml_is_read_without_extracting_files():
@@ -392,18 +416,20 @@ def _unknown_compression(data: bytes) -> bytes:
     return bytes(raw)
 
 
-@pytest.mark.parametrize("compression", [8, 12, 14])
-def test_a_damaged_zip_member_is_reported_without_losing_the_valid_invoice(compression):
-    data = _damaged_member(_zip(("a.xml", XML), ("otro.pdf", b"%PDF " + b"x" * 300), compression=compression), "otro.pdf")
+def test_a_damaged_zip_member_is_reported_without_losing_the_valid_invoice():
+    data = _damaged_member(_zip(("a.xml", XML), ("otro.pdf", b"%PDF " + b"x" * 300)), "otro.pdf")
     errors = []
     [invoice] = parse_document(data, "f.zip", member_errors=errors)
     assert invoice.method == "xml"
     assert [source for source, _ in errors] == ["f.zip:otro.pdf"] and "dañado" in errors[0][1]
 
 
-def test_a_zip_with_an_unknown_compression_needs_manual_review():
-    with pytest.raises(DocumentError, match="dañado"):
-        parse_document(_unknown_compression(_zip(("a.xml", XML))), "f.zip")
+@pytest.mark.parametrize("data", [
+    _unknown_compression(_zip(("a.xml", XML))), _zip(("a.xml", XML), compression=12), _zip(("a.xml", XML), compression=14),
+])
+def test_a_zip_compression_whose_expansion_cannot_be_bounded_is_never_expanded(data):
+    with pytest.raises(DocumentError, match="Compresión no admitida"):
+        parse_document(data, "f.zip")
 
 
 @pytest.mark.parametrize("failure", [NotImplementedError, AttributeError, RecursionError])

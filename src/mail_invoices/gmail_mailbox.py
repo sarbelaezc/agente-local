@@ -28,8 +28,8 @@ from mail_invoices.mailbox import (
 )
 from shared import gmail_auth
 from shared.mail_api import (
-    GMAIL_QUOTA_WAITS, GMAIL_ROOT, gmail_decode, gmail_parts, gmail_quota_exceeded, gmail_quota_wait,
-    is_gmail_url,
+    GMAIL_QUOTA_WAITS, GMAIL_ROOT, closed_markup, gmail_decode, gmail_parts, gmail_quota_exceeded,
+    gmail_quota_wait, is_gmail_url,
 )
 from shared.storage import data_root
 
@@ -161,18 +161,22 @@ def _decode(data: object) -> bytes:
         raise MailboxError("Contenido de Gmail no reconocido.") from exc
 
 
+# Base64 characters read of a body (a multiple of four): only its first BODY_LIMIT letters
+# are used, and markup before them never takes this much.
+MAX_BODY_DATA = 400_000
+# The sender declares the charset, and Python has codecs that are no charset and take
+# minutes on a long body.
+MAIL_CHARSET = re.compile(r"us-ascii|iso-8859-(?:[1-9]|1[013456])|windows-125[0-8]")
+
+
 def _decoded_text(part: dict) -> str:
-    """The part's text in the charset its Content-Type declares; UTF-8 when absent or unknown."""
-    data = _decode(part["body"]["data"])
+    """The start of the part's text, in the mail charset it declares; UTF-8 when absent or another."""
+    encoded = part["body"]["data"]
+    data = _decode(encoded[:MAX_BODY_DATA] if isinstance(encoded, str) else encoded)
     declared = Message()
     declared["Content-Type"] = _part_header(part, "Content-Type")
-    charset = declared.get_content_charset()
-    if charset:
-        try:
-            return data.decode(charset, "replace")
-        except LookupError:
-            pass
-    return data.decode("utf-8", "replace")
+    charset = declared.get_content_charset() or ""
+    return data.decode(charset if MAIL_CHARSET.fullmatch(charset) else "utf-8", "replace")
 
 
 class _HtmlText(HTMLParser):
@@ -200,7 +204,7 @@ class _HtmlText(HTMLParser):
 
 def _html_text(html: str) -> str:
     parser = _HtmlText()
-    parser.feed(html)
+    parser.feed(closed_markup(html))
     parser.close()
     return " ".join(" ".join(parser.parts).split())
 

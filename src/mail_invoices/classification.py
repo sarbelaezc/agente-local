@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from mail_invoices.documents import (
-    MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, REJECTED_FIELDS, TOO_LARGE, InvoiceCandidate,
+    MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, TOO_LARGE, InvoiceCandidate,
     rendered_xml,
 )
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
@@ -36,7 +36,9 @@ def classify_messages(
     messages = [message for message in messages if not is_excluded_sender(message.sender, settings.excluded_senders)]
     messages = messages[:limit]
     for index, message in enumerate(messages, 1):
-        result = {"sender": "", "subject": "", "errors": [], "folder": None}
+        # Errors block the approval and warnings do not. They are kept apart because a text
+        # may start with the name of an attachment, which the sender chooses.
+        result = {"sender": "", "subject": "", "errors": [], "warnings": [], "folder": None}
         results.append(result)
         try:
             detail = mailbox.message(message.id)
@@ -50,21 +52,13 @@ def classify_messages(
             result["body_digest"] = detail.body_digest
             if not paths:
                 result["errors"].append(NO_ATTACHMENTS)
-            items = review_items(paths, subject, ocr, model, result["errors"])
+            items = review_items(paths, subject, ocr, model, result["errors"], result["warnings"])
             result["review_items"] = items
             for item in items:
                 c = item.candidate
                 fields = subject.split(";")
                 if len(fields) >= 4 and c.number and fields[2].strip() != c.number:
-                    result["errors"].append(
-                        NUMBER_MISMATCH + c.number
-                    )
-                if item.model_error:
-                    result["errors"].append(item.model_error)
-                if item.rejected_model_fields:
-                    result["errors"].append(
-                        REJECTED_FIELDS + ", ".join(item.rejected_model_fields)
-                    )
+                    result["warnings"].append(NUMBER_MISMATCH + c.number)
             incoming = incoming_message(sender, subject, body, items)
             result["classification_context"] = asdict(bounded_context(incoming))
             suggestion = suggest_folder(
@@ -91,8 +85,8 @@ def incoming_message(sender: str, subject: str, body: str, items: list) -> Incom
     )
 
 
-def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str]) -> list:
-    """The invoices found in a message's attachments; problems are added to errors.
+def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str], warnings: list[str]) -> list:
+    """The invoices found in a message's attachments; problems are added to errors or warnings.
 
     XML first: a loose PDF paired one-to-one with an XML is its graphic rendering,
     exactly as inside a ZIP, so it is not read, OCR'd or sent to Ollama.
@@ -121,7 +115,7 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str])
         for candidate, rejected, error in extracted:
             # Include archive name in identity, without merging different ZIPs.
             items.append(ReviewItem(_with_archive_path(candidate, path), subject, rejected, error))
-    return _prefer_xml_candidates(items)
+    return _prefer_xml_candidates(items, warnings)
 
 
 def _with_archive_path(candidate: InvoiceCandidate, path: Path) -> InvoiceCandidate:

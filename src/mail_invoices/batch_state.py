@@ -13,7 +13,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from mail_invoices.classification_decisions import decisions_path
-from mail_invoices.documents import NUMBER_MISMATCH, REJECTED_FIELDS, InvoiceCandidate
+from mail_invoices.documents import InvoiceCandidate
 from mail_invoices.folders import IncomingMessage
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
@@ -96,17 +96,7 @@ class BatchMessage:
             raise ValueError("No se puede guardar un correo sin un identificador de conversación estable")
         context = message.get("classification_context", {})
         review_items = message.get("review_items", [])
-        model_errors = {item.model_error for item in review_items if item.model_error}
-        warnings = [
-            error for error in message["errors"]
-            if error.startswith(NUMBER_MISMATCH)
-        ]
-        errors = [
-            error for error in message["errors"]
-            if error not in warnings
-            and not error.startswith(REJECTED_FIELDS)
-            and error not in model_errors
-        ]
+        errors = list(message["errors"])
         if len(review_items) > 10:
             errors.append("Mas de 10 facturas: fuera del limite del lote controlado")
         return cls(
@@ -119,7 +109,7 @@ class BatchMessage:
                 message["sender"], message["subject"], context.get("supplier", ""),
                 context.get("body", ""), tuple(context.get("invoices", [])),
             ),
-            errors=errors, warnings=warnings, folder=message.get("folder"),
+            errors=errors, warnings=list(message["warnings"]), folder=message.get("folder"),
             reason=message.get("reason", ""),
             body_digest=message.get("body_digest", ""),
         )
