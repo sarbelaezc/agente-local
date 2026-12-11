@@ -19,6 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
+from shared.pdf_text import page_texts
 from monthly_close.domain import PRIMARY_OWNER, UNVERIFIED_NOTE
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
@@ -139,11 +140,10 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
             raise StatementError("La contraseña configurada no abre el extracto.")
         if len(reader.pages) > MAX_PDF_PAGES:
             raise StatementError("El extracto tiene demasiadas páginas.")
-        mode = "layout" if layout else "plain"
         pieces, size = [], 0
-        for page in reader.pages:
-            pieces.append(page.extract_text(extraction_mode=mode) or "")
-            size += len(pieces[-1])
+        for text in page_texts(reader.pages, layout=layout):
+            pieces.append(text)
+            size += len(text)
             if size > MAX_PDF_TEXT:
                 raise StatementError("El extracto tiene demasiado texto.")
         return "\n".join(pieces)

@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 from pypdf import PdfWriter
 
 from builders import statement_line
+from monthly_close import invesbot
 from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import UNVERIFIED_NOTE, Preferences
@@ -1578,3 +1579,15 @@ def test_a_fund_summary_row_with_too_few_figures_gives_no_balance():
     short = FUND.replace("5.000,00 50,00 1.204.950,00 12,00000000", "5.000,00 50,00")
     with pytest.raises(st.StatementError, match="sin nuevo saldo"):
         st.parse("FIDUCUENTA", "202601", short)
+
+
+@pytest.mark.parametrize("read,error", [
+    (lambda data: st.decrypt_text(data, ""), st.StatementError),
+    (invesbot._pdf_text, invesbot.ReportError),
+])
+def test_a_pdf_that_never_ends_is_unreadable(monkeypatch, read, error):
+    from tests.hostile_pdf import endless_pdf
+
+    monkeypatch.setattr("shared.pdf_text.PDF_SECONDS", 1.0)
+    with pytest.raises(error, match="ilegible"):
+        read(endless_pdf())

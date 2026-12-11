@@ -536,7 +536,7 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     workbook.close()
     seen = []
 
-    def extract(path, ocr, model):
+    def extract(path, ocr, model, reading):
         seen.append(path.name)
         candidate = InvoiceCandidate(
             path.name, "digest", "FE-1", "Proveedor SAS", day(2026, 11, 10), Decimal("100"), "COP", method="xml",
@@ -728,7 +728,7 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     graph.files = {f"a{i}": b"x" for i in range(len(names))}
     seen = []
 
-    def extract(path, ocr, model):
+    def extract(path, ocr, model, reading):
         seen.append(path.name)
         if path.suffix == ".pdf" and path.name != "FE-1.pdf" and "copia" not in path.name:
             return [], [{"source": path.name, "error": "PDF escaneado", "requires_review": True}]
@@ -807,7 +807,7 @@ def classify(graph, tmp_path, monkeypatch):
     graph.files = {"a1": b"<xml/>"}
 
     def run(extracted=None, error=None, **options):
-        def extract(path, ocr, model):
+        def extract(path, ocr, model, reading):
             if error:
                 raise error
             candidate = InvoiceCandidate(path.name, "d", "FE-1", "Proveedor SAS", method="pdf_text")

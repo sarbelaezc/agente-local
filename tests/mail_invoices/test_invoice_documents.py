@@ -230,7 +230,7 @@ def test_a_dian_container_without_invoice_lets_its_pdf_be_read(monkeypatch):
 
     read = []
 
-    def pdf(data, source, ocr):
+    def pdf(data, source, ocr, reading):
         read.append(source)
         return documents.InvoiceCandidate(source, "d", method="pdf_text")
 
@@ -448,3 +448,21 @@ def test_a_damaged_pdf_next_to_a_valid_xml_has_no_preview(tmp_path):
     data = _damaged_member(_zip(("a.xml", XML), ("a.pdf", b"%PDF " + b"x" * 300)), "a.pdf")
     (tmp_path / "f.zip").write_bytes(data)
     assert prepare_pdf_preview(tmp_path, "f.zip:a.xml") is None
+
+
+def test_the_pdfs_of_one_message_share_the_time_to_read_them(tmp_path, monkeypatch):
+    from tests.hostile_pdf import endless_pdf
+    from mail_invoices import classification
+    from mail_invoices.classification import review_items
+
+    monkeypatch.setattr(classification, "PDF_SECONDS", 1.0)
+    (tmp_path / "a.xml").write_bytes(XML)
+    (tmp_path / "f.zip").write_bytes(_zip(("1.pdf", endless_pdf()), ("2.pdf", endless_pdf())))
+    (tmp_path / "z.pdf").write_bytes(_text_pdf("Factura No. A-1"))
+    errors: list[str] = []
+    items = review_items([tmp_path / name for name in ("a.xml", "f.zip", "z.pdf")], "Facturas", None, None, errors, [])
+    assert [item.candidate.number for item in items] == ["TEST-001"]
+    assert len(errors) == 2 and all("tardó demasiado" in error for error in errors)
+    # The next message gets its own time.
+    errors.clear()
+    assert review_items([tmp_path / "z.pdf"], "Facturas", None, None, errors, []) and not errors

@@ -74,7 +74,7 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
     path.write_bytes(b"synthetic")
     candidate = InvoiceCandidate(source="invoice.zip:a.xml", digest="test", method="pdf_text")
 
-    def parse(data, source, ocr, member_errors):
+    def parse(data, source, ocr, member_errors, reading):
         member_errors.append(("invoice.zip:other.pdf", "PDF escaneado"))
         return [candidate]
 
@@ -119,7 +119,7 @@ def test_the_model_completes_a_file_without_a_model_error(monkeypatch, tmp_path)
     path = tmp_path / "factura.pdf"
     path.write_bytes(b"%PDF")
     candidate = InvoiceCandidate("factura.pdf", "d", "", method="pdf_text", evidence="Factura FE-77 de prueba")
-    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors, reading: [candidate])
 
     class Model:
         def complete_json(self, system, user):
@@ -132,5 +132,5 @@ def test_without_the_model_a_file_is_kept_as_read(monkeypatch, tmp_path):
     path = tmp_path / "factura.xml"
     path.write_bytes(b"<xml/>")
     candidate = InvoiceCandidate("factura.xml", "d", "FE-1", method="xml")
-    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors: [candidate])
+    monkeypatch.setattr(workflow, "parse_document", lambda data, name, ocr, errors, reading: [candidate])
     assert workflow._extract_file(path, TesseractOcr(tmp_path / "t.exe"), None) == ([(candidate, (), None)], [])
