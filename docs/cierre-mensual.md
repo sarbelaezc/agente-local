@@ -1618,6 +1618,10 @@ archivos de la carpeta nunca se tocan.
   titular 1 (febrero a septiembre) leídos y cuadrados; un «No cuenta» pasó a Inversión
   con su auditoría y ningún movimiento se creó. El informe más reciente cuadra con lo
   registrado. Antes, sobre una copia de la base, una segunda ejecución no cambió nada.
+- `import` con la comprobación DMARC (2026-12-11): 12 avisos nuevos y 155 extractos de
+  Outlook y Gmail, todos con el remitente verificado; 1915 líneas de extracto coinciden
+  con los avisos, sin movimientos importados del extracto, compras parecidas ni avisos
+  en la cola.
 
 **Verificado con pruebas sintéticas**
 
@@ -1643,11 +1647,8 @@ archivos de la carpeta nunca se tocan.
 
 **Pendiente**
 
-- Comprobación DMARC en los correos de extractos de Outlook. Verificada en solo lectura
-  con los encabezados de correos reales (2026-12): la pasan 176 de 177 avisos de Outlook,
-  250 de 250 avisos de Gmail y 38 de 38 correos con extractos de Gmail.
 - Extractos omitidos, correos sin verificar, compras parecidas y lo que el modelo cree que
-  no es gasto en una importación real.
+  no es gasto: la importación real del 2026-12-11 no trajo ninguno.
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos

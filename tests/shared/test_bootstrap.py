@@ -110,6 +110,12 @@ def test_bootstrap_stderr_failing_pythons_give_friendly_message(tmp_path):
     assert "NativeCommandError" not in result.stderr
 
 
+def test_bootstrap_says_to_close_the_agent_when_the_environment_is_in_use(tmp_path):
+    result = _run_with_stubs(tmp_path, {"py": 'if "%2"=="-m" exit /b 1\r\necho 3.12'}, install=True)
+    assert result.returncode != 0
+    assert "No se pudo crear .venv. Si hay un panel" in result.stderr + result.stdout
+
+
 def test_bootstrap_stops_when_installing_the_dependencies_fails(tmp_path):
     result = _run_with_stubs(tmp_path, {"py": "echo 3.12"}, install=True)
     assert result.returncode != 0

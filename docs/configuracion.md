@@ -56,7 +56,8 @@ computadora (`127.0.0.1`, `localhost` o `::1`); con otra dirección avisa y no l
 
 Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
-Si `requirements.lock` cambia en una versión nueva, vuelve a ejecutar
+Si `requirements.lock` cambia en una versión nueva, cierra los paneles abiertos (Windows no
+deja actualizar `.venv` mientras se usa) y vuelve a ejecutar
 `.\scripts\bootstrap.ps1`: instala las versiones nuevas sin tocar tu configuración. Para
 cambiar las versiones fijadas, consulta [Dependencias](desarrollo.md#dependencias).
 
