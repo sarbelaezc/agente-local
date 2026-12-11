@@ -14,7 +14,7 @@ from monthly_close import graph_client, graph_reader
 from monthly_close.gmail_client import GmailClient, GmailError
 from monthly_close.graph_client import GraphClient, GraphError, validate_graph_url
 from monthly_close.graph_reader import Folder, GraphSourceReader
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, OutlookError
 from monthly_close.source_reader import parse_source
 from monthly_close.store import Store
 from shared import mail_api
@@ -265,8 +265,9 @@ def test_unusable_folder_or_message_payloads_stop():
         reader(box).walk_folders(100, lambda candidate: None)
     box = mailbox()
     box.folders["inbox"]["messages"][0]["subject"] = ""
-    with pytest.raises(OutlookError, match="Asunto"):
-        reader(box).walk_folders(100, lambda candidate: None)
+    listed = []
+    reader(box).walk_folders(100, lambda candidate: listed.append(candidate.subject))
+    assert UNREADABLE_SUBJECT in listed  # the scan queues it instead of stopping
 
 
 def test_requires_exact_approved_senders():

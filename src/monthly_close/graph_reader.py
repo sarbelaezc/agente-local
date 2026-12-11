@@ -10,7 +10,7 @@ from urllib.parse import quote
 from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.graph_client import GRAPH_ROOT, GraphClient, GraphError
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError
 from monthly_close.source_reader import checkpoint_key, parse_source
 
 # Message identifiers hash this origin with the Message-ID. Keep the Outlook Web value so
@@ -160,8 +160,8 @@ class GraphSourceReader:
             return None
         try:
             subject = clean_text(message.get("subject"), 300)
-        except ValueError as exc:
-            raise OutlookError("Asunto ausente o no valido en el resultado.") from exc
+        except ValueError:
+            subject = UNREADABLE_SUBJECT  # reading its source fails, and the scan queues it
         self._received[message["id"]] = message["receivedDateTime"]
         return Candidate(message["id"], address, subject)
 
@@ -432,5 +432,5 @@ class GraphSourceReader:
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise OutlookError("Origen no UTF-8 estricto; requiere revision manual.") from exc
+            raise MalformedNotice("Origen no UTF-8 estricto; requiere revision manual.") from exc
         return parse_source(text, candidate, self.origin)

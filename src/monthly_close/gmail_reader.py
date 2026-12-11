@@ -9,7 +9,7 @@ from urllib.parse import quote
 from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.gmail_client import GMAIL_ROOT, GmailClient, GmailError
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError
 from monthly_close.source_reader import checkpoint_key, parse_source
 from shared.mail_api import gmail_decode, gmail_parts
 
@@ -130,8 +130,8 @@ class GmailSourceReader:
             return None
         try:
             subject = clean_text(_header(message, "Subject"), 300)
-        except ValueError as exc:
-            raise OutlookError("Asunto ausente o no valido en el resultado.") from exc
+        except ValueError:
+            subject = UNREADABLE_SUBJECT  # reading its source fails, and the scan queues it
         self._received[message["id"]] = _received(message).isoformat()
         return Candidate(message["id"], address, subject)
 
@@ -331,7 +331,10 @@ class GmailSourceReader:
             raise OutlookError("Gmail no devolvio el origen del aviso solicitado.")
         try:
             raw = gmail_decode(encoded)
-            text = raw.decode("utf-8")
         except ValueError as exc:
-            raise OutlookError("Origen no UTF-8 estricto; requiere revision manual.") from exc
+            raise OutlookError("Gmail devolvio un origen que no se puede decodificar.") from exc
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise MalformedNotice("Origen no UTF-8 estricto; requiere revision manual.") from exc
         return parse_source(text, candidate, self.origin)

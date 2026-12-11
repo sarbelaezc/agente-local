@@ -34,7 +34,7 @@ from monthly_close import statements as statements_module
 from monthly_close.domain import (
     EMAIL, HOUSEHOLD, OWNERS, PRIMARY_OWNER, Preferences, configure_owners, received_local,
 )
-from monthly_close.extraction import TOO_LONG, EvidenceError, extract, income_category
+from monthly_close.extraction import TOO_LONG, EvidenceError, Mail, extract, income_category
 from monthly_close.graph_client import GraphClient, interactive_login, silent_token
 from monthly_close.diagnosis import first_missing
 from monthly_close.runtime_config import load_household, load_merchant_aliases, open_store, runtime
@@ -46,8 +46,9 @@ from monthly_close.mailboxes import (
     Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
 from shared.run_log import console, detail, report_stop, run_log
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import Candidate, MalformedNotice, OutlookError
 from monthly_close.server import create_server
+from monthly_close.source_reader import unreadable_id
 from monthly_close.store import Store
 
 
@@ -379,6 +380,7 @@ def _walk(
 ) -> list[dict]:
     read_only, reprocess_empty = mode.read_only, mode.reprocess_empty
     received_ids: set[str] = set()
+    queued_before = set() if read_only else {row["message_id"] for row in store.queued_failures()}
     ollama_warned = False
 
     @functools.cache
@@ -414,9 +416,9 @@ def _walk(
                 return
             checkpoint = reader.checkpoint_key(candidate)
             status = store.scan_status(scope, checkpoint)
+            stamp = getattr(reader, "_received", {}).get(candidate.item_id)
             if status == "complete":
                 # Resumed runs skip finished notices; show their date when the reader knows it.
-                stamp = getattr(reader, "_received", {}).get(candidate.item_id)
                 if isinstance(stamp, str):
                     progress.update(
                         getattr(reader, "active_folder", None),
@@ -427,8 +429,36 @@ def _walk(
                 progress.clear()
                 print("Reintentando aviso pendiente desde el punto de reanudacion.", flush=True)
             store.scan_checkpoint(scope, checkpoint, "pending")
-            mail = reader.read(candidate)
+            unread_id = unreadable_id(box.origin, candidate, stamp) if isinstance(stamp, str) else None
+            unreadable = None
+            try:
+                mail = reader.read(candidate)
+            except MalformedNotice as exc:
+                if unread_id is None:
+                    raise  # without a date it cannot be placed in a month nor found again
+                unreadable = exc
+                mail = Mail(unread_id, candidate.sender, candidate.subject, stamp, "")
             local_day = received_local(mail.received, preferences.timezone).date()
+
+            def settle() -> None:
+                """Forget the entry this notice left in the queue while it could not be read."""
+                if unreadable is None and unread_id in queued_before:
+                    store.forget_failure(unread_id)
+
+            def queue(field: str, reason: str) -> None:
+                folder = " / ".join(reader.active_folder or ())
+                store.record_extraction_failure(
+                    mail.id, mail.sender, mail.subject, mail.received, local_day.isoformat(), folder, field,
+                )
+                failed_ids.add(mail.id)
+                settle()
+                detail(
+                    f"Aviso pendiente de revision ({reason}); sin importar movimientos: " + json.dumps({
+                        "carpeta": folder, "remitente": mail.sender,
+                        "asunto": mail.subject, "fecha": mail.received, "campo": field,
+                    }, ensure_ascii=True),
+                )
+
             progress.update(
                 getattr(reader, "active_folder", None), local_day, counted=start <= local_day < end,
             )
@@ -446,7 +476,11 @@ def _walk(
                 # Notices read before that left no movement, such as income once discarded.
                 reprocess_empty and store.processed_without_events(mail.id)
             )):
+                settle()
                 store.scan_checkpoint(scope, checkpoint, "complete")
+                return
+            if unreadable is not None:
+                queue("unreadable", f"no se puede leer: {unreadable}")
                 return
             assert model is not None
             context = CaseContext(
@@ -458,6 +492,7 @@ def _walk(
             outcome = Expected("error", None, [])
             local_model_failed = False
             extraction_calls = None
+            proposals: list[dict] | None = None
             try:
                 proposals = extract(
                     mail, preferences, recorder or model, context.own_accounts, context.known_credits,
@@ -480,20 +515,15 @@ def _walk(
                 ])
             except EvidenceError as exc:
                 outcome = Expected("queued", exc.field, [])
-                folder = " / ".join(reader.active_folder or ())
-                store.record_extraction_failure(
-                    mail.id, mail.sender, mail.subject, mail.received,
-                    local_day.isoformat(), folder, exc.field,
+                queue(
+                    exc.field,
+                    "no cabe en la ventana del modelo" if exc.field == TOO_LONG else "evidencia no literal",
                 )
-                failed_ids.add(mail.id)
-                detail(
-                    "Aviso pendiente de revision ("
-                    + ("no cabe en la ventana del modelo" if exc.field == TOO_LONG else "evidencia no literal")
-                    + "); sin importar movimientos: " + json.dumps({
-                        "carpeta": folder, "remitente": mail.sender,
-                        "asunto": mail.subject, "fecha": mail.received, "campo": exc.field,
-                    }, ensure_ascii=True),
-                )
+                return
+            except ValueError as exc:
+                if proposals is not None:
+                    raise  # the notice was read; what failed afterwards is not its content
+                queue("invalid", f"no pasa la validacion: {exc}")
                 return
             except LocalModelError:
                 # Ollama failing is not a property of the notice: a case saved now would spoil the reference.
@@ -512,6 +542,7 @@ def _walk(
                 # Kept so the panel can say where each proposed category came from.
                 store.save_category_suggestions(suggestions, replace=False)
             received_ids.add(mail.id)
+            settle()
             store.scan_checkpoint(scope, checkpoint, "complete")
 
         since = datetime.combine(start, datetime.min.time(), ZoneInfo(preferences.timezone))

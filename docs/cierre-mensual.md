@@ -311,7 +311,7 @@ preselecciona, sin guardar. Requiere un `configuracion.yaml` válido y Ollama ac
 
 En un cierre en COP, un aviso que dice `USD` o `US$` se guarda en dólares; el
 nombre del comercio (por ejemplo, AMAZON MKTPLACE) nunca decide la moneda. Un
-aviso con marcas de COP y USD a la vez se detiene por ambiguo.
+aviso con marcas de COP y USD a la vez queda en «Avisos sin extraer» por ambiguo.
 
 1. En **Decisión**, que también muestra los movimientos en USD, escribe la
    **tasa estimada COP por USD** de la fecha del movimiento, por ejemplo `4200,50`
@@ -399,8 +399,13 @@ su fecha, hora y remitente: si trae un movimiento, déjalo en la cola (cada lect
 lo reintenta); si no trae ninguno, descártalo.
 
 - El campo rechazado indica el motivo: `merchant` (comercio), `amount_text`
-  (monto), `events` (el aviso dice que salió dinero y no se extrajo nada) o
-  `correction` (la corrección cambió otros datos o quitó movimientos).
+  (monto), `events` (el aviso dice que salió dinero y no se extrajo nada),
+  `correction` (la corrección cambió otros datos o quitó movimientos), `length`
+  (no cabe en la ventana del modelo), `unreadable` (el correo está dañado o le falta
+  un encabezado, el asunto o el texto) o `invalid` (los datos son ambiguos, como dos
+  monedas, o no pasan otra validación).
+- Un aviso `unreadable` o `invalid` no detiene el recorrido: si lo hiciera, cualquiera
+  que envíe un correo dañado a nombre del banco podría bloquear todas las ejecuciones.
 - Mientras haya avisos en esa cola, el panel advierte que faltan movimientos y no
   deja marcar el mes como revisado.
 - Cada ejecución siguiente los reintenta.
@@ -409,8 +414,9 @@ lo reintenta); si no trae ninguno, descártalo.
 - Un aviso que dice «Transferiste/Compraste/Retiraste/Enviaste» con un importe y
   del que el modelo no saca nada también va a la cola, en vez de perderse.
 
-Los fallos de sesión, de Graph o de Gmail, y cualquier otra validación, sí
-detienen la ejecución.
+Los fallos de sesión, de Graph, de Gmail o de Ollama, un buzón que no se puede listar
+completo, un aviso sin fecha válida en la lista y un extracto ilegible sí detienen la
+ejecución.
 
 ## Movimientos que vinieron por archivo
 
@@ -1362,8 +1368,8 @@ el comercio es el destinatario nombrado, no el banco.
   sin rellenar («Adicionaste {{valorAdicion}}…») va a la cola.
 - **Ingresos.** Un ingreso que el aviso no respalda con palabras de dinero
   recibido se convierte en desconocido.
-- **Duplicados.** Dos movimientos indistinguibles en un mismo correo detienen el
-  escaneo sin importar ese aviso.
+- **Duplicados.** Un aviso con dos movimientos indistinguibles no se importa: va a la
+  cola de revisión y el recorrido sigue.
 - **Avisos demasiado largos.** La ventana del modelo es de 8192 tokens, contando
   las instrucciones. El agente le pide a Ollama que nunca recorte el texto: un
   aviso que no cabe no se le envía cortado (Ollama lo rechaza) y va a la cola de

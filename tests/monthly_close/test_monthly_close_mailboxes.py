@@ -16,7 +16,7 @@ from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.graph_client import GraphError, validate_graph_url
 from monthly_close.graph_reader import GraphSourceReader
 from monthly_close.mailboxes import has_graph, load_mailboxes, primary_mailbox
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, OutlookError
 from monthly_close.store import Store
 from tests.local_config import write_close_settings
 
@@ -998,11 +998,18 @@ LISTED = {"messages": {"messages": [{"id": "g1"}]}}
     ({**LISTED, "messages/g1": gmail_meta(millis=None)}, "Fecha de recepcion"),
     ({**LISTED, "messages/g1": gmail_meta(millis="ayer")}, "Fecha de recepcion"),
     ({**LISTED, "messages/g1": gmail_meta(payload={"headers": "x"})}, "Encabezados"),
-    ({**LISTED, "messages/g1": gmail_meta(subject="")}, "Asunto ausente"),
 ])
 def test_an_unexpected_gmail_listing_stops_the_walk(routes, error):
     with pytest.raises(OutlookError, match=error):
         walk_gmail(gmail_reader(**routes))
+
+
+def test_a_gmail_notice_without_subject_is_visited_so_the_scan_can_queue_it():
+    listed = []
+    gmail_reader(**{**LISTED, "messages/g1": gmail_meta(subject="")}).walk_folders(
+        10, lambda candidate: listed.append(candidate.subject),
+    )
+    assert listed == [UNREADABLE_SUBJECT]
 
 
 def test_gmail_pages_are_followed_and_deleted_or_unrelated_messages_are_skipped():
@@ -1110,3 +1117,22 @@ def test_gmail_must_return_the_requested_source():
     reader = gmail_reader(**{"messages/g1": {"id": "otro", "raw": "x"}})
     with pytest.raises(OutlookError, match="origen del aviso"):
         reader.read(Candidate("g1", SENDER, "Compra Tienda"))
+
+
+def test_a_notice_without_message_id_is_queued_and_the_sync_position_is_saved(tmp_path, preferences, monkeypatch):
+    outlook = DeltaGraph()
+    outlook.messages = [row("bad", "2026-11-13T10:00:00Z"), row("ok", "2026-11-13T11:00:00Z")]
+    outlook.messages[0]["subject"] = ""
+    outlook.raw["bad"] = mime("bad", "Fri, 13 Nov 2026 10:00:03 +0000").replace(b"Message-ID", b"X-Other")
+    outlook.raw["ok"] = mime("ok", "Fri, 13 Nov 2026 11:00:03 +0000")
+    monkeypatch.setattr(app, "silent_token", lambda *args: (lambda: "t"))
+    monkeypatch.setattr(app, "GraphClient", lambda token: outlook)
+    monkeypatch.setattr(app, "OllamaJsonModel", lambda *args: Model())
+    monkeypatch.setattr(app, "require_model", lambda settings: None)
+    store = Store(tmp_path / "close.sqlite3")
+    store.configure(preferences.to_dict())
+    app.scan(store, tmp_path, graph_settings(), preferences, date(2026, 1, 1), date(2026, 11, 17), incremental=True)
+    [failure] = store.state()["extraction_failures"]
+    assert (failure["field"], failure["received"]) == ("unreadable", "2026-11-13T10:00:00Z")
+    assert [item["merchant"] for item in store.state()["transactions"]] == ["Tienda"]
+    assert any(store.sync_state(box.name) for box in app.load_mailboxes(graph_settings()))

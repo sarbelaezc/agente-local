@@ -419,6 +419,12 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 )
             ]
 
+    def forget_failure(self, message_id: str) -> None:
+        """Drop the queue entry of a notice that could not be read before and now can."""
+        with self.connect() as db:
+            if db.execute("DELETE FROM extraction_failures WHERE message_id=?", (message_id,)).rowcount:
+                self._audit(db, "extraction-readable", message_id, "")
+
     def dismiss_failure(self, message_id: str) -> None:
         """A person reviewed a queued notice and decided it has nothing to import.
 

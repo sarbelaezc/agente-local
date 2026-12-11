@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 
 from monthly_close.domain import clean_text
 from monthly_close.extraction import Mail
-from monthly_close.outlook import Candidate, OutlookError
+from monthly_close.outlook import Candidate, MalformedNotice, OutlookError
 
 
 def checkpoint_key(folder: object, candidate: Candidate, received: str | None) -> str:
@@ -21,6 +21,16 @@ def checkpoint_key(folder: object, candidate: Candidate, received: str | None) -
     return hashlib.sha256(json.dumps(
         [folder, candidate.item_id, candidate.sender, candidate.subject, received],
         sort_keys=True, ensure_ascii=False,
+    ).encode()).hexdigest()
+
+
+def unreadable_id(origin: str, candidate: Candidate, received: str) -> str:
+    """Queue identity of a notice without a usable Message-ID.
+
+    Made of its list metadata, not the provider's id, which changes when it is moved.
+    """
+    return hashlib.sha256(json.dumps(
+        ["unreadable", origin, candidate.sender, candidate.subject, received], ensure_ascii=False,
     ).encode()).hexdigest()
 
 
@@ -51,49 +61,58 @@ class _BodyText(HTMLParser):
 
 
 def parse_source(raw: str, candidate: Candidate, origin: str) -> Mail:
-    """Validate RFC headers and decode only the message text, never attachments."""
+    """Validate RFC headers and decode only the message text, never attachments.
+
+    Every failure is a MalformedNotice: it speaks of this message, not of the mailbox.
+    """
     if not raw or len(raw) > MAX_SOURCE_CHARS:
-        raise OutlookError("Origen ausente o demasiado grande para el piloto.")
+        raise MalformedNotice("Origen ausente o demasiado grande para el piloto.")
     message = Parser(_class=EmailMessage, policy=policy.default).parsestr(raw)
     if message.defects:
-        raise OutlookError("Origen MIME defectuoso; requiere revision manual.")
+        raise MalformedNotice("Origen MIME defectuoso; requiere revision manual.")
     for name in ("From", "Subject", "Message-ID", "Date"):
         headers = message.get_all(name, [])
         if len(headers) != 1 or getattr(headers[0], "defects", ()):
-            raise OutlookError(f"Encabezado {name} ausente, defectuoso o ambiguo.")
+            raise MalformedNotice(f"Encabezado {name} ausente, defectuoso o ambiguo.")
     addresses = getaddresses([str(message["From"])])
     if len(addresses) != 1 or addresses[0][1].lower() != candidate.sender:
-        raise OutlookError("El remitente del origen no corresponde al resultado autorizado.")
-    subject = clean_text(str(message["Subject"]), 300)
+        raise MalformedNotice("El remitente del origen no corresponde al resultado autorizado.")
+    try:
+        subject = clean_text(str(message["Subject"]), 300)
+    except ValueError as exc:
+        raise MalformedNotice("Asunto ausente o no valido en el origen.") from exc
     if subject != candidate.subject:
-        raise OutlookError("El asunto del origen no corresponde al resultado seleccionado.")
+        raise MalformedNotice("El asunto del origen no corresponde al resultado seleccionado.")
     message_id = str(message["Message-ID"]).strip()
     if not re.fullmatch(r"<[^<>\s]+@[^<>\s]+>", message_id):
-        raise OutlookError("Message-ID no valido; no se usa el identificador de conversacion.")
+        raise MalformedNotice("Message-ID no valido; no se usa el identificador de conversacion.")
     received = message.get_all("Received", [])
     if not received:
-        raise OutlookError("Falta la fecha de recepcion del origen.")
+        raise MalformedNotice("Falta la fecha de recepcion del origen.")
     try:
         sent = parsedate_to_datetime(str(message["Date"]))
         stamp = parsedate_to_datetime(str(received[0]).rsplit(";", 1)[-1].strip())
     except (ValueError, TypeError, IndexError) as exc:
-        raise OutlookError("Fecha RFC no reconocida; no se supone UTC.") from exc
+        raise MalformedNotice("Fecha RFC no reconocida; no se supone UTC.") from exc
     if sent.tzinfo is None or stamp.tzinfo is None:
-        raise OutlookError("Las fechas del origen requieren zona horaria explicita.")
+        raise MalformedNotice("Las fechas del origen requieren zona horaria explicita.")
     part = message.get_body(preferencelist=("plain", "html"))
     if part is None or part.get_content_disposition() == "attachment":
-        raise OutlookError("No hay cuerpo de texto sin adjuntos para procesar.")
+        raise MalformedNotice("No hay cuerpo de texto sin adjuntos para procesar.")
     try:
         content = part.get_content(errors="strict")
     except (LookupError, UnicodeError, ValueError) as exc:
-        raise OutlookError("No se pudo decodificar el texto del aviso.") from exc
+        raise MalformedNotice("No se pudo decodificar el texto del aviso.") from exc
     if not isinstance(content, str) or part.defects:
-        raise OutlookError("Cuerpo MIME defectuoso o no textual.")
+        raise MalformedNotice("Cuerpo MIME defectuoso o no textual.")
     if part.get_content_type() == "text/html":
         parser = _BodyText()
         parser.feed(content)
         parser.close()
         content = "".join(parser.parts)
-    body = clean_text(content, 40000)
+    try:
+        body = clean_text(content, 40000)
+    except ValueError as exc:
+        raise MalformedNotice("Texto del aviso vacio o demasiado largo.") from exc
     identifier = hashlib.sha256((origin + "\n" + message_id).encode()).hexdigest()
     return Mail(identifier, candidate.sender, subject, stamp.isoformat(), body)
