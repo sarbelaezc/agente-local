@@ -94,6 +94,8 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
     from mail_invoices.workflow import _extract_file, _prefer_xml_candidates
     from mail_invoices.review import ReviewItem
 
+    if ocr is not None:
+        ocr.start_message()
     items = []
     xmls: list[tuple[str, set[str]]] = []
     claimed: set[int] = set()

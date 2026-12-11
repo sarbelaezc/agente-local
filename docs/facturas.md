@@ -269,6 +269,8 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Adjuntos dañados.** Un ZIP corrupto o con una compresión distinta de la habitual
   (deflate o sin comprimir), o un PDF ilegible, se informa en su correo para revisarlo a mano; los demás correos del lote
   siguen.
+- **Límite de OCR.** Los PDF escaneados de un mismo correo tienen 5 minutos de OCR en total.
+  Los que no alcancen a leerse se informan para revisarlos a mano y el lote sigue.
 - **PDF que no es factura.** Un PDF cuyo texto no dice «factura» (por ejemplo, un
   recibo de cobro) se informa como «El PDF no se reconoce como factura»: el correo
   queda pendiente, sin registrarse en el Excel ni moverse. Para que deje de salir,
