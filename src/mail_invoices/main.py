@@ -11,7 +11,7 @@ from mail_invoices.settings import load_settings
 from shared.config import config_path
 from shared.local_model import LocalModelError
 from shared.run_log import report_stop, run_log
-from shared.storage import data_root, synced_folder_warning
+from shared.storage import data_root, shared_folder_warning, synced_folder_warning
 
 def invoice_data_dir() -> Path:
     return data_root() / "MailInvoiceAgent"
@@ -129,8 +129,7 @@ def _run(args: argparse.Namespace) -> int:
         # Before load_settings: an incomplete configuration is the answer, not an error.
         from mail_invoices.diagnosis import first_missing
 
-        warning = synced_folder_warning(data_root())
-        if warning:
+        for warning in filter(None, (synced_folder_warning(data_root()), shared_folder_warning(data_root()))):
             print(warning, file=sys.stderr)
         missing = first_missing(config_path())
         if missing is not None:

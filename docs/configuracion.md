@@ -560,6 +560,22 @@ con OneDrive cerrado o desactivado no avisa, aunque Windows conserve la carpeta.
 El aviso no detiene nada. Para evitarlo, mueve los datos a una carpeta fuera de
 OneDrive con los pasos anteriores.
 
+La carpeta de datos debe ser solo de tu cuenta: tiene las sesiones de los buzones, las
+contraseñas de los extractos y las bases de datos. `.local` dentro de tu perfil de
+Windows ya lo es. Una carpeta creada fuera del perfil, por ejemplo en `C:\`, hereda
+permisos que dejan leerla a las demás cuentas del equipo. `check-config` de las dos
+funcionalidades avisa cuando otra cuenta, aparte de la tuya, el sistema y los
+administradores, puede entrar en la carpeta de datos (y en la de `-DataDir` del cierre),
+o cuando no puede leer sus permisos. El aviso no detiene nada. Para dejarla solo para tu
+cuenta:
+
+```powershell
+icacls "C:\ruta\de\datos" /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+```
+
+El comando quita los permisos heredados. Si el aviso sigue, `icacls "C:\ruta\de\datos"`
+muestra la cuenta que queda; quítala con `icacls "C:\ruta\de\datos" /remove:g "<cuenta>"`.
+
 Las pruebas usan siempre una carpeta temporal y nunca leen ni
 escriben `.local`.
 
