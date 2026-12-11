@@ -374,3 +374,51 @@ def test_zip_folders_and_other_files_are_skipped():
         archive.writestr("carpeta/leeme.txt", b"hola")
         archive.writestr("carpeta/factura.xml", XML)
     assert [c.number for c in parse_document(buffer.getvalue(), "facturas.zip")] == ["TEST-001"]
+
+
+def _damaged_member(data: bytes, name: str) -> bytes:
+    """The ZIP with the compressed bytes of one member overwritten; its directory stays valid."""
+    with ZipFile(BytesIO(data)) as archive:
+        entry = archive.getinfo(name)
+    start = entry.header_offset + 30 + len(name)
+    return data[:start] + b"\xff" * entry.compress_size + data[start + entry.compress_size:]
+
+
+def _unknown_compression(data: bytes) -> bytes:
+    raw = bytearray(data)
+    for signature, offset in ((b"PK\x03\x04", 8), (b"PK\x01\x02", 10)):
+        position = raw.find(signature) + offset
+        raw[position:position + 2] = (99).to_bytes(2, "little")
+    return bytes(raw)
+
+
+@pytest.mark.parametrize("compression", [8, 12, 14])
+def test_a_damaged_zip_member_is_reported_without_losing_the_valid_invoice(compression):
+    data = _damaged_member(_zip(("a.xml", XML), ("otro.pdf", b"%PDF " + b"x" * 300), compression=compression), "otro.pdf")
+    errors = []
+    [invoice] = parse_document(data, "f.zip", member_errors=errors)
+    assert invoice.method == "xml"
+    assert [source for source, _ in errors] == ["f.zip:otro.pdf"] and "dañado" in errors[0][1]
+
+
+def test_a_zip_with_an_unknown_compression_needs_manual_review():
+    with pytest.raises(DocumentError, match="dañado"):
+        parse_document(_unknown_compression(_zip(("a.xml", XML))), "f.zip")
+
+
+@pytest.mark.parametrize("failure", [NotImplementedError, AttributeError, RecursionError])
+def test_a_pdf_that_fails_outside_the_pypdf_errors_needs_manual_review(monkeypatch, failure):
+    def broken(*args, **kwargs):
+        raise failure("synthetic")
+
+    monkeypatch.setattr("mail_invoices.documents.PdfReader", broken)
+    with pytest.raises(DocumentError, match="PDF ilegible"):
+        parse_document(b"%PDF", "f.pdf")
+
+
+def test_a_damaged_pdf_next_to_a_valid_xml_has_no_preview(tmp_path):
+    from mail_invoices.batch_review import prepare_pdf_preview
+
+    data = _damaged_member(_zip(("a.xml", XML), ("a.pdf", b"%PDF " + b"x" * 300)), "a.pdf")
+    (tmp_path / "f.zip").write_bytes(data)
+    assert prepare_pdf_preview(tmp_path, "f.zip:a.xml") is None

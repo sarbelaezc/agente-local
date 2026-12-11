@@ -260,6 +260,9 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **ZIP con fallos.** Si un archivo del ZIP falla y otro es válido, se conservan
   las facturas válidas y el fallo se informa (`adjunto.zip:archivo.pdf`); el correo
   sigue bloqueado hasta revisarlo, porque ese archivo podría ser otra factura.
+- **Adjuntos dañados.** Un ZIP corrupto o con una compresión desconocida, o un PDF
+  ilegible, se informa en su correo para revisarlo a mano; los demás correos del lote
+  siguen.
 - **PDF que no es factura.** Un PDF cuyo texto no dice «factura» (por ejemplo, un
   recibo de cobro) se informa como «El PDF no se reconoce como factura»: el correo
   queda pendiente, sin registrarse en el Excel ni moverse. Para que deje de salir,

@@ -10,11 +10,11 @@ import hashlib
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from shared.local_panel import remote_device
 from mail_invoices.batch_state import BatchMessage, BatchStateStore
-from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH
+from mail_invoices.documents import MAX_FILE_BYTES, NUMBER_MISMATCH, ZIP_READ_ERRORS
 from mail_invoices.review import reviewed_invoice_from_fields, suggested_company
 from mail_invoices.settings import MailSettings
 from mail_invoices.workbook import InvoiceWorkbook, ReviewedInvoice
@@ -83,7 +83,7 @@ def _zip_pdf_bytes(root: Path, source: str) -> bytes | None:
                 return None
             with archive.open(entry) as stream:
                 data = stream.read(MAX_FILE_BYTES + 1)
-    except (BadZipFile, KeyError, OSError, RuntimeError):
+    except ZIP_READ_ERRORS:
         return None
     return data if len(data) <= MAX_FILE_BYTES else None
 
