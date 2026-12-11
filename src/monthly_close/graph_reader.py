@@ -11,7 +11,7 @@ from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.graph_client import GRAPH_ROOT, GraphClient, GraphError
 from monthly_close.outlook import (
-    STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
+    LIMIT_REACHED, STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
 )
 from monthly_close.source_reader import checkpoint_key, parse_source, sender_verified
 
@@ -232,15 +232,13 @@ class GraphSourceReader:
             rows = authorized = 0
             stopped_before_start = False
             for message in self._snapshot(folder):
-                if examined >= limit:
-                    raise OutlookError(
-                        "Limite total de filas alcanzado; recorrido parcial, no se omiten carpetas."
-                    )
-                examined += 1
                 rows += 1
                 candidate = self._authorized(message)
                 if candidate is None:
                     continue
+                if examined >= limit:
+                    raise OutlookError(LIMIT_REACHED)
+                examined += 1
                 keep_reading = visit(candidate)
                 authorized += 1
                 if keep_reading is False:
@@ -313,17 +311,12 @@ class GraphSourceReader:
                 (row for row in rows if _timestamp(row["receivedDateTime"]) >= since),
                 key=lambda row: _timestamp(row["receivedDateTime"]),
             )
-            examined += len(recent)
+            candidates = [candidate for row in recent if (candidate := self._authorized(row)) is not None]
+            authorized = len(candidates)
+            examined += authorized
             if examined > limit:
-                raise OutlookError(
-                    "Limite total de filas alcanzado; recorrido parcial, no se omiten carpetas."
-                )
-            authorized = 0
-            for message in recent:
-                candidate = self._authorized(message)
-                if candidate is None:
-                    continue
-                authorized += 1
+                raise OutlookError(LIMIT_REACHED)
+            for candidate in candidates:
                 visit(candidate)
             save(folder.id, delta)
             report = {"folder": folder.label, "rows": len(recent), "authorized": authorized, "incremental": True}

@@ -288,7 +288,7 @@ def test_preparation_does_not_store_raw_evidence_or_paths():
     candidate = replace(message.items[0].candidate, source=r"C:\private\invoice.xml", evidence="Sensitive raw text")
     raw = {
         "conversation": "TEST", "sender": message.sender, "subject": message.subject,
-        "errors": [], "review_items": [ReviewItem(candidate, message.subject)],
+        "errors": [], "warnings": [], "review_items": [ReviewItem(candidate, message.subject)],
         "classification_context": asdict(message.context),
     }
     prepared = BatchMessage.from_report(raw)
@@ -304,7 +304,7 @@ def test_preparation_preserves_only_relative_archive_source():
     )
     raw = {
         "conversation": "TEST", "sender": message.sender, "subject": message.subject,
-        "errors": [], "review_items": [replace(message.items[0], candidate=candidate)],
+        "errors": [], "warnings": [], "review_items": [replace(message.items[0], candidate=candidate)],
         "classification_context": asdict(message.context),
     }
 
@@ -352,10 +352,8 @@ def test_model_rejection_is_correctable_without_bypassing_other_errors(tmp_path)
     item = replace(message.items[0], rejected_model_fields=("number",))
     raw = {
         "conversation": "TEST", "sender": message.sender, "subject": message.subject,
-        "errors": [
-            "Campos de Ollama rechazados: number",
-            "El número del asunto no coincide con el del documento: TEST-1",
-        ], "review_items": [item],
+        "errors": [], "warnings": ["El número del asunto no coincide con el del documento: TEST-1"],
+        "review_items": [item],
         "classification_context": asdict(message.context),
     }
 
@@ -477,7 +475,7 @@ def test_a_changed_blocked_message_can_be_approved_again_and_moved(stores, monke
     current = pending()
     monkeypatch.setattr(batch_workflow, "classify_messages", lambda *args, **kwargs: {"messages": [{
         "conversation": current.conversation, "sender": current.sender, "subject": current.subject,
-        "errors": [], "review_items": current.items, "classification_context": asdict(current.context),
+        "errors": [], "warnings": [], "review_items": current.items, "classification_context": asdict(current.context),
         "folder": "Salud", "body_digest": "new",
     }]})
 
@@ -723,7 +721,7 @@ def test_only_dates_and_decimals_are_persisted_as_text(stores):
 
 
 def test_a_message_without_identity_or_with_too_many_invoices_is_refused():
-    raw = {"conversation": "", "sender": "a@b.example", "subject": "Factura", "errors": [], "review_items": []}
+    raw = {"conversation": "", "sender": "a@b.example", "subject": "Factura", "errors": [], "warnings": [], "review_items": []}
     with pytest.raises(ValueError, match="identificador de conversación estable"):
         BatchMessage.from_report(raw)
     many = {**raw, "conversation": "TEST", "review_items": pending().items * 11,
@@ -799,7 +797,7 @@ def test_messages_without_identity_are_reported_and_known_work_is_kept(stores, m
 
     journal.save([approved("TEST-1")])
     again = {
-        "conversation": "TEST-1", "sender": pending().sender, "subject": pending().subject, "errors": [],
+        "conversation": "TEST-1", "sender": pending().sender, "subject": pending().subject, "errors": [], "warnings": [],
         "review_items": pending().items, "classification_context": asdict(pending().context),
     }
     monkeypatch.setattr(batch_workflow, "classify_messages", lambda *a, **kw: {"messages": [again]})

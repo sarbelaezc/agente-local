@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import base64
+import time
+from html.parser import HTMLParser
 
 import httpx
 import pytest
 
 from shared.mail_api import (
-    GMAIL_QUOTA_WAITS, GMAIL_ROOT, gmail_decode, gmail_parts, gmail_quota_exceeded, gmail_quota_wait,
+    GMAIL_QUOTA_WAITS, GMAIL_ROOT, closed_markup, gmail_decode, gmail_parts, gmail_quota_exceeded, gmail_quota_wait,
     is_gmail_url,
 )
 
@@ -53,3 +55,27 @@ def test_parts_are_walked_depth_first_and_base64url_without_padding_is_read():
     assert gmail_decode(encoded) == "Peña?>".encode()
     with pytest.raises(ValueError):
         gmail_decode("a")
+
+
+def test_parts_nested_without_end_are_read_without_recursion():
+    payload = {"id": 0}
+    for number in range(1, 5000):
+        payload = {"id": number, "parts": [payload]}
+    assert len(list(gmail_parts(payload))) == 5000
+
+
+@pytest.mark.parametrize("html", [
+    "<p>a &lt; b</p><!-- <b>x</b> --><i>c</i>", "<!--[if mso]><td><![endif]--><p>Hola</p>",
+    "<a href='x?a=1&b=2'>l</a> 2 < 3", "<style>p > a {}</style><br/>",
+])
+def test_well_formed_markup_is_left_as_it_is(html):
+    assert closed_markup(html) == html.replace("2 < 3", "2 &lt; 3")
+
+
+@pytest.mark.parametrize("piece", ["<!--", "<a ", "<a b='", "</a", "<a b=c ", "<!", "<?", "<!-- >", "<a <b>"])
+def test_unclosed_markup_is_read_at_once(piece):
+    started = time.perf_counter()
+    parser = HTMLParser()
+    parser.feed(closed_markup(piece * (200_000 // len(piece))))
+    parser.close()
+    assert time.perf_counter() - started < 5

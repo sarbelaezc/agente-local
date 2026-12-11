@@ -13,8 +13,9 @@ from shared.local_panel import remote_device
 from monthly_close.destinations import OWN_NOT_REGISTERED_REASON, QR_NOT_OWN_REASON
 from monthly_close.statements import TWIN_DAYS, names_merchant
 from monthly_close.domain import (
-    COUNTERPART_KINDS, DECISIONS, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS, MONTH, NON_EXPENSES,
-    OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text, merchant_words, owner_id,
+    COUNTERPART_KINDS, DECISIONS, DUPLICATE_NOTE, HOUSEHOLD, INCOME_CATEGORIES, INCOME_KINDS, LOAN_DECISIONS,
+    MODEL_DOUBT_NOTE, MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text,
+    merchant_words, owner_id,
 )
 from monthly_close.store_credits import CreditLedgerMixin
 from monthly_close.store_statements import CONTRIBUTION_CHECKS, INVESTMENT_FIGURES, StatementsMixin
@@ -125,13 +126,13 @@ INVESTMENT_CATEGORIES = {SPECIAL_CATEGORIES["investment"], SPECIAL_CATEGORIES["i
 # Movements brought once from a member's exported files, before their mailbox was read.
 # A notice matching exactly one of them completes it; matching several, it stays pending
 # with this note and no rule decides it: a person compares them. Neither does a rule decide
-# a movement whose sender was not verified.
+# a movement whose sender was not verified or that the model alone read as no expense.
 FILE_IMPORT_PREFIX = "{owner}-import:"
-DUPLICATE_NOTE = "Posible duplicado"
 # Copies of the database kept next to it, newest first (schema changes and manual changes).
 BACKUPS_KEPT = 3
 RULES_MAY_DECIDE = (
-    f"(note IS NULL OR (note NOT LIKE '{DUPLICATE_NOTE}%' AND note NOT LIKE '%{UNVERIFIED_NOTE}%'))"
+    f"(note IS NULL OR (note NOT LIKE '{DUPLICATE_NOTE}%' AND note NOT LIKE '%{UNVERIFIED_NOTE}%'"
+    f" AND note NOT LIKE '%{MODEL_DOUBT_NOTE}%'))"
 )
 
 # Movements of a notice that a reprocessing run must leave alone: everything except
@@ -568,7 +569,9 @@ class Store(CreditLedgerMixin, StatementsMixin):
                 self._audit(db, "reprocess-replace-card-payments", message_id, str(replaced))
             imported = []
             for event in events:
-                unverified = f" · {UNVERIFIED_NOTE}" if UNVERIFIED_NOTE in (event.get("note") or "") else ""
+                marks = "".join(
+                    f" · {mark}" for mark in (MODEL_DOUBT_NOTE, UNVERIFIED_NOTE) if mark in (event.get("note") or "")
+                )
                 twins = self._file_twins(db, owner, event)
                 same = [twin["id"] for twin in twins if self._same_flow(twin["kind"], event["kind"])]
                 if len(same) > 1:
@@ -585,7 +588,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         **event, "decision": None,
                         "note": f"{DUPLICATE_NOTE} de {len(twins)} "
                                 f"{'movimiento importado' if len(twins) == 1 else 'movimientos importados'} del {event['day']} "
-                                f"con el mismo valor: si es el mismo dinero, elige No cuenta{unverified}",
+                                f"con el mismo valor: si es el mismo dinero, elige No cuenta{marks}",
                     }
                     self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(twin["id"] for twin in twins))
                 else:
@@ -603,7 +606,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         event = {
                             **event, "decision": None,
                             "note": f"{DUPLICATE_NOTE} de {len(lines)} movimientos del extracto con el mismo valor: "
-                                    f"si es el mismo dinero, elige No cuenta{unverified}",
+                                    f"si es el mismo dinero, elige No cuenta{marks}",
                         }
                         self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(lines))
                 imported.append(event["id"])
@@ -807,7 +810,9 @@ class Store(CreditLedgerMixin, StatementsMixin):
         row = db.execute("SELECT * FROM transactions WHERE id=?", (event_id,)).fetchone()
         if row is None:
             raise ValueError("Movimiento inexistente.")
-        if decision == "third_party_payment" and row["kind"] != "card_payment":
+        if decision == "third_party_payment" and row["kind"] != "card_payment" and (
+            MODEL_DOUBT_NOTE not in (row["note"] or "")
+        ):
             raise ValueError("Solo un abono recibido en una tarjeta puede ser abono de tercero.")
         if row["kind"] in NON_EXPENSES and decision not in {"exclude", "third_party_payment"}:
             raise ValueError("Prestamos y pagos de tarjeta no cuentan como gasto ni ingreso.")

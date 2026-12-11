@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import ipaddress
+import socket
 import sqlite3
 import threading
+import time
 
 import httpx
 import pytest
@@ -16,8 +18,8 @@ from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
 from shared import lan_access
 from shared.lan_access import (
-    MAX_CODES, MAX_FAILURES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError, Pairing,
-    ensure_authority, issue_server_certificate, require_private,
+    MAX_CODES, MAX_CONNECTIONS, MAX_FAILURES, MAX_TOTAL_CODES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError,
+    Pairing, ensure_authority, issue_server_certificate, require_private,
 )
 from shared.local_panel import LocalPanelHandler, remote_device
 
@@ -93,10 +95,10 @@ def test_a_code_works_once_only_for_the_client_that_asked_and_before_it_expires(
     pairing = Pairing(shown.append, clock)
     pairing.request("Celular", "192.168.1.30", "cierre")
     code = shown[-1].split("Código: ")[1][:9]
-    with pytest.raises(LanError):
-        pairing.request("Intruso", "192.168.1.66", "cierre")  # another device while one is pending
-    with pytest.raises(LanError):
-        pairing.confirm(code, "192.168.1.66")
+    pairing.request("Intruso", "192.168.1.66", "cierre")  # with a code of its own
+    if shown[-1].split("Código: ")[1][:9] != code:
+        with pytest.raises(LanError):
+            pairing.confirm(code, "192.168.1.66")
     assert pairing.confirm(code, "192.168.1.30") == "Celular"
     with pytest.raises(LanError):
         pairing.confirm(code, "192.168.1.30")  # used
@@ -118,6 +120,27 @@ def test_failed_codes_close_pairing_until_the_panel_restarts():
         pairing.confirm(code, "192.168.1.30")
     with pytest.raises(LanError, match="bloqueado"):
         pairing.request("Celular", "192.168.1.30", "cierre")
+
+
+def test_a_device_that_spends_its_codes_or_attempts_does_not_stop_another():
+    shown = []
+    pairing = Pairing(shown.append)
+    for _ in range(MAX_CODES):
+        pairing.request("Intruso", "192.168.1.66", "cierre")
+    code = shown[-1].split("Código: ")[1][:9]
+    for _ in range(MAX_FAILURES):
+        with pytest.raises(LanError):
+            pairing.confirm(_wrong(code), "192.168.1.66")
+    pairing.request("Celular", "192.168.1.30", "cierre")
+    assert pairing.confirm(shown[-1].split("Código: ")[1][:9], "192.168.1.30") == "Celular"
+
+
+def test_a_run_shows_a_limited_number_of_codes_to_all_devices():
+    pairing = Pairing([].append)
+    for number in range(MAX_TOTAL_CODES):
+        pairing.request("Intruso", f"192.168.{number}.66", "cierre")
+    with pytest.raises(LanError, match="demasiados códigos"):
+        pairing.request("Intruso", "192.168.200.66", "cierre")
 
 
 def _wrong(code: str) -> str:
@@ -256,6 +279,30 @@ def _pair(client: httpx.Client, shown: list[str], name: str = "Celular") -> http
     return client.post("/api/pairing/confirm", json={"code": shown[-1].split("Código: ")[1][:9]})
 
 
+def test_a_device_cannot_hold_every_thread_of_the_panel(network_panel):
+    url, _ = network_panel
+    address = (NETWORK_ADDRESS, int(url.rsplit(":", 1)[1]))
+    idle = [socket.create_connection(address, timeout=5) for _ in range(MAX_CONNECTIONS)]
+    try:
+        with socket.create_connection(address, timeout=5) as extra:
+            try:
+                assert extra.recv(1) == b""  # closed at once, without a handshake
+            except ConnectionError:
+                pass
+    finally:
+        for connection in idle:
+            connection.close()
+    for _ in range(50):  # the closed ones give their place back
+        try:
+            with _client(url) as client:
+                assert client.get("/emparejar").status_code == 200
+            break
+        except httpx.TransportError:
+            time.sleep(0.1)
+    else:
+        pytest.fail("The panel did not accept connections again")
+
+
 def test_an_unpaired_device_only_reaches_the_pairing_page(network_panel):
     url, _ = network_panel
     with _client(url) as client:
@@ -373,7 +420,7 @@ def test_the_home_address_is_found_only_on_a_private_network(monkeypatch, addres
             lan_access.private_address()
 
 
-@pytest.mark.parametrize("name", [None, "", " ", "x" * 41, "Celular\u0007"])
+@pytest.mark.parametrize("name", [None, "", " ", "x" * 41, "Celular\u0007", "-All", 'a"; b', "$(x)", "a`b", "a\\", "a\u201db"])
 def test_a_device_name_must_be_short_printable_text(name):
     with pytest.raises(LanError):
         lan_access.clean_device_name(name)

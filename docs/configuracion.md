@@ -28,7 +28,8 @@ como usuario de prueba.
 2. Clona el repositorio y ejecuta el script de preparación. Comprueba que hay
    Python 3.12 o posterior (con `py -3` o `python`; si falta, se detiene con la
    dirección de descarga),
-   crea `.venv`, instala el proyecto con sus dependencias de desarrollo y descarga
+   crea `.venv`, instala las dependencias de `requirements.lock` (versiones exactas,
+   comprobadas con su hash) y el proyecto, y descarga
    Chromium para las pruebas del panel. Después crea `configuracion.yaml` en la
    carpeta de datos a partir de la plantilla, solo si no existe: nunca sobrescribe
    lo que ya tienes.
@@ -55,8 +56,9 @@ computadora (`127.0.0.1`, `localhost` o `::1`); con otra dirección avisa y no l
 
 Al terminar, el script indica el siguiente paso: [elegir buzones](#3-elegir-buzones).
 
-Para actualizar las dependencias más adelante:
-`.\.venv\Scripts\python.exe -m pip install -e ".[dev]"`.
+Si `requirements.lock` cambia en una versión nueva, vuelve a ejecutar
+`.\scripts\bootstrap.ps1`: instala las versiones nuevas sin tocar tu configuración. Para
+cambiar las versiones fijadas, consulta [Dependencias](desarrollo.md#dependencias).
 
 ### Archivos de configuración
 
@@ -238,7 +240,7 @@ pide la funcionalidad (`gmail.readonly` en el cierre, `gmail.modify` en facturas
 
    | Clave de `monthly_close` | Uso |
    |---|---|
-   | `max_messages` | Máximo de filas que lista un recorrido, sumando todas las carpetas (hasta 10000). Si se supera, se detiene sin saltarse carpetas. Una primera sincronización grande puede necesitar más |
+   | `max_messages` | Máximo de avisos de remitentes aprobados que recorre una lectura, sumando todas las carpetas (hasta 10000); el resto del correo no cuenta. Si se supera, se detiene sin saltarse carpetas. Una primera sincronización grande puede necesitar más |
    | `folder_scan_verified` | Verificación del Outlook: `true` solo después de revisar el paso 5; mientras sea `false` no se importa nada de ese buzón |
    | `owners` | Titulares del hogar; ver [Titulares del hogar](#titulares-del-hogar). Sin ella hay un solo titular, «Titular 1» |
    | `mailboxes` | Lista de buzones; ver [Buzones](#buzones-en-monthly_close). Sin ella se lee solo el Outlook del primer titular |
@@ -609,6 +611,7 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
 3. Escribe un nombre para el dispositivo y pulsa **Pedir código**. El nombre no
    puede ser el de otro dispositivo con la sesión vigente en ese panel (sin
    distinguir mayúsculas): usa otro, o revoca el anterior con `devices -Revoke`.
+   Tampoco puede empezar por guion ni llevar comillas dobles, `$`, `` ` `` o `\`.
    El código aparece **solo en la terminal del computador**, junto con el nombre y
    la dirección del dispositivo que lo pidió; no se guarda en el registro de la
    ejecución. Escríbelo en el dispositivo y pulsa **Entrar**.
@@ -616,10 +619,11 @@ que en el equipo. Solo entran los dispositivos que emparejas tú.
 El código sirve una vez, vence a los 5 minutos y solo vale para el dispositivo
 que lo pidió. Solo cuenta como intento fallido un código equivocado del dispositivo
 que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
-gastar intentos. Tras 5 fallos seguidos el emparejamiento se bloquea hasta
-reiniciar el panel; un emparejamiento correcto vuelve a empezar la cuenta. Cada
-ejecución del panel muestra como máximo 10 códigos; después hay que reiniciarlo
-para pedir más. Si la lista de dispositivos emparejados está dañada, el panel no
+gastar intentos. Tras 5 fallos seguidos, ese dispositivo no puede emparejarse hasta
+reiniciar el panel; un emparejamiento correcto vuelve a empezar su cuenta. Cada
+dispositivo puede pedir como máximo 10 códigos por ejecución, y todos juntos, 100;
+después hay que reiniciar el panel. Los intentos de un dispositivo no afectan a los
+demás, y cada uno puede mantener abiertas como máximo 16 conexiones. Si la lista de dispositivos emparejados está dañada, el panel no
 deja entrar a nadie, ni siquiera a emparejarse, y el detalle aparece solo en la
 terminal. La
 terminal avisa de cada código fallido, con los intentos que quedan, y de cada

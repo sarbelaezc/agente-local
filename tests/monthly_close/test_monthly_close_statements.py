@@ -260,7 +260,7 @@ def test_a_purchase_the_statement_shows_once_in_another_currency_is_a_duplicate(
     ]
 
 
-def test_the_statement_prevails_over_its_duplicate_now_and_for_lines_imported_before(store):
+def test_a_purchase_like_one_of_the_statement_waits_for_a_person_and_is_asked_once(store):
     card = st.parse("TARJETA_MASTERCARD", "202601", CARD)
     # The line was imported by an earlier run, before duplicates were looked for.
     first = st.reconcile([card], [], date(2026, 1, 1))
@@ -270,19 +270,26 @@ def test_the_statement_prevails_over_its_duplicate_now_and_for_lines_imported_be
     again = st.reconcile([card], store.state()["transactions"], date(2026, 1, 1))
     line = st.line_id(next(c for c in first.missing if c.movement.currency == "USD"))
     assert [(found, twin) for _, found, twin in again.twins] == [(line, "dup")]
-    store.record_statements(again.checks(), [], [(found, twin) for _, found, twin in again.twins])
+    pairs = [(found, twin) for _, found, twin in again.twins]
+    assert store.new_twins(pairs) == pairs
+    store.record_statements(again.checks(), [], pairs)
     rows = {row["id"]: row for row in store.state()["transactions"]}
-    assert (rows["dup"]["decision"], rows["dup"]["amount_minor"]) == ("exclude", 4567800)
-    assert rows["dup"]["note"].startswith("Duplicado: el extracto muestra esta compra una vez, 12,34 USD")
-    # The statement line takes the decision already given to the same purchase.
-    assert (rows[line]["decision"], rows[line]["category"], rows[line]["currency"]) == ("personal", "Compras", "USD")
-    # In pesos it stays what was recorded: the rate is the one those pesos imply.
-    assert (rows[line]["exchange_rate"], rows[line]["cop_amount_minor"]) == ("3701.620746", 4567800)
-    with store.connect() as db:
-        actions = {row[0] for row in db.execute("SELECT action FROM audit")}
-    assert {"statement-duplicate", "decision-statement-twin"} <= actions
-    # Once settled, a new run finds nothing more.
-    assert st.reconcile([card], store.state()["transactions"], date(2026, 1, 1)).twins == []
+    # Nothing is decided: the purchase keeps its decision and the statement line waits.
+    assert (rows["dup"]["decision"], rows["dup"]["amount_minor"]) == ("personal", 4567800)
+    assert (rows[line]["decision"], rows[line]["currency"]) == (None, "USD")
+    assert rows["dup"]["note"].startswith("Posible duplicado de la compra del extracto, 12,34 USD")
+    assert rows[line]["note"].startswith("Posible duplicado de la compra que no está en el extracto, 45.678,00 COP")
+    # No rule decides it either.
+    store.add_rule("SERVICIO FICTICIO", "Compras", "personal")
+    assert {row["id"]: row for row in store.state()["transactions"]}[line]["decision"] is None
+    # A later run does not ask about the same pair again.
+    assert store.new_twins(pairs) == []
+
+
+def test_a_statement_line_left_out_by_a_person_is_not_asked_about(store):
+    store.import_message("m", [purchase("line", "2026-01-08", 100, "TIENDA"), purchase("twin", "2026-01-08", 200, "TIENDA")])
+    store.decide("line", "exclude")
+    assert store.new_twins([("line", "twin")]) == []
 
 
 def test_statement_movements_enter_pending_audited_and_only_once(store):
@@ -337,6 +344,21 @@ def test_encrypted_pdf_is_read_in_memory_with_the_password():
     assert st.decrypt_text(buffer.getvalue(), "clave-ficticia") == ""
     with pytest.raises(st.StatementError, match="contrase"):
         st.decrypt_text(buffer.getvalue(), "otra")
+
+
+def test_a_statement_with_too_many_pages_or_too_much_text_is_refused(monkeypatch):
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(100, 100)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 2)
+    with pytest.raises(st.StatementError, match="páginas"):
+        st.decrypt_text(buffer.getvalue(), "")
+    monkeypatch.setattr(st, "MAX_PDF_PAGES", 3)
+    monkeypatch.setattr(st, "MAX_PDF_TEXT", -1)
+    with pytest.raises(st.StatementError, match="texto"):
+        st.decrypt_text(buffer.getvalue(), "")
 
 
 RECEIVED = "2026-02-01T00:00:00+00:00"

@@ -1056,6 +1056,27 @@ def test_a_gmail_metadata_failure_that_is_not_a_deletion_stops():
         walk_gmail(gmail_reader(**{**LISTED, "messages/g1": failing}))
 
 
+def test_mail_from_other_senders_does_not_use_up_the_limit():
+    added = [{"message": {"id": name}} for name in ("g1", "x1", "x2")]
+    other = {"sender": "otro@example.test"}
+    reader = gmail_reader(
+        history={"history": [{"messagesAdded": added}], "historyId": "20"},
+        **{"messages/g1": gmail_meta("g1"), "messages/x1": gmail_meta("x1", **other), "messages/x2": gmail_meta("x2", **other)},
+    )
+    seen = []
+    reader.walk_changes({"history": "10"}, BOGOTA, 1, lambda c: seen.append(c.item_id), lambda k, v: None)
+    assert seen == ["g1"]
+
+    outlook = DeltaGraph()
+    outlook.messages = [
+        row("ok", "2026-11-13T10:00:00Z"),
+        *(row(f"x{n}", "2026-11-13T11:00:00Z", sender="otro@example.test") for n in range(3)),
+    ]
+    seen.clear()
+    GraphSourceReader(outlook, [SENDER]).walk_changes({}, BOGOTA, 1, lambda c: seen.append(c.item_id), lambda k, v: None)
+    assert seen == ["ok"]
+
+
 def test_gmail_walk_limits_are_checked_before_reading():
     reader = gmail_reader(messages={"messages": [{"id": "a"}, {"id": "b"}]})
     for limit in (0, "5"):

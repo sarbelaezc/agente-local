@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from builders import CARD_NOTICE, FakeExtractionModel
-from monthly_close.domain import amount_minor, received_local
+from monthly_close.domain import MODEL_DOUBT_NOTE, NON_EXPENSE_NAMES, amount_minor, received_local
 from monthly_close.extraction import EvidenceError, Mail, extract
 from monthly_close.store import Store
 from shared.local_model import PromptTooLongError
@@ -87,10 +87,11 @@ def test_income_never_takes_card_digits(preferences, mail):
     assert event["kind"] == "income" and "card_suffix" not in event
 
 
-def test_a_rejected_purchase_stays_rejected(preferences):
-    model = FakeExtractionModel(merchant="APORTE FICTICIO*CO", amount_text="COP1.234,56", kind="rejected")
-    [event] = extract(purchase_mail(), preferences, model)
-    assert (event["kind"], event["decision"]) == ("rejected", "exclude")
+@pytest.mark.parametrize("kind", ["rejected", "promotion", "verification", "card_payment"])
+def test_the_model_alone_never_leaves_a_movement_out(preferences, mail, kind):
+    [event] = extract(mail, preferences, FakeExtractionModel(kind=kind))
+    assert (event["kind"], event["decision"], event["note"]) == ("unknown", None, MODEL_DOUBT_NOTE)
+    assert event["reason"].startswith("El modelo lo leyó como " + NON_EXPENSE_NAMES[kind])
 
 
 @pytest.mark.parametrize(("text", "expected"), [

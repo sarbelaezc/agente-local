@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import re
+import time
 from contextlib import contextmanager
 from email.message import EmailMessage
 
 import httpx
 import pytest
 
+from monthly_close import extraction
 from monthly_close.outlook import Candidate, OutlookError
 from monthly_close.source_reader import parse_source, sender_verified
 from monthly_close import main as app
@@ -57,12 +60,37 @@ def test_the_sender_is_verified_only_by_the_providers_own_dmarc_result(results, 
     assert sender_verified(results, "avisos@example.test") is verified
 
 
+@pytest.mark.parametrize(("checked", "verified"), [
+    ("banco.test", True),  # Gmail names the organization's domain
+    ("an.banco.test", True),
+    ("otro.an.banco.test", False), ("anco.test", False), ("xbanco.test", False),
+    ("test", False), (".test", False), ("", False),
+])
+def test_a_sender_in_a_subdomain_is_verified_by_its_organizations_domain(checked, verified):
+    results = [f"mx.google.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={checked}"]
+    assert sender_verified(results, "avisos@an.banco.test") is verified
+
+
 def test_a_notice_is_read_the_same_with_or_without_a_verified_sender():
     raw = source()
     unverified = raw.replace("dmarc=pass", "dmarc=fail")
     assert parse_source(raw, CANDIDATE, "x").verified
     mail = parse_source(unverified, CANDIDATE, "x")
     assert not mail.verified and mail.body == parse_source(raw, CANDIDATE, "x").body
+
+
+@pytest.mark.parametrize("start", [
+    "Bancolombia: ANA", "transferiste $1.000 a la llave abc desde tu cuenta *1234 a", "pagaste $1.000 a", "compraste",
+    "compraste COP", "compraste $1.000 en", "recibiste una transferencia de", "recibiste un pago de nomina de",
+    "adicionaste $1.000 a tu plan", "retiraste $1.000 de tu cuenta de inversion *1 del fondo de inversion colectiva",
+])
+def test_long_runs_of_spaces_do_not_hold_the_fixed_sentences(start):
+    text = start + " " * 39_000 + "x"
+    patterns = [value for value in vars(extraction).values() if isinstance(value, re.Pattern)]
+    started = time.perf_counter()
+    for pattern in patterns:
+        list(pattern.finditer(text))
+    assert time.perf_counter() - started < 5
 
 
 def test_source_checks_sender_subject_message_id_and_received_timezone():

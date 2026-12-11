@@ -51,6 +51,8 @@ PRODUCTS = {
 # Statements that list every movement of a credit card.
 CARD_PRODUCTS = {"TARJETA_MASTERCARD", "TARJETA_AMEX", "TARJETA_VISA"}
 MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 100
+MAX_PDF_TEXT = 2_000_000
 # Protección's PDFs make pypdf warn about every embedded font (fontTools is not
 # installed). The text is read correctly; those warnings only flood the terminal.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -135,8 +137,16 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(password):
             raise StatementError("La contraseña configurada no abre el extracto.")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise StatementError("El extracto tiene demasiadas páginas.")
         mode = "layout" if layout else "plain"
-        return "\n".join(page.extract_text(extraction_mode=mode) or "" for page in reader.pages)
+        pieces, size = [], 0
+        for page in reader.pages:
+            pieces.append(page.extract_text(extraction_mode=mode) or "")
+            size += len(pieces[-1])
+            if size > MAX_PDF_TEXT:
+                raise StatementError("El extracto tiene demasiado texto.")
+        return "\n".join(pieces)
     except StatementError:
         raise
     except PDF_READ_ERRORS as exc:
@@ -756,12 +766,12 @@ def names_merchant(line: str, merchant: str) -> bool:
 def find_twins(
     lines: list[tuple[Candidate, str]], rows: list[dict], used: set[str], owner: str,
 ) -> list[tuple[Candidate, str, str]]:
-    """Movements the statement shows only once but the panel has twice; the statement prevails.
+    """Purchases the panel may have twice: one from the statement and one it does not show.
 
     lines pairs each purchase the statement alone shows with the id it has (or will have)
     in the panel. A twin is another movement of the same owner and merchant within a few
-    days that matched no statement line: the same purchase recorded in another currency
-    or for another amount. Each line takes at most one twin, the closest in time.
+    days that matched no statement line: maybe the same purchase recorded in another
+    currency or amount, maybe another real one; a person decides. Each line takes at most one twin, the closest in time.
     Returns (line, its id, twin id).
     """
     free = [
@@ -830,7 +840,7 @@ class Reconciliation:
     statements: list[Statement]
     matched: list[tuple[Candidate, str]]
     missing: list[Candidate]
-    # (statement line, its id in the panel, the other movement that duplicates it)
+    # (statement line, its id in the panel, the other movement that may duplicate it)
     twins: list[tuple[Candidate, str, str]] = field(default_factory=list)
 
     def checks(self) -> list[dict]:

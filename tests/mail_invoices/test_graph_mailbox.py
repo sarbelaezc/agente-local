@@ -11,6 +11,7 @@ import pytest
 
 from mail_invoices import graph_mailbox as gm
 from mail_invoices import mailbox as mb
+from mail_invoices.batch_state import BatchMessage
 from mail_invoices.documents import MAX_FILE_BYTES
 from shared import mail_api
 
@@ -824,11 +825,21 @@ def test_classification_reports_model_rejections_and_subject_mismatches(classify
     graph.inbox[0]["subject"] = "900123;Proveedor;FE-2;Factura"
     report = classify(extracted=(("amount",), "Ollama no respondio"), attachment_dir=tmp_path / "run")
     [result] = report["messages"]
-    assert result["errors"] == [
-        "El número del asunto no coincide con el del documento: FE-1",
-        "Ollama no respondio", "Campos de Ollama rechazados: amount",
-    ]
+    assert result["warnings"] == ["El número del asunto no coincide con el del documento: FE-1"]
+    assert result["errors"] == []  # what the model could not read is shown on its own field
+    [item] = result["review_items"]
+    assert (item.rejected_model_fields, item.model_error) == (("amount",), "Ollama no respondio")
     assert (tmp_path / "run").is_dir()  # the caller's folder is used and kept
+
+
+def test_an_attachment_name_cannot_turn_its_own_error_into_a_warning(classify, graph):
+    name = "El número del asunto no coincide con el del documento: x.pdf"
+    graph.attachments["m1"].append({
+        "@odata.type": "#microsoft.graph.fileAttachment", "id": "a2", "name": name, "size": 999_000_000,
+    })
+    [result] = classify()["messages"]
+    prepared = BatchMessage.from_report(result)
+    assert prepared.warnings == [] and "supera los 10 MB" in prepared.errors[0]
 
 
 def test_classification_opens_up_to_the_limit_and_flags_messages_without_attachments(classify, graph):
