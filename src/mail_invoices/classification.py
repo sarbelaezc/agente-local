@@ -5,13 +5,14 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from mail_invoices.documents import (
-    MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, TOO_LARGE, InvoiceCandidate,
+    MAX_FILE_BYTES, NO_ATTACHMENTS, NUMBER_MISMATCH, PDF_SECONDS, TOO_LARGE, InvoiceCandidate,
     rendered_xml,
 )
 from mail_invoices.folders import IncomingMessage, bounded_context, suggest_folder
 from mail_invoices.classification_decisions import ClassificationDecisionStore, decisions_path
 from mail_invoices.mailbox import InvoiceMailbox, discover_folders, scan_candidates
 from shared.local_model import LocalModelError, OllamaJsonModel
+from shared.pdf_text import ReadingTime
 from mail_invoices.settings import MailSettings, is_excluded_sender
 
 
@@ -96,6 +97,7 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
 
     if ocr is not None:
         ocr.start_message()
+    reading = ReadingTime(PDF_SECONDS)
     items = []
     xmls: list[tuple[str, set[str]]] = []
     claimed: set[int] = set()
@@ -109,7 +111,7 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
             errors.append(f"{path.name}: {TOO_LARGE}")
             path.unlink()
             continue
-        extracted, issues = _extract_file(path, ocr, model)
+        extracted, issues = _extract_file(path, ocr, model, reading)
         # Only an XML that yielded an invoice can make its PDF a mere rendering.
         if path.suffix.lower() == ".xml" and extracted:
             xmls.append((path.stem.lower(), {c.number.lower() for c, _, _ in extracted if c.number}))

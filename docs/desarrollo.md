@@ -35,6 +35,7 @@ src/
                      solo para la terminal (el código de emparejamiento) y el
                      «Punto de parada» de un error
     pdf_errors.py    errores que pypdf lanza con un PDF dañado, para leerlo sin adivinar
+    pdf_text.py      texto de las páginas de un PDF con límite de tiempo
     gmail_auth.py    inicio de sesión de Google y renovación del token, con el permiso
                      de Gmail como parámetro
     mail_api.py      lo que los clientes de Graph y Gmail comparten: comprobación de
@@ -60,6 +61,7 @@ src/
 tests/
   conftest.py      dirige cada prueba a una carpeta de datos temporal
   local_config.py  escribe configuracion.yaml y secretos.yaml de una prueba
+  hostile_pdf.py   PDF sintético que tardaría horas en leerse o convertirse
   shared/  monthly_close/  mail_invoices/
   monthly_close/model_cases/  casos sintéticos de la evaluación del modelo
   mail_invoices/model_cases/  casos sintéticos de la evaluación de los prompts de facturas

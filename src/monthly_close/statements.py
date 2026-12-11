@@ -19,6 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
+from shared.pdf_text import ReadingTime, page_texts
 from monthly_close.domain import PRIMARY_OWNER, UNVERIFIED_NOTE
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
@@ -125,7 +126,7 @@ def _co_amount(text: str) -> int:
     return int(Decimal(clean) * 100)
 
 
-def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
+def decrypt_text(content: bytes, password: str, layout: bool = False, reading: ReadingTime | None = None) -> str:
     """Text of a PDF decrypted in memory; the PDF is never written to disk.
 
     layout keeps each printed row on one line. The savings statement needs it: from
@@ -139,11 +140,10 @@ def decrypt_text(content: bytes, password: str, layout: bool = False) -> str:
             raise StatementError("La contraseña configurada no abre el extracto.")
         if len(reader.pages) > MAX_PDF_PAGES:
             raise StatementError("El extracto tiene demasiadas páginas.")
-        mode = "layout" if layout else "plain"
         pieces, size = [], 0
-        for page in reader.pages:
-            pieces.append(page.extract_text(extraction_mode=mode) or "")
-            size += len(pieces[-1])
+        for text in page_texts(reader.pages, reading, layout):
+            pieces.append(text)
+            size += len(text)
             if size > MAX_PDF_TEXT:
                 raise StatementError("El extracto tiene demasiado texto.")
         return "\n".join(pieces)
@@ -844,8 +844,15 @@ class Reconciliation:
     twins: list[tuple[Candidate, str, str]] = field(default_factory=list)
 
     def checks(self) -> list[dict]:
+        """The figures to keep of each verified statement.
+
+        An unverified one may be invented: its product would be asked for every month from
+        then on, and its balance and card would pass for the owner's.
+        """
         rows = []
         for statement in self.statements:
+            if not statement.verified:
+                continue
             matched = sum(c.statement is statement for c, _ in self.matched)
             missing = sum(c.statement is statement for c in self.missing)
             rows.append({
@@ -873,12 +880,17 @@ def reconcile(statements: list[Statement], rows: list[dict], start: date) -> Rec
     missing: list[Candidate] = []
     twins: list[tuple[Candidate, str, str]] = []
     for owner in dict.fromkeys(statement.owner for statement in statements):
-        own = [statement for statement in statements if statement.owner == owner]
-        candidates = [c for c in pair_internal(own) if c.movement.day >= start]
-        found, absent = match_existing(candidates, rows, owner)
-        matched += found
-        missing += absent
-        lines = [(c, line_id(c)) for c in absent]
-        lines += [(c, row_id) for c, row_id in found if row_id.startswith("stmt:")]
-        twins += find_twins(lines, rows, {row_id for _, row_id in found}, owner)
+        free = rows
+        # Apart and later, so an unverified statement never takes a movement of a verified one.
+        for verified in (True, False):
+            own = [s for s in statements if s.owner == owner and s.verified is verified]
+            candidates = [c for c in pair_internal(own) if c.movement.day >= start]
+            found, absent = match_existing(candidates, free, owner)
+            matched += found
+            missing += absent
+            lines = [(c, line_id(c)) for c in absent]
+            lines += [(c, row_id) for c, row_id in found if row_id.startswith("stmt:")]
+            used = {row_id for _, row_id in found}
+            twins += find_twins(lines, free, used, owner)
+            free = [row for row in free if row["id"] not in used]
     return Reconciliation(statements, matched, missing, twins)

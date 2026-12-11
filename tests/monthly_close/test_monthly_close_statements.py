@@ -12,7 +12,8 @@ import pytest
 from playwright.sync_api import expect
 from pypdf import PdfWriter
 
-from builders import statement_line
+from builders import movement, statement_line
+from monthly_close import invesbot
 from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import UNVERIFIED_NOTE, Preferences
@@ -119,7 +120,7 @@ def test_only_the_savings_statement_is_read_in_layout_mode(monkeypatch, tmp_path
     modes = []
     monkeypatch.setattr(st, "parse", lambda product, period, text: (_ for _ in ()).throw(st.StatementError("x")))
 
-    def decrypt(content, password, layout=False):
+    def decrypt(content, password, layout=False, reading=None):
         modes.append((content.decode(), layout))
         return ""
 
@@ -457,13 +458,13 @@ TWO_MAILBOXES = {"mailboxes": [
 
 def run_reconcile(
     store, tmp_path, preferences, monkeypatch, texts, settings=None, by_mailbox=None, opens=None,
-    tried=None, model=None, files=None,
+    tried=None, model=None, files=None, readings=None,
 ):
     """Reconcile with fake mailboxes; by_mailbox gives each mailbox its own attachment names.
 
     opens maps an attachment name to the only password that opens it; tried records
     which password each attachment was opened with, when given; files replaces the
-    attachment a name gives.
+    attachment a name gives; readings records the reading time each one was given.
     """
     update_close(statement_senders=["banco@example.test"])
     write_secrets({"titular1": "clave-titular1", "titular2": "clave-titular2"})
@@ -482,7 +483,9 @@ def run_reconcile(
         yield Reader(list(texts) if by_mailbox is None else by_mailbox.get(box.name, []))
 
     monkeypatch.setattr(app, "open_source", fake_source)
-    def decrypt(content, password, layout=False):
+    def decrypt(content, password, layout=False, reading=None):
+        if readings is not None:
+            readings.append(reading)
         name = content.decode()
         if opens and opens.get(name) != password:
             raise st.StatementError("La contraseña configurada no abre el extracto.")
@@ -1578,3 +1581,84 @@ def test_a_fund_summary_row_with_too_few_figures_gives_no_balance():
     short = FUND.replace("5.000,00 50,00 1.204.950,00 12,00000000", "5.000,00 50,00")
     with pytest.raises(st.StatementError, match="sin nuevo saldo"):
         st.parse("FIDUCUENTA", "202601", short)
+
+
+@pytest.mark.parametrize("read,error", [
+    (lambda data: st.decrypt_text(data, ""), st.StatementError),
+    (invesbot._pdf_text, invesbot.ReportError),
+])
+def test_a_pdf_that_never_ends_is_unreadable(monkeypatch, read, error):
+    from tests.hostile_pdf import endless_pdf
+
+    monkeypatch.setattr("shared.pdf_text.PDF_SECONDS", 1.0)
+    with pytest.raises(error, match="ilegible"):
+        read(endless_pdf())
+
+
+REAL_SAVINGS, FAKE_SAVINGS = "Extracto_1_202603_CTA_AHORROS_0001.pdf", "Extracto_9_202603_CTA_AHORROS_9999.pdf"
+
+
+def run_with_fake_savings(store, tmp_path, preferences, monkeypatch) -> dict:
+    """A genuine savings statement and an unverified copy of it with an invented account."""
+    return run_reconcile(
+        store, tmp_path, preferences, monkeypatch,
+        {FAKE_SAVINGS: SAVINGS.replace("12345670001", "99999999999"), REAL_SAVINGS: SAVINGS},
+        files={FAKE_SAVINGS: StatementFile(FAKE_SAVINGS, FAKE_SAVINGS.encode(), RECEIVED, verified=False)},
+    )
+
+
+def test_an_unverified_statement_leaves_no_balance_card_or_period(store, tmp_path, preferences, monkeypatch):
+    run_with_fake_savings(store, tmp_path, preferences, monkeypatch)
+    with store.connect() as db:
+        assert [row["suffix"] for row in db.execute("SELECT suffix FROM statement_checks")] == ["0001"]
+    for row in store.state()["transactions"]:
+        store.decide(row["id"], "exclude")
+    run_reconcile(store, tmp_path, preferences, monkeypatch, {REAL_SAVINGS: SAVINGS})
+    assert store.update_reconciled_coverage(date(2026, 6, 1))["reconciled"] == ["2026-01", "2026-02", "2026-03"]
+    run_with_fake_savings(store, tmp_path, preferences, monkeypatch)
+    assert store.update_reconciled_coverage(date(2026, 6, 1))["revoked"] == []
+
+
+def test_an_unverified_statement_never_takes_the_movements_of_a_verified_one(store, tmp_path, preferences, monkeypatch):
+    store.import_message("m", [movement("known", day="2026-01-05", amount_minor=5000000, kind="card_payment")])
+    run_with_fake_savings(store, tmp_path, preferences, monkeypatch)
+    rows = [row for row in store.state()["transactions"] if row["amount_minor"] == 5000000]
+    assert sorted((row["id"] == "known", row["note"]) for row in rows) == [(False, UNVERIFIED_NOTE), (True, None)]
+
+
+def test_an_unverified_notice_never_joins_a_statement_line(store):
+    line = statement_line("a", "TIENDA FICTICIA", message_id="statement:TARJETA_VISA:0002:2026-01-15")
+    store.record_statements([], [line])
+    for name, note in (("fake", UNVERIFIED_NOTE), ("real", None)):
+        store.import_message("m-" + name, [movement(name, day="2026-01-10", amount_minor=1000, note=note)])
+    rows = {row["id"]: row for row in store.state()["transactions"]}
+    assert set(rows) == {"stmt:a", "fake"}  # the genuine one, read later, completes the line
+    assert rows["fake"]["note"].startswith("Posible duplicado de 1 movimiento del extracto")
+    assert rows["fake"]["note"].endswith(UNVERIFIED_NOTE)
+
+
+def test_the_unverified_statements_of_a_run_share_the_time_to_read_them(store, tmp_path, preferences, monkeypatch):
+    names = [REAL_SAVINGS, FAKE_SAVINGS, "Extracto_8_202603_CTA_AHORROS_8888.pdf"]
+    given = []
+    run_reconcile(
+        store, tmp_path, preferences, monkeypatch, dict.fromkeys(names, SAVINGS), readings=given,
+        files={name: StatementFile(name, name.encode(), RECEIVED, verified=False) for name in names[1:]},
+    )
+    assert given[0] is None and given[1] is given[2] is not None
+
+
+def test_an_unverified_statement_of_an_owner_without_password_waits_and_never_stops_the_run(
+    store, tmp_path, preferences, monkeypatch,
+):
+    monkeypatch.setattr(app, "statement_settings", lambda: {
+        "passwords": {"titular2": "clave"}, "approved_senders": ["banco@example.test"],
+    })
+    unverified = StatementFile(REAL_SAVINGS, REAL_SAVINGS.encode(), RECEIVED, verified=False)
+    result = run_reconcile(
+        store, tmp_path, preferences, monkeypatch, {REAL_SAVINGS: SAVINGS}, files={REAL_SAVINGS: unverified},
+    )
+    assert result["statements"] == 0 and store.state()["transactions"] == []
+    [queued] = store.queued_failures()
+    assert (queued["subject"], queued["field"]) == (REAL_SAVINGS, app.STATEMENT_FIELD)
+    with pytest.raises(ValueError, match="Falta la contraseña de los extractos de titular1"):
+        run_reconcile(store, tmp_path, preferences, monkeypatch, {REAL_SAVINGS: SAVINGS})

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import json
 import re
 import subprocess
+import sys
 import time
 from io import BytesIO
 from pathlib import Path
@@ -47,6 +50,35 @@ def render_pdf_pages(
     finally:
         pdf.close()
     return images
+
+
+def rendered_pages(data: bytes, max_pages: int, seconds: float) -> list[bytes]:
+    """render_pdf_pages in another process: pdfium cannot be interrupted, only killed."""
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-P", "-m", "mail_invoices.ocr", str(max_pages)],
+            input=data, capture_output=True, timeout=max(0.0, seconds), check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DocumentError("El PDF escaneado tardó demasiado en convertirse; requiere revisión manual") from exc
+    except OSError as exc:
+        raise DocumentError("No se puede renderizar el PDF escaneado para el OCR") from exc
+    if completed.returncode != 0:
+        raise DocumentError("No se puede renderizar el PDF escaneado para el OCR")
+    answer = json.loads(completed.stdout)
+    if "error" in answer:
+        raise DocumentError(answer["error"])
+    return [base64.b64decode(page) for page in answer["pages"]]
+
+
+def render_worker() -> None:
+    """The other process: a PDF on stdin, its pages or the reason it has none on stdout."""
+    try:
+        pages = render_pdf_pages(sys.stdin.buffer.read(), int(sys.argv[1]))
+        answer: dict = {"pages": [base64.b64encode(page).decode("ascii") for page in pages]}
+    except DocumentError as exc:
+        answer = {"error": str(exc)}
+    print(json.dumps(answer))
 
 
 class TesseractOcr:
@@ -102,7 +134,7 @@ class TesseractOcr:
         texts = []
         size = 0
         try:
-            for png in render_pdf_pages(data, self._max_pages):
+            for png in rendered_pages(data, self._max_pages, min(self._timeout, self._left)):
                 text = self.image_text(png, deadline - time.monotonic())
                 size += len(text)
                 if size > MAX_PDF_TEXT:
@@ -111,3 +143,7 @@ class TesseractOcr:
         finally:
             self._left = deadline - time.monotonic()
         return "\n".join(texts)
+
+
+if __name__ == "__main__":
+    render_worker()

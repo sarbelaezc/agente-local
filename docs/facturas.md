@@ -269,6 +269,9 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Adjuntos dañados.** Un ZIP corrupto o con una compresión distinta de la habitual
   (deflate o sin comprimir), o un PDF ilegible, se informa en su correo para revisarlo a mano; los demás correos del lote
   siguen.
+- **Límite de lectura.** Leer el texto de los PDF de un mismo correo puede tardar 60
+  segundos en total, sin contar el OCR ni Ollama. Los que no alcancen a leerse se informan
+  para revisarlos a mano y el lote sigue.
 - **Límite de OCR.** Los PDF escaneados de un mismo correo tienen 5 minutos de OCR en total.
   Los que no alcancen a leerse se informan para revisarlos a mano y el lote sigue.
 - **PDF que no es factura.** Un PDF cuyo texto no dice «factura» (por ejemplo, un
@@ -278,7 +281,8 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 - **Fuentes de los PDF.** `fontTools` permite leer el texto de los PDF con fuentes
   CFF Type1, como los de Sura, sin advertencias en la terminal.
 - **PDF escaneados.** Si un PDF no tiene texto, se leen hasta 5 páginas con
-  Tesseract (`spa+eng`), con límites de tamaño y tiempo. Sin Tesseract, queda para
+  Tesseract (`spa+eng`), con límites de tamaño y tiempo. Las páginas se convierten en
+  imagen en un proceso aparte, que se cierra si tarda más de 60 segundos. Sin Tesseract, queda para
   revisión manual.
 - **Ollama.** Propone solo los campos que las reglas no encontraron (número, razón
   social, fecha, total y moneda COP) y cada valor se acepta solo si aparece en el

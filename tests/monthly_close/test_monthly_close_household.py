@@ -6,6 +6,7 @@ import sqlite3
 import pytest
 
 from builders import CARD_NOTICE, SENDER, file_imported, statement_line
+from monthly_close.domain import UNVERIFIED_NOTE
 from monthly_close.extraction import Mail, extract
 from monthly_close.store import Store
 
@@ -312,3 +313,13 @@ def test_a_payment_whose_amount_is_no_plausible_rate_is_not_taken(store):
     pay_card(store, "tiny", 1000)  # 10 pesos for a 330 dollar payment
     store.record_statements([], [card_abono("tiny", 33000)])
     assert {row["id"]: row for row in store.state()["transactions"]}["stmt:tiny"]["decision"] != "third_party_payment"
+
+
+def test_an_unverified_payment_of_the_other_member_decides_nothing(store):
+    store.import_message("fake", [{
+        **titular1_event("fake", 30000000, day="2026-04-05", kind="transfer", merchant="tarjeta de credito *5419"),
+        "note": UNVERIFIED_NOTE,
+    }])
+    store.record_statements([], [card_abono("cop", 30000000, "COP", day="2026-04-05")])
+    rows = {row["id"]: row for row in store.state()["transactions"]}
+    assert rows["stmt:cop"]["decision"] == "exclude"  # as any payment of one's own card

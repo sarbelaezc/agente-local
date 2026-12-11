@@ -9,6 +9,7 @@ from mail_invoices.documents import (
     parse_document,
 )
 from shared.local_model import LocalModelError, OllamaJsonModel
+from shared.pdf_text import ReadingTime
 from mail_invoices.ocr import TesseractOcr
 from mail_invoices.review import ReviewItem
 from mail_invoices.settings import MailSettings
@@ -31,12 +32,12 @@ def login(settings: MailSettings) -> int:
 
 
 def _extract_file(
-    path: Path, ocr: TesseractOcr, model: OllamaJsonModel | None
+    path: Path, ocr: TesseractOcr, model: OllamaJsonModel | None, reading: ReadingTime | None = None,
 ) -> tuple[list[tuple[InvoiceCandidate, tuple[str, ...], str | None]], list[dict]]:
     """Extracts candidates and model-review metadata from one local file."""
     member_errors: list[tuple[str, str]] = []
     try:
-        candidates = parse_document(path.read_bytes(), path.name, ocr, member_errors)
+        candidates = parse_document(path.read_bytes(), path.name, ocr, member_errors, reading)
     except DocumentError as exc:
         return [], [{"source": path.name, "error": str(exc), "requires_review": True}]
     issues = [
@@ -64,7 +65,7 @@ def _build_ocr(settings: MailSettings) -> TesseractOcr:
 def _disagree(first: InvoiceCandidate, second: InvoiceCandidate) -> bool:
     """Two documents state a different date or amount, or two XMLs a different supplier."""
     names = [" ".join(c.legal_name.split()).casefold() for c in (first, second)]
-    return any(a and b and a != b for a, b in (
+    return any(a not in (None, "") and b not in (None, "") and a != b for a, b in (
         (first.issued, second.issued), (first.amount, second.amount),
         # Read from a PDF, the supplier's name may simply be written differently.
         names if first.method == second.method == "xml" else ("", ""),
