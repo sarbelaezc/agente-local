@@ -213,14 +213,15 @@ Después ejecuta `.\scripts\bootstrap.ps1` y las pruebas antes de versionar el c
   Por eso ninguna prueba puede usar un puerto fijo ni una carpeta compartida:
   usan el puerto 0 y la carpeta temporal de cada prueba.
 - Para ver la cobertura en el navegador, con las líneas y las ramas sin cubrir marcadas,
-  genera el informe HTML fuera del repositorio y abre su `index.html`:
+  genera el informe HTML y abre su `index.html`:
 
   ```powershell
-  .\.venv\Scripts\python.exe -m pytest --cov=src --cov-branch --cov-report="html:$env:TEMP\cobertura"
-  Start-Process "$env:TEMP\cobertura\index.html"
+  .\.venv\Scripts\python.exe -m pytest --cov=src --cov-branch --cov-report=html
+  Start-Process .\htmlcov\index.html
   ```
 
-  Cada ejecución reemplaza el informe anterior de esa carpeta. Para una funcionalidad,
+  Queda en `htmlcov\` dentro del proyecto, que Git ignora igual que el archivo
+  `.coverage`. Cada ejecución reemplaza el informe anterior. Para una funcionalidad,
   cambia la ruta de las pruebas y `--cov` como en el ejemplo anterior.
 - La cobertura con `--cov=src --cov-branch` está cerca del 100 %. `pyproject.toml`
   excluye solo los bloques `if __name__ == "__main__":` y los `raise
