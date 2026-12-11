@@ -263,7 +263,9 @@ def test_reprocess_replaces_card_payments_guessed_by_the_model(tmp_path, prefere
     store = Store(tmp_path / "legacy.sqlite3")
     store.configure(preferences.to_dict())
     guessed = [
-        {**extract(mail, preferences, FakeExtractionModel(kind="card_payment"))[0], "id": name, "account": name}
+        # As versions that let the model leave card payments out stored them.
+        {**extract(mail, preferences, FakeExtractionModel())[0], "id": name, "account": name,
+         "kind": "card_payment", "decision": "exclude"}
         for name in ("Tarjeta A", "Cuenta B")
     ]
     store.import_message(mail.id, guessed)

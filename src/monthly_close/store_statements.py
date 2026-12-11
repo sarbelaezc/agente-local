@@ -13,8 +13,8 @@ from typing import Callable
 from monthly_close import invesbot
 from monthly_close.statements import CARD_PRODUCTS, PRODUCTS, TWIN_DAYS
 from monthly_close.domain import (
-    MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text, merchant_words,
-    owner_id,
+    DUPLICATE_NOTE, MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text,
+    merchant_words, owner_id,
 )
 
 # Statements that list every movement of a product. Credits only bring balances (their
@@ -96,7 +96,7 @@ class StatementsMixin:
         of the person's own rules decides them (never possible duplicates). Repeating the
         reconciliation imports nothing twice, because every imported id is derived from the
         statement line and existing ids are skipped. twins pairs a statement line's id with
-        another movement that duplicates it: the statement prevails (see _settle_twin).
+        another movement that may be the same purchase: both are marked (see _flag_twin).
         cards holds (movement id, product, suffix) read from statements; see _set_statement_cards.
         """
         inserted: list[str] = []
@@ -117,7 +117,7 @@ class StatementsMixin:
                     self._audit(db, "statement-import", event["id"], event["message_id"])
             self._flag_between_owners(db, inserted)
             for line_id, twin_id in twins or []:
-                self._settle_twin(db, line_id, twin_id)
+                self._flag_twin(db, line_id, twin_id)
             self._set_statement_cards(db, cards or [])
             # Fixed wordings the owners confirmed first; then the person's own rules, with the
             # same safeguards as for notices. Ollama never decides.
@@ -245,41 +245,37 @@ class StatementsMixin:
                 )
         return len(outcome.restore)
 
-    def _settle_twin(self, db: sqlite3.Connection, line_id: str, twin_id: str) -> None:
-        """The statement shows a purchase once and the panel has it twice: the statement prevails.
+    def new_twins(self, twins: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """The pairs nobody was asked about yet, so a confirmed purchase is not flagged again."""
+        with self.connect() as db:
+            asked = {
+                (row["target"], row["value"])
+                for row in db.execute("SELECT target,value FROM audit WHERE action='statement-possible-duplicate'")
+            }
+            excluded = {row["id"] for row in db.execute("SELECT id FROM transactions WHERE decision='exclude'")}
+        return [(line, twin) for line, twin in twins if (line, twin) not in asked and line not in excluded]
 
-        The other movement (a notice or an imported record, often in another currency)
-        becomes «No cuenta» with a note naming the statement line. A pending statement line
-        takes the decision and category already given to its twin; a decided one keeps its
-        own. A line in dollars recorded in pesos takes the rate those pesos imply, so the
-        spending in pesos stays what was recorded. Both changes are audited and a person
-        can change either.
+    def _flag_twin(self, db: sqlite3.Connection, line_id: str, twin_id: str) -> None:
+        """Mark a statement line and the similar purchase the statement does not show.
+
+        They may be one purchase (recorded in another currency or amount) or two real ones,
+        so only a person decides: no decision changes, and no rule decides a marked movement.
         """
         line = db.execute("SELECT * FROM transactions WHERE id=?", (line_id,)).fetchone()
         twin = db.execute("SELECT * FROM transactions WHERE id=?", (twin_id,)).fetchone()
-        if line is None or twin is None or twin["decision"] == "exclude" or line["owner"] != twin["owner"]:
+        if line is None or twin is None or line["owner"] != twin["owner"]:
             return
-        rate = None
-        if line["currency"] == "USD":
-            if twin["currency"] == "COP" and line["amount_minor"] > 0:
-                implied = Decimal(twin["amount_minor"]) / Decimal(line["amount_minor"])
-                rate = format(implied.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP), "f")
-            else:
-                rate = twin["exchange_rate"] or line["exchange_rate"]
-        if line["decision"] is None and twin["decision"] in {"personal", "family"} and (
-            line["currency"] != "USD" or rate
-        ):
-            self._decide(
-                db, line_id, twin["decision"], twin["category"], exchange_rate=rate,
-                audit=("decision-statement-twin", twin_id),
+        for row, other, where in ((line, twin, "que no está en el extracto"), (twin, line, "del extracto")):
+            amount = f"{other['amount_minor'] / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            note = (
+                f"{DUPLICATE_NOTE} de la compra {where}, {amount} {other['currency']} el {other['day']}: "
+                "si es la misma, elige No cuenta en una de las dos"
             )
-        self._decide(db, twin_id, "exclude", audit=("statement-duplicate", line_id))
-        amount = f"{line['amount_minor'] / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        db.execute(
-            "UPDATE transactions SET note=? WHERE id=?",
-            (f"Duplicado: el extracto muestra esta compra una vez, {amount} {line['currency']} el "
-             f"{line['day']}; prima el extracto", twin_id),
-        )
+            db.execute(
+                "UPDATE transactions SET note=? WHERE id=?",
+                (" · ".join(filter(None, [note, row["note"]])), row["id"]),
+            )
+        self._audit(db, "statement-possible-duplicate", line_id, twin_id)
 
     def _decide_fixed_statement_lines(self, db: sqlite3.Connection) -> int:
         """Decide pending statement lines whose exact wording has one meaning for both owners.

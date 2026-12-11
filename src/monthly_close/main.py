@@ -786,7 +786,9 @@ def reconcile_statements(
         for candidate in report.missing
     ]
     # A statement whose sender was not verified never decides or changes other movements.
-    twins = [(line_id, twin_id) for line, line_id, twin_id in report.twins if line.statement.verified]
+    twins = store.new_twins(
+        [(line_id, twin_id) for line, line_id, twin_id in report.twins if line.statement.verified],
+    )
     proposals: dict[str, dict] = {}
     if any(event["kind"] == "purchase" for event in events):
         model = OllamaJsonModel(settings["ollama_url"], settings["ollama_model"])
@@ -1047,13 +1049,13 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
         detail(
             f"Extractos: {result['statements']} leidos desde {since.isoformat()}; {result['matched']} coinciden con "
             f"los avisos; {result['imported']} importados como pendientes; "
-            f"{result['duplicates']} duplicados marcados No cuenta."
+            f"{result['duplicates']} posibles duplicados por revisar."
         )
         print(f"Extractos: {result['statements']} leidos.", flush=True)
         if result["imported"]:
             attention(f"{result['imported']} movimientos solo estan en los extractos; quedan pendientes en Decision.")
         if result["duplicates"]:
-            attention(f"{result['duplicates']} movimientos duplicados marcados No cuenta.")
+            attention(f"{result['duplicates']} compras del extracto se parecen a otra ya registrada; revisalas en Decision.")
     configs = credit_ledger.load_configs()
     if configs:
         _report_credits(import_credit_ledgers(store, data_dir, preferences, configs))

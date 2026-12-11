@@ -128,7 +128,8 @@ def test_withdrawals_cannot_override_non_expenses_or_excluded_accounts(
         received(mail) if kind == "income" else mail, preferences,
         FakeExtractionModel(kind=kind, account=account),
     )
-    store.import_message(mail.id, events)
+    # A card payment read from the bank's fixed sentence keeps its kind, without the model's doubt.
+    store.import_message(mail.id, [{**events[0], "kind": kind, "note": None}])
     with pytest.raises(ValueError):
         store.decide(events[0]["id"], decision)
 
@@ -244,9 +245,8 @@ def test_a_purchase_cannot_be_counted_as_income(tmp_path, preferences, mail):
 @pytest.mark.parametrize("kind", ["card_payment", "rejected", "promotion", "verification"])
 def test_non_expenses_cannot_be_counted(tmp_path, preferences, mail, kind):
     store = Store(tmp_path / "test.sqlite3")
-    events = extract(mail, preferences, FakeExtractionModel(kind=kind))
-    store.import_message(mail.id, events)
-    assert events[0]["decision"] == "exclude"
+    events = extract(mail, preferences, FakeExtractionModel())
+    store.import_message(mail.id, [{**events[0], "kind": kind, "decision": "exclude"}])
     with pytest.raises(ValueError, match="no cuentan"):
         store.decide(events[0]["id"], "personal")
     assert "personal 0.00" in store.summary("2026-02")
@@ -495,26 +495,35 @@ def test_a_backup_copy_is_never_overwritten_and_a_locked_old_copy_is_kept(decide
     assert decided_store.path.with_name(f"{decided_store.path.name}.backup-20260101T000000000000Z").exists()
 
 
-def test_a_statement_duplicate_in_dollars_takes_its_twins_rate_and_a_decided_line_keeps_its_own(make_store):
+def test_marking_similar_purchases_keeps_their_notes_and_never_decides(make_store):
     from builders import movement
 
     store = make_store()
-    store.import_message("m", [
-        movement("line-usd", "TIENDA", currency="USD", amount_minor=1000),
-        movement("twin-usd", "TIENDA", currency="USD", amount_minor=1000),
-        movement("line-cop", "OTRA"), movement("twin-cop", "OTRA"),
-    ])
-    store.decide("twin-usd", "personal", "Compras", exchange_rate="4000")
-    store.decide("line-cop", "family", "Compras")
-    store.decide("twin-cop", "personal", "Compras")
+    store.import_message("m", [movement("line", "TIENDA", note="Nota propia"), movement("twin", "TIENDA")])
+    store.decide("twin", "personal", "Compras")
     with store.connect() as db:
-        store._settle_twin(db, "falta", "twin-usd")  # nothing to settle
-        store._settle_twin(db, "line-usd", "twin-usd")
-        store._settle_twin(db, "line-cop", "twin-cop")
+        store._flag_twin(db, "falta", "twin")  # nothing to mark
+        store._flag_twin(db, "line", "twin")
     rows = {row["id"]: row for row in store.state()["transactions"]}
-    assert (rows["line-usd"]["decision"], rows["line-usd"]["exchange_rate"]) == ("personal", "4000")
-    assert rows["twin-usd"]["decision"] == "exclude"
-    assert (rows["line-cop"]["decision"], rows["twin-cop"]["decision"]) == ("family", "exclude")
+    assert (rows["line"]["decision"], rows["twin"]["decision"]) == (None, "personal")
+    assert rows["line"]["note"].startswith("Posible duplicado") and rows["line"]["note"].endswith(" · Nota propia")
+
+
+def test_what_the_model_read_as_no_expense_waits_for_a_person_who_can_decide_anything(make_store):
+    from builders import movement
+    from monthly_close.domain import MODEL_DOUBT_NOTE
+
+    store = make_store()
+    store.import_message("m0", [movement("rule", "TIENDA")])
+    store.decide_group("titular1", "com:TIENDA", "personal", remember=True, category="Compras")
+    # The remembered decision for this destination does not decide the doubtful ones.
+    store.import_message("m", [
+        movement(name, "TIENDA", kind="unknown", decision=None, note=MODEL_DOUBT_NOTE) for name in ("a", "b", "c")
+    ])
+    store.decide("a", "personal", "Compras")
+    store.decide("b", "third_party_payment")
+    rows = {row["id"]: row["decision"] for row in store.state()["transactions"]}
+    assert rows == {"rule": "personal", "a": "personal", "b": "third_party_payment", "c": None}
 
 
 def test_merchants_already_ruled_or_too_short_are_not_asked_about(make_store):

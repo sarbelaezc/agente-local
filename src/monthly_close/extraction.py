@@ -15,7 +15,7 @@ from monthly_close.destinations import (
 )
 from monthly_close.statements import is_statement_notice
 from monthly_close.domain import (
-    INCOME_CATEGORIES, KINDS, NON_EXPENSES, Preferences, amount_minor, clean_text,
+    INCOME_CATEGORIES, KINDS, MODEL_DOUBT_NOTE, NON_EXPENSES, Preferences, amount_minor, clean_text,
     decision_reason, notice_currency, received_local,
 )
 
@@ -752,11 +752,12 @@ def _proposals(
             raise ValueError("Dos movimientos indistinguibles en un correo; revisar el hilo.")
         fingerprints.add(identity)
         identifier = hashlib.sha256((mail.id + "\n" + identity).encode()).hexdigest()
+        # The model alone never leaves money out: a person says whether it counts.
+        doubt = {"kind": "unknown", "note": MODEL_DOUBT_NOTE} if kind in NON_EXPENSES else {"kind": kind}
         proposals.append({
             "id": identifier, "message_id": mail.id, "day": day, "merchant": merchant,
             "account": account, "amount_minor": minor, "currency": currency,
-            "category": category, "kind": kind,
-            "decision": "exclude" if kind in NON_EXPENSES else None,
+            "category": category, "decision": None, **doubt,
             "reason": decision_reason(kind, account, event["savings"], preferences)
             + ("" if date_text else " Fecha del aviso; sin fecha de compra explicita."),
         })

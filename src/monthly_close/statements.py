@@ -766,12 +766,12 @@ def names_merchant(line: str, merchant: str) -> bool:
 def find_twins(
     lines: list[tuple[Candidate, str]], rows: list[dict], used: set[str], owner: str,
 ) -> list[tuple[Candidate, str, str]]:
-    """Movements the statement shows only once but the panel has twice; the statement prevails.
+    """Purchases the panel may have twice: one from the statement and one it does not show.
 
     lines pairs each purchase the statement alone shows with the id it has (or will have)
     in the panel. A twin is another movement of the same owner and merchant within a few
-    days that matched no statement line: the same purchase recorded in another currency
-    or for another amount. Each line takes at most one twin, the closest in time.
+    days that matched no statement line: maybe the same purchase recorded in another
+    currency or amount, maybe another real one; a person decides. Each line takes at most one twin, the closest in time.
     Returns (line, its id, twin id).
     """
     free = [
@@ -840,7 +840,7 @@ class Reconciliation:
     statements: list[Statement]
     matched: list[tuple[Candidate, str]]
     missing: list[Candidate]
-    # (statement line, its id in the panel, the other movement that duplicates it)
+    # (statement line, its id in the panel, the other movement that may duplicate it)
     twins: list[tuple[Candidate, str, str]] = field(default_factory=list)
 
     def checks(self) -> list[dict]:

@@ -170,8 +170,8 @@ error.
 
   Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
   sin extraer, extractos omitidos, correos de un remitente sin verificar, movimientos
-  que solo están en los extractos, duplicados marcados
-  «No cuenta», un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
+  que solo están en los extractos, compras del extracto
+  parecidas a otra, un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
   duplicados, una diferencia de Invesbot, meses que dejaron de estar conciliados y
   Ollama sin responder al sugerir categorías. El detalle por buzón, carpeta, extracto,
   crédito y plan de Invesbot queda solo en el registro, igual que la comprobación de
@@ -203,7 +203,7 @@ el total y una pista, con botones que deciden todos sus movimientos a la vez.
   categoría elegida» crea una regla de destino que recuerda la decisión y, si
   elegiste una, la categoría. Decide lo que llegue a ese destino por aviso o por
   extracto (por ejemplo un «TRASLADO A NEQUI» como Retiro en efectivo y Gasto
-  personal), salvo posibles duplicados y lo que no pase la validación, como una
+  personal), salvo posibles duplicados, lo que el modelo cree que no es gasto y lo que no pase la validación, como una
   compra en USD sin tasa, que queda pendiente con la decisión de la regla
   propuesta (ver [Compras en dólares](#compras-en-dólares)). Una regla de Ingreso solo
   decide dinero recibido: lo que le envías a ese destino queda pendiente. Se puede borrar en
@@ -247,7 +247,8 @@ las aplica ni decide nada por su cuenta.
   categoría configurada. También admiten el tipo **Ingreso** para dinero recibido
   («si quien paga contiene `EMPRESA`, es Nómina»).
 - Deciden lo que llega por avisos y por extractos. Nunca deciden transferencias,
-  inversiones, cuentas excluidas, compras en USD sin tasa, posibles duplicados ni
+  inversiones, cuentas excluidas, compras en USD sin tasa, posibles duplicados,
+  lo que [el modelo cree que no es gasto](#lo-que-el-modelo-cree-que-no-es-gasto) ni
   movimientos de un [remitente sin verificar](#remitente-sin-verificar-dmarc).
   Una compra en USD sin tasa que coincide con una regla queda pendiente con la
   decisión y la categoría de la regla ya elegidas (ver
@@ -604,21 +605,18 @@ Fiducuenta, crédito de consumo e hipotecario):
   con una categoría sugerida (ver
   [Sugerencias de categoría](#sugerencias-de-categoría-para-pendientes)). Repetir no
   importa nada dos veces.
-- **Prima el extracto.** Si el extracto muestra una compra una sola vez y el panel
-  la tiene dos veces (por ejemplo, el registro de un titular en pesos y la línea del
-  extracto en dólares), la otra es un duplicado: un movimiento del mismo titular y
-  comercio (comparado sin espacios ni símbolos) con hasta 3 días de diferencia que
-  no coincidió con ninguna línea del extracto. Vale para todos los comercios.
-  - El duplicado queda **No cuenta**, con una nota que nombra la línea del extracto
-    (auditado como `statement-duplicate`).
-  - Si la línea del extracto estaba pendiente, toma la decisión y la categoría del
-    duplicado (`decision-statement-twin`). Una línea en dólares registrada en pesos
-    toma la tasa que dan esos pesos, así el gasto en pesos sigue siendo el
-    registrado. Si ya estaba decidida, conserva su decisión.
-  - Cada línea toma a lo sumo un duplicado, el más cercano en fecha, y lo ya
-    marcado «No cuenta» no se toca. Volver a conciliar también revisa las líneas
-    importadas en conciliaciones anteriores; con `-ReadOnly` solo cuenta los
-    duplicados.
+- **Compras parecidas.** Una compra que solo muestra el extracto puede ser la misma que
+  otra del panel registrada en otra moneda o por otro valor, o una segunda compra real.
+  Se comparan con los movimientos del mismo titular y comercio (sin espacios ni símbolos)
+  con hasta 3 días de diferencia que no coincidieron con ninguna línea del extracto.
+  - Las dos reciben la nota «Posible duplicado…», con el valor y la fecha de la otra
+    (`statement-possible-duplicate`). Ninguna decisión cambia: la línea del extracto queda
+    pendiente y ninguna regla la decide.
+  - Si son la misma compra, elige «No cuenta» en una de las dos. Si son dos compras,
+    decide la pendiente como siempre.
+  - Cada línea se compara a lo sumo con una compra, la más cercana en fecha; lo ya
+    marcado «No cuenta» no se toca, y cada pareja se pregunta una sola vez. Volver a
+    conciliar también revisa las líneas importadas en conciliaciones anteriores.
 - Al registrar extractos se aplican tus [reglas por comercio](#reglas-por-comercio)
   y tus reglas por destino, con las mismas salvaguardas que para los avisos: nunca
   deciden posibles duplicados, compras en USD sin tasa ni cuentas excluidas, ni
@@ -1259,7 +1257,8 @@ apagado. `.\scripts\agente-local.ps1 check-config` sí lo comprueba.
 El remitente que muestra un correo se puede falsificar. Outlook y Gmail lo comprueban
 al recibirlo (DMARC) y escriben el resultado en el encabezado
 `Authentication-Results`. El agente lee solo el primero, que es el de tu proveedor, y
-da por verificado el correo si dice `dmarc=pass` para el dominio del remitente.
+da por verificado el correo si dice `dmarc=pass` para el dominio del remitente o para el
+dominio de su organización (`banco.com` para `avisos.banco.com`), que es el que anota Gmail.
 
 Un aviso o un extracto que falla esa comprobación, o que no la trae, **se importa
 igual**, porque también le ocurre a correo legítimo, pero:
@@ -1268,11 +1267,19 @@ igual**, porque también le ocurre a correo legítimo, pero:
   pendientes: no los deciden las reglas, los textos fijos ni el tipo del aviso.
 - Si completa un movimiento que vino por archivo, ese movimiento conserva su decisión y
   recibe la marca.
-- Un extracto sin verificar no marca duplicados ni da el número de tarjeta a otros
+- Un extracto sin verificar no marca compras parecidas ni da el número de tarjeta a otros
   movimientos. Si el mismo extracto llega también verificado, se usa el verificado.
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
 
 Antes de decidir uno, comprueba el movimiento en la app del banco.
+
+### Lo que el modelo cree que no es gasto
+
+Si el modelo lee un movimiento como pago de tarjeta, compra rechazada, promoción o código
+de verificación, no lo deja fuera por sí solo: entra **pendiente**, de tipo desconocido, con la
+nota «Tipo por confirmar: el modelo cree que no es gasto», y ninguna regla lo decide. En
+Decisión eliges «No cuenta», «Abono de tercero» o cualquier otra opción. Los pagos de
+tarjeta con el texto fijo del banco se leen sin el modelo y siguen entrando como «No cuenta».
 
 ### Outlook (Microsoft Graph)
 
@@ -1363,8 +1370,9 @@ confirmaciones del mismo aporte.
 **Compras con tarjeta.** «Compraste $X en COMERCIO con tu T.Cred *NNNN» sí pasa por
 Ollama, que propone la categoría y la cuenta. Si el aviso trae una sola frase así,
 Ollama propone un solo movimiento y el monto coincide, la frase manda en dos cosas:
-el movimiento es una compra aunque el comercio se llame «APORTE…» (salvo que Ollama
-lo lea como rechazado, promoción o verificación) y el comercio se toma siempre de la
+el movimiento es una compra aunque el comercio se llame «APORTE…» (si Ollama
+lo lee como rechazado, promoción o verificación, queda pendiente con la nota de
+[tipo por confirmar](#lo-que-el-modelo-cree-que-no-es-gasto)) y el comercio se toma siempre de la
 frase. Vale también para «Compraste $X en COMERCIO, el DD/MM/AAAA… Esta compra esta
 asociada a T.Cred *NNNN». Si algo no se cumple, el aviso sigue las reglas
 normales y puede ir a la cola de revisión.
@@ -1422,7 +1430,7 @@ etiquetas principales:
 | `rule-local-user`, `group-rule-local-user`, `group-rule-between-local-user`, `group-rule-delete-local-user` | Regla por comercio o por destino creada, marcada entre titulares o borrada |
 | `decision-<clave>`, `group-rule-<clave>` | Decisiones importadas del panel anterior de un titular (con su clave de entonces) |
 | `statement-import`, `statement-reclassify` | Movimiento importado de un extracto, o su tipo corregido |
-| `statement-duplicate`, `decision-statement-twin` | Duplicado de una línea del extracto marcado No cuenta, y la decisión que esa línea tomó de él |
+| `statement-possible-duplicate` | Línea del extracto parecida a otra compra, marcadas las dos para revisarlas (con la otra compra) |
 | `category-suggestions` | Sugerencias de categoría guardadas o recalculadas (solo el número) |
 | `decision-statement-phrase` | Línea de extracto decidida por un texto fijo confirmado (ver «Conciliar extractos») |
 | `destination-backfill` | Destino completado, o llave corta cambiada por la completa, al releer los avisos ya importados |
@@ -1629,9 +1637,11 @@ archivos de la carpeta nunca se tocan.
 
 **Pendiente**
 
-- Comprobación DMARC en Gmail y en los correos de extractos: en Outlook, 176 de 177
-  correos reales (2026-12) la pasan; falta leer correos reales de Gmail.
-- Extractos omitidos y correos sin verificar en una importación real.
+- Comprobación DMARC en los correos de extractos de Outlook. Verificada en solo lectura
+  con los encabezados de correos reales (2026-12): la pasan 176 de 177 avisos de Outlook,
+  250 de 250 avisos de Gmail y 38 de 38 correos con extractos de Gmail.
+- Extractos omitidos, correos sin verificar, compras parecidas y lo que el modelo cree que
+  no es gasto en una importación real.
 - Validar estos casos de compras, IDs históricos y aislamiento de créditos con
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos

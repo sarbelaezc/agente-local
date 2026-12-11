@@ -907,6 +907,8 @@
         const options = [["personal", "Gasto personal"], ["family", "Familiar"], ...separate];
         // A received transfer may arrive classified as a generic transfer or unknown.
         if (incomeKinds.has(kind)) options.splice(options.length - 1, 0, ["income", "Ingreso"]);
+        // The model alone read it as no expense: it may be someone's payment to a card.
+        if (typeof tx.note === "string" && tx.note.includes("el modelo cree que no es gasto")) options.push(["third_party_payment", "Abono de tercero"]);
         return options;
       }
       function netInvestments(items) {

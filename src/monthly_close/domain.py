@@ -32,6 +32,14 @@ COUNTERPART_KINDS = {"transfer", "own_transfer", "income", "unknown", "card_paym
 # Note of a movement whose e-mail did not pass its provider's DMARC check (see
 # source_reader.sender_verified): it is imported, but no rule decides it.
 UNVERIFIED_NOTE = "Remitente sin verificar (DMARC)"
+# Start of the note of a movement that may be another one already stored.
+DUPLICATE_NOTE = "Posible duplicado"
+# Note of a movement the model alone read as something that is not an expense.
+MODEL_DOUBT_NOTE = "Tipo por confirmar: el modelo cree que no es gasto"
+NON_EXPENSE_NAMES = {
+    "card_payment": "pago de tarjeta", "rejected": "compra rechazada",
+    "promotion": "promoción", "verification": "código de verificación",
+}
 MONTH = re.compile(r"(?!0000)\d{4}-(0[1-9]|1[0-2])")
 # The payment of a card as its notice names it (see extraction.CARD_PAYMENT).
 OTHER_CARD = re.compile(r"tarjeta\s+de\s+cr[eé]dito\s+\*(\d{4})", re.IGNORECASE)
@@ -198,7 +206,7 @@ def received_local(value: str, timezone: str) -> datetime:
 
 def decision_reason(kind: str, account: str, savings: bool, preferences: Preferences) -> str:
     if kind in NON_EXPENSES:
-        return "No es gasto: " + kind
+        return f"El modelo lo leyó como {NON_EXPENSE_NAMES[kind]}: confirma si cuenta o no."
     if kind == "loan":
         return "Cuota de credito: confirma si es gasto personal o familiar."
     if kind == "income":
