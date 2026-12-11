@@ -10,8 +10,10 @@ from urllib.parse import quote
 from monthly_close.domain import EMAIL, clean_text
 from monthly_close.extraction import Mail
 from monthly_close.graph_client import GRAPH_ROOT, GraphClient, GraphError
-from monthly_close.outlook import UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError
-from monthly_close.source_reader import checkpoint_key, parse_source
+from monthly_close.outlook import (
+    STATEMENT_SIZE, UNREADABLE_SUBJECT, Candidate, MalformedNotice, OutlookError, StatementFile,
+)
+from monthly_close.source_reader import checkpoint_key, parse_source, sender_verified
 
 # Message identifiers hash this origin with the Message-ID. Keep the Outlook Web value so
 # notices imported before Graph was used are recognised, not imported twice.
@@ -25,6 +27,8 @@ FOLDER_FIELDS = "id,displayName,childFolderCount"
 MESSAGE_FIELDS = "id,subject,from,receivedDateTime"
 PAGE_SIZE = 100
 PILOT_WINDOW = 50
+# Attachments that are another message or a cloud link, not a file.
+NOT_FILES = {"#microsoft.graph.itemAttachment", "#microsoft.graph.referenceAttachment"}
 SNAPSHOT_ATTEMPTS = 3
 # A saved delta link Graph no longer accepts; the folder is synchronised again from scratch.
 SYNC_EXPIRED_CODES = {"syncStateNotFound", "syncStateInvalid", "resyncRequired"}
@@ -389,12 +393,13 @@ class GraphSourceReader:
 
     def statement_files(
         self, sender: str, since: datetime, name_pattern, max_bytes: int,
-    ) -> Iterator[tuple[str, bytes]]:
+    ) -> Iterator[StatementFile]:
         """PDF statements attached by one exact approved sender, read into memory only.
 
         Messages are listed by that sender only; any other sender in the answer stops
         the run. Only attachments whose name matches the bank's statement pattern and
-        size limit are downloaded.
+        size limit are downloaded. One the sender made unusable is given without content;
+        an answer of Graph that makes no sense stops the run.
         """
         if not EMAIL.fullmatch(sender) or "'" in sender:
             raise ValueError("Remitente de extractos invalido.")
@@ -403,27 +408,39 @@ class GraphSourceReader:
         stamp = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for message in self._pages(f"{GRAPH_ROOT}/me/messages", {
             "$filter": f"receivedDateTime ge {stamp} and from/emailAddress/address eq '{sender}'",
-            "$select": "id,from,receivedDateTime", "$orderby": "receivedDateTime desc", "$top": PAGE_SIZE,
+            "$select": "id,from,receivedDateTime,internetMessageHeaders", "$orderby": "receivedDateTime desc", "$top": PAGE_SIZE,
         }):
             address = ((message.get("from") or {}).get("emailAddress") or {}).get("address")
             identifier = message.get("id")
             if not isinstance(address, str) or address.lower() != sender or not isinstance(identifier, str):
                 raise OutlookError("Graph devolvio un correo de otro remitente al listar extractos.")
+            received = _timestamp(message.get("receivedDateTime")).isoformat()
+            verified = sender_verified([
+                str(header.get("value", "")) for header in message.get("internetMessageHeaders") or []
+                if isinstance(header, dict) and str(header.get("name", "")).lower() == "authentication-results"
+            ], sender)
             base = f"{GRAPH_ROOT}/me/messages/{quote(identifier, safe='')}/attachments"
             for attachment in self._pages(base, {"$select": "id,name,size"}):
                 name, size, attachment_id = attachment.get("name"), attachment.get("size"), attachment.get("id")
                 if not isinstance(name, str) or not name_pattern.fullmatch(name):
                     continue
-                if type(size) is not int or not 0 < size <= max_bytes or not isinstance(attachment_id, str):
+                if type(size) is not int or not isinstance(attachment_id, str):
                     raise OutlookError("Adjunto de extracto con tamano no verificable.")
+                if not 0 < size <= max_bytes:
+                    yield StatementFile(name, None, received, verified, STATEMENT_SIZE)
+                    continue
                 raw = self.client.get_json(f"{base}/{quote(attachment_id, safe='')}")
                 content = raw.get("contentBytes")
+                if raw.get("@odata.type") in NOT_FILES:
+                    yield StatementFile(name, None, received, verified, "El adjunto no es un archivo.")
+                    continue
                 if raw.get("@odata.type") != "#microsoft.graph.fileAttachment" or not isinstance(content, str):
                     raise OutlookError("Adjunto de extracto no reconocido.")
                 try:
-                    yield name, base64.b64decode(content, validate=True)
+                    decoded = base64.b64decode(content, validate=True)
                 except binascii.Error as exc:
                     raise OutlookError("Contenido de extracto no valido.") from exc
+                yield StatementFile(name, decoded, received, verified)
 
     def read(self, candidate: Candidate) -> Mail:
         raw = self.client.get_bytes(

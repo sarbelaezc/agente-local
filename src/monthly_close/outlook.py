@@ -18,6 +18,9 @@ class MalformedNotice(OutlookError):
 # Shown for a notice listed without a readable subject; its source fails the same check.
 UNREADABLE_SUBJECT = "(Asunto ausente o no válido)"
 
+# Why a statement attachment is left out before it is opened.
+STATEMENT_SIZE = "El adjunto está vacío o es demasiado grande."
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -26,3 +29,17 @@ class Candidate:
     item_id: str
     sender: str
     subject: str
+
+
+@dataclass(frozen=True)
+class StatementFile:
+    """A statement attachment of an approved sender, in memory only.
+
+    content is None when the attachment itself cannot be used; problem says why.
+    """
+
+    name: str
+    content: bytes | None
+    received: str
+    verified: bool = True
+    problem: str = ""

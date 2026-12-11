@@ -79,10 +79,10 @@ Módulos del cierre mensual (`src/monthly_close/`):
 | `diagnosis.py` | Qué falta para el cierre (`check-config`), en orden y sin contactar un buzón |
 | `runtime_config.py` | Lectura de la sección `monthly_close` (con `ollama` y `microsoft`), el hogar y la base; los usan el comando principal y el diagnóstico, sin que este importe a aquel |
 | `mailboxes.py` | Buzones de `monthly_close.mailboxes`: proveedor, sesión, titular y verificación del recorrido |
-| `outlook.py` | Tipos comunes de lectura (`Candidate`), el error que detiene la lectura y el de un aviso dañado, que va a la cola |
+| `outlook.py` | Tipos comunes de lectura (`Candidate`, `StatementFile`), el error que detiene la lectura y el de un aviso dañado, que va a la cola |
 | `graph_client.py`, `graph_reader.py` | Cliente de Graph con lista cerrada (solo `GET`), su sesión, y el recorrido de carpetas y avisos |
 | `gmail_client.py`, `gmail_reader.py` | Cliente de Gmail con lista cerrada (solo lectura), su sesión, y el recorrido de avisos |
-| `source_reader.py` | Del mensaje en bruto al aviso que se extrae, y la clave de avance de cada carpeta |
+| `source_reader.py` | Del mensaje en bruto al aviso que se extrae, la comprobación DMARC del remitente y la clave de avance de cada carpeta |
 | `prompts/*.md` | Los prompts del modelo, uno por archivo; su hash es la versión del prompt de la evaluación |
 | `extraction.py`, `destinations.py`, `model.py` | Extracción de movimientos con evidencia literal (lectores fijos y Ollama), destinos de las salidas y cliente JSON de Ollama |
 | `model_cases.py` | Formato de los casos de evaluación del modelo (sintéticos y reales), su carga y escritura |

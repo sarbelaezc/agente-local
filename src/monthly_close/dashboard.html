@@ -627,7 +627,7 @@
           </section>
           <section id="extraction-review" hidden>
             <h3>Avisos sin extraer · revisión pendiente</h3>
-            <p>Estos avisos no se importaron: el correo no se pudo leer o lo que propuso Ollama no pasó la validación. El agente no guarda esa propuesta ni el texto del correo: solo estos datos para encontrarlo. Ábrelo en Outlook por su fecha, hora y remitente. Si trae un movimiento, déjalo: cada lectura lo vuelve a intentar. Si no trae ninguno (por ejemplo, es solo informativo), pulsa «Descartar aviso».</p>
+            <p>Estos avisos no se importaron: el correo no se pudo leer o lo que propuso Ollama no pasó la validación. El agente no guarda esa propuesta ni el texto del correo: solo estos datos para encontrarlo. Ábrelo en Outlook por su fecha, hora y remitente. Si trae un movimiento, déjalo: cada lectura lo vuelve a intentar. Si no trae ninguno (por ejemplo, es solo informativo), pulsa «Descartar aviso». Un extracto que no se pudo leer también aparece aquí: se omite entero y su mes queda sin conciliar.</p>
             <div id="extraction-list" class="decision-list"></div>
           </section>
           <h3 id="pending-heading" hidden>Movimientos por decidir</h3>
@@ -969,6 +969,7 @@
           length: "El aviso es demasiado largo para el modelo local; no se le envió recortado",
           unreadable: "El correo está dañado o incompleto y no se pudo leer",
           invalid: "Los datos del aviso son ambiguos o no pasaron la validación",
+          statement: "El extracto no se pudo leer: está dañado, no abre con la contraseña del titular o cambió de formato",
         };
         return reasons[field] || `El campo ${field} no coincide con el aviso`;
       }

@@ -13,7 +13,8 @@ from typing import Callable
 from monthly_close import invesbot
 from monthly_close.statements import CARD_PRODUCTS, PRODUCTS, TWIN_DAYS
 from monthly_close.domain import (
-    MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, Preferences, clean_text, merchant_words, owner_id,
+    MONTH, NON_EXPENSES, OTHER_CARD, OWNERS, PRIMARY_OWNER, UNVERIFIED_NOTE, Preferences, clean_text, merchant_words,
+    owner_id,
 )
 
 # Statements that list every movement of a product. Credits only bring balances (their
@@ -107,10 +108,10 @@ class StatementsMixin:
                 if db.execute(
                     """INSERT OR IGNORE INTO transactions (
                     id,message_id,day,merchant,account,amount_minor,currency,category,kind,
-                    decision,reason,owner,card_product,card_suffix) VALUES (:id,:message_id,:day,:merchant,
+                    decision,reason,owner,card_product,card_suffix,note) VALUES (:id,:message_id,:day,:merchant,
                     :account,:amount_minor,:currency,:category,:kind,NULL,:reason,:owner,
-                    :card_product,:card_suffix)""",
-                    {"owner": PRIMARY_OWNER, "card_product": None, "card_suffix": None, **event},
+                    :card_product,:card_suffix,:note)""",
+                    {"owner": PRIMARY_OWNER, "card_product": None, "card_suffix": None, "note": None, **event},
                 ).rowcount:
                     inserted.append(event["id"])
                     self._audit(db, "statement-import", event["id"], event["message_id"])
@@ -290,7 +291,8 @@ class StatementsMixin:
         for line in FIXED_STATEMENT_LINES:
             rows = db.execute(
                 """SELECT id,merchant FROM transactions WHERE decision IS NULL AND id LIKE 'stmt:%'
-                AND kind=? AND account LIKE ?""", (line.kind, line.account),
+                AND kind=? AND account LIKE ? AND coalesce(note,'') NOT LIKE ?""",
+                (line.kind, line.account, f"%{UNVERIFIED_NOTE}%"),
             ).fetchall()
             for row in rows:
                 words = merchant_words(row["merchant"]).strip()

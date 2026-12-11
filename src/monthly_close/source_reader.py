@@ -35,6 +35,27 @@ def unreadable_id(origin: str, candidate: Candidate, received: str) -> str:
 
 
 MAX_SOURCE_CHARS = 2_000_000
+MAX_AUTH_CHARS = 10_000
+
+
+def sender_verified(results: list[str], address: str) -> bool:
+    """Whether the mailbox provider says the sender's own domain passed DMARC.
+
+    results are the Authentication-Results headers in order. Only the first one counts:
+    the provider adds its own above whatever the sender wrote. A missing or ambiguous
+    result is not a pass.
+    """
+    if not results or len(results[0]) > MAX_AUTH_CHARS:
+        return False
+    text = re.sub(r'"[^"]*"', "", results[0])
+    while (shorter := re.sub(r"\([^()]*\)", " ", text)) != text:
+        text = shorter
+    found = [part.lower().split() for part in text.split(";") if part.strip().lower().startswith("dmarc=")]
+    return (
+        len(found) == 1 and found[0][0] == "dmarc=pass"
+        and [word for word in found[0] if word.startswith("header.from=")]
+        == ["header.from=" + address.rpartition("@")[2].lower()]
+    )
 
 
 class _BodyText(HTMLParser):
@@ -115,4 +136,5 @@ def parse_source(raw: str, candidate: Candidate, origin: str) -> Mail:
     except ValueError as exc:
         raise MalformedNotice("Texto del aviso vacio o demasiado largo.") from exc
     identifier = hashlib.sha256((origin + "\n" + message_id).encode()).hexdigest()
-    return Mail(identifier, candidate.sender, subject, stamp.isoformat(), body)
+    verified = sender_verified([str(value) for value in message.get_all("Authentication-Results", [])], candidate.sender)
+    return Mail(identifier, candidate.sender, subject, stamp.isoformat(), body, verified)

@@ -38,6 +38,7 @@ def mime(
     received: str = "Fri, 13 Nov 2026 10:00:00 +0000",
 ) -> bytes:
     message = EmailMessage()
+    message["Authentication-Results"] = "mx.test; dmarc=pass header.from=example.test"
     message["Received"] = "from sender.test by outlook.test; " + received
     message["From"] = f"Avisos <{sender}>"
     message["To"] = "test@example.test"
@@ -823,9 +824,27 @@ def test_an_unexpected_pilot_listing_stops(listing, error):
 STATEMENT = {"id": "m1", "from": {"emailAddress": {"address": SENDER}}, "receivedDateTime": "2026-11-02T10:00:00Z"}
 
 
+@pytest.mark.parametrize("size,detail,problem", [
+    (101, {}, "demasiado grande"), (0, {}, "vacío"),
+    (10, {"@odata.type": "#microsoft.graph.itemAttachment"}, "no es un archivo"),
+])
+def test_a_statement_attachment_the_sender_made_unusable_is_given_without_content(size, detail, problem):
+    import re
+
+    headers = [{"name": "authentication-results", "value": "spf=pass; dmarc=pass action=none header.from=example.test"}]
+    reader = scripted(**{
+        "messages": {"value": [{**STATEMENT, "internetMessageHeaders": headers}]},
+        "messages/m1/attachments": {"value": [{"id": "a1", "name": "Extracto.pdf", "size": size}]},
+        "messages/m1/attachments/a1": detail,
+    })
+    [file] = reader.statement_files(SENDER, ZONED, re.compile(r"Extracto\.pdf"), 100)
+    assert file.content is None and problem in file.problem and file.verified
+    assert file.received == "2026-11-02T10:00:00+00:00"
+
+
 @pytest.mark.parametrize("attachment,detail,error", [
     ({"id": "a1", "name": "Extracto.pdf", "size": "10"}, {}, "tamano no verificable"),
-    ({"id": "a1", "name": "Extracto.pdf", "size": 10}, {"@odata.type": "#microsoft.graph.itemAttachment"}, "no reconocido"),
+    ({"id": "a1", "name": "Extracto.pdf", "size": 10}, {"@odata.type": "#microsoft.graph.otro"}, "no reconocido"),
     ({"id": "a1", "name": "Extracto.pdf", "size": 10},
      {"@odata.type": "#microsoft.graph.fileAttachment", "contentBytes": "@@"}, "no valido"),
 ])

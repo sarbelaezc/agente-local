@@ -15,6 +15,7 @@ from monthly_close import credit_ledger
 from monthly_close import main as app
 from monthly_close import statements as st
 from monthly_close.domain import Preferences
+from monthly_close.outlook import StatementFile
 from monthly_close.store import Store
 from shared.config import ledgers_view, load_config
 from shared.run_log import run_log
@@ -293,7 +294,7 @@ def test_statement_instalments_are_not_imported_again_for_a_credit_with_register
     class Reader:
         def statement_files(self, *args):
             for name in texts:
-                yield name, name.encode()
+                yield StatementFile(name, name.encode(), "2026-03-01T00:00:00+00:00")
 
     @contextmanager
     def fake_source(*args):
