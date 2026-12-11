@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-import re
 from collections.abc import Iterator
 from urllib.parse import unquote, urlparse
 
@@ -86,22 +85,6 @@ def gmail_parts(payload: dict) -> Iterator[dict]:
         part = pending.pop()
         yield part
         pending.extend(child for child in reversed(part.get("parts") or []) if isinstance(child, dict))
-
-
-# The start of a tag that meets another tag, or the end, before its own ">".
-_UNCLOSED_TAG = re.compile(r"<(?=[/a-z][^<>]*(?:<|\Z))", re.IGNORECASE)
-
-
-def closed_markup(html: str) -> str:
-    """The HTML with every unclosed tag or comment turned into plain text.
-
-    Python's HTMLParser goes through the rest of the text again for each one, so a mail
-    made of them would take minutes to read.
-    """
-    end = html.rfind("-->") + 1
-    html = html[:end] + html[end:].replace("<!--", "&lt;!--")
-    end = html.rfind(">") + 1
-    return _UNCLOSED_TAG.sub("&lt;", html[:end] + html[end:].replace("<", "&lt;"))
 
 
 # The start of a tag that meets another tag, or the end, before its own ">".
