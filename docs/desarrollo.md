@@ -212,6 +212,16 @@ Después ejecuta `.\scripts\bootstrap.ps1` y las pruebas antes de versionar el c
   `pyproject.toml`). Para depurar una prueba en un solo proceso, añade `-n 0`.
   Por eso ninguna prueba puede usar un puerto fijo ni una carpeta compartida:
   usan el puerto 0 y la carpeta temporal de cada prueba.
+- Para ver la cobertura en el navegador, con las líneas y las ramas sin cubrir marcadas,
+  genera el informe HTML fuera del repositorio y abre su `index.html`:
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m pytest --cov=src --cov-branch --cov-report="html:$env:TEMP\cobertura"
+  Start-Process "$env:TEMP\cobertura\index.html"
+  ```
+
+  Cada ejecución reemplaza el informe anterior de esa carpeta. Para una funcionalidad,
+  cambia la ruta de las pruebas y `--cov` como en el ejemplo anterior.
 - La cobertura con `--cov=src --cov-branch` está cerca del 100 %. `pyproject.toml`
   excluye solo los bloques `if __name__ == "__main__":` y los `raise
   AssertionError` que el verificador de tipos necesita pero ninguna entrada alcanza.
