@@ -65,7 +65,7 @@ def _build_ocr(settings: MailSettings) -> TesseractOcr:
 def _disagree(first: InvoiceCandidate, second: InvoiceCandidate) -> bool:
     """Two documents state a different date or amount, or two XMLs a different supplier."""
     names = [" ".join(c.legal_name.split()).casefold() for c in (first, second)]
-    return any(a and b and a != b for a, b in (
+    return any(a not in (None, "") and b not in (None, "") and a != b for a, b in (
         (first.issued, second.issued), (first.amount, second.amount),
         # Read from a PDF, the supplier's name may simply be written differently.
         names if first.method == second.method == "xml" else ("", ""),

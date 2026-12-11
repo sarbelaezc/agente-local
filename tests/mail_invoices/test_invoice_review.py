@@ -79,7 +79,7 @@ def _zip_item(method: str, entry: str, **fields) -> ReviewItem:
 
 
 @pytest.mark.parametrize("change", [
-    {"amount": Decimal("900")}, {"legal_name": "Otro SAS"}, {"issued": date(2026, 2, 1)},
+    {"amount": Decimal("900")}, {"amount": Decimal(0)}, {"legal_name": "Otro SAS"}, {"issued": date(2026, 2, 1)},
 ])
 def test_two_invoices_of_a_zip_with_one_number_are_both_shown(change):
     first = _zip_item("xml", "a.xml", issued=date(2026, 1, 1))
