@@ -43,8 +43,9 @@ def sender_verified(results: list[str], address: str) -> bool:
     """Whether the mailbox provider says the sender's own domain passed DMARC.
 
     results are the Authentication-Results headers in order. Only the first one counts:
-    the provider adds its own above whatever the sender wrote. A missing or ambiguous
-    result is not a pass.
+    the provider adds its own above whatever the sender wrote. Gmail names the
+    organization's domain (bank.com) for a sender in a subdomain (notices.bank.com), which
+    DMARC checks as one. A missing or ambiguous result is not a pass.
     """
     if not results or len(results[0]) > MAX_AUTH_CHARS:
         return False
@@ -52,10 +53,12 @@ def sender_verified(results: list[str], address: str) -> bool:
     while (shorter := re.sub(r"\([^()]*\)", " ", text)) != text:
         text = shorter
     found = [part.lower().split() for part in text.split(";") if part.strip().lower().startswith("dmarc=")]
-    return (
-        len(found) == 1 and found[0][0] == "dmarc=pass"
-        and [word for word in found[0] if word.startswith("header.from=")]
-        == ["header.from=" + address.rpartition("@")[2].lower()]
+    if len(found) != 1 or found[0][0] != "dmarc=pass":
+        return False
+    checked = [word.removeprefix("header.from=") for word in found[0] if word.startswith("header.from=")]
+    domain = address.rpartition("@")[2].lower()
+    return len(checked) == 1 and (
+        checked[0] == domain or ("." in checked[0].strip(".") and domain.endswith("." + checked[0]))
     )
 
 

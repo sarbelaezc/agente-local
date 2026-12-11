@@ -60,6 +60,17 @@ def test_the_sender_is_verified_only_by_the_providers_own_dmarc_result(results, 
     assert sender_verified(results, "avisos@example.test") is verified
 
 
+@pytest.mark.parametrize(("checked", "verified"), [
+    ("banco.test", True),  # Gmail names the organization's domain
+    ("an.banco.test", True),
+    ("otro.an.banco.test", False), ("anco.test", False), ("xbanco.test", False),
+    ("test", False), (".test", False), ("", False),
+])
+def test_a_sender_in_a_subdomain_is_verified_by_its_organizations_domain(checked, verified):
+    results = [f"mx.google.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={checked}"]
+    assert sender_verified(results, "avisos@an.banco.test") is verified
+
+
 def test_a_notice_is_read_the_same_with_or_without_a_verified_sender():
     raw = source()
     unverified = raw.replace("dmarc=pass", "dmarc=fail")
