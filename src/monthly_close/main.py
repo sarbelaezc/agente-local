@@ -906,6 +906,7 @@ def _read_statement(
             product, period,
             statements_module.decrypt_text(
                 file.content, passwords[box.owner], layout=product == "CTA_AHORROS", reading=reading,
+                isolated=not file.verified,
             ),
         )
     except (ValueError, LookupError) as exc:  # also a date or a row the layout does not have

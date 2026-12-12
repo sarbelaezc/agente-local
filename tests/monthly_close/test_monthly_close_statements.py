@@ -120,7 +120,7 @@ def test_only_the_savings_statement_is_read_in_layout_mode(monkeypatch, tmp_path
     modes = []
     monkeypatch.setattr(st, "parse", lambda product, period, text: (_ for _ in ()).throw(st.StatementError("x")))
 
-    def decrypt(content, password, layout=False, reading=None):
+    def decrypt(content, password, layout=False, reading=None, isolated=False):
         modes.append((content.decode(), layout))
         return ""
 
@@ -483,9 +483,9 @@ def run_reconcile(
         yield Reader(list(texts) if by_mailbox is None else by_mailbox.get(box.name, []))
 
     monkeypatch.setattr(app, "open_source", fake_source)
-    def decrypt(content, password, layout=False, reading=None):
+    def decrypt(content, password, layout=False, reading=None, isolated=False):
         if readings is not None:
-            readings.append(reading)
+            readings.append((reading, isolated))
         name = content.decode()
         if opens and opens.get(name) != password:
             raise st.StatementError("La contraseña configurada no abre el extracto.")
@@ -1595,6 +1595,23 @@ def test_a_pdf_that_never_ends_is_unreadable(monkeypatch, read, error):
         read(endless_pdf())
 
 
+def test_an_unverified_statement_read_in_layout_is_unreadable_when_its_page_never_ends(monkeypatch):
+    from tests.hostile_pdf import wide_text_pdf
+
+    calls = []
+    real = st.isolated_layout_texts
+    monkeypatch.setattr(st, "isolated_layout_texts", lambda *args: calls.append(args) or real(*args))
+    data = wide_text_pdf(8000)
+    with pytest.raises(st.StatementError, match="ilegible"):
+        st.decrypt_text(data, "", layout=True, reading=st.ReadingTime(2), isolated=True)
+    assert len(calls) == 1
+    # A verified statement, or one read without layout, stays in this process.
+    small = wide_text_pdf(3, gap=50)
+    assert st.decrypt_text(small, "", layout=True) == st.decrypt_text(small, "", layout=True, isolated=True)
+    st.decrypt_text(small, "", isolated=True)
+    assert len(calls) == 2
+
+
 REAL_SAVINGS, FAKE_SAVINGS = "Extracto_1_202603_CTA_AHORROS_0001.pdf", "Extracto_9_202603_CTA_AHORROS_9999.pdf"
 
 
@@ -1644,7 +1661,9 @@ def test_the_unverified_statements_of_a_run_share_the_time_to_read_them(store, t
         store, tmp_path, preferences, monkeypatch, dict.fromkeys(names, SAVINGS), readings=given,
         files={name: StatementFile(name, name.encode(), RECEIVED, verified=False) for name in names[1:]},
     )
-    assert given[0] is None and given[1] is given[2] is not None
+    (real, verified), (fake, isolated), (other, also) = given
+    assert real is None and fake is other is not None
+    assert not verified and isolated and also
 
 
 def test_an_unverified_statement_of_an_owner_without_password_waits_and_never_stops_the_run(

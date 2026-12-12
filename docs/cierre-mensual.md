@@ -1281,7 +1281,9 @@ igual**, porque también le ocurre a correo legítimo, pero:
 - Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
   [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.
 - Todos los extractos sin verificar de una lectura comparten 30 segundos para leerse. Los que
-  no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer).
+  no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer). Los de cuenta de ahorros se
+  leen en un proceso aparte que se detiene al acabarse ese tiempo, porque su lectura por
+  filas no se puede interrumpir dentro de una página.
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
 - Cuentan para `max_messages` como los demás avisos: no tienen un límite aparte, para que
   nadie pueda llenar la cola ni ocupar el modelo sin tope. Si llegan tantos correos falsos a
