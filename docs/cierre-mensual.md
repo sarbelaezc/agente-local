@@ -898,8 +898,10 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
   extracto, el valor por pagar se toma solo del crédito del mismo titular: primero
   del extracto anterior y, si falta, del actual. Sin ese dato se usa el pago,
   nunca la cuota de otra persona.
-- Un movimiento de tu cuenta con el mismo valor a menos de 3 días de un pago del
-  registro queda anotado para que lo marques «No cuenta».
+- Un movimiento pendiente de tu cuenta con el mismo valor a menos de 3 días de un pago
+  del registro recibe la nota «Posible duplicado…» para que lo marques «No cuenta» si
+  es el mismo dinero. Conserva la nota que ya tenía (por ejemplo «Remitente sin
+  verificar») y ninguna regla lo decide.
 - Los créditos registrados se le indican a Ollama, para que un aviso de pago a
   ellos se clasifique como préstamo.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from monthly_close.domain import INCOME_CATEGORIES, owner_id
+from monthly_close.domain import DUPLICATE_NOTE, INCOME_CATEGORIES, owner_id
 
 # A corrected payment of a credit register is looked for this many days around the old one,
 # less than a fortnight so it never reaches the next instalment.
@@ -136,15 +136,17 @@ class CreditLedgerMixin:
             linked = 0
             for event in inserted:
                 for other in db.execute(
-                    """SELECT id FROM transactions WHERE owner=? AND decision IS NULL AND amount_minor=?
+                    """SELECT id,note FROM transactions WHERE owner=? AND decision IS NULL AND amount_minor=?
                     AND id NOT LIKE 'ledger:%' AND id NOT LIKE 'payroll%'
                     AND abs(julianday(day) - julianday(?)) <= 3""",
                     (owner, event["amount_minor"], event["day"]),
                 ).fetchall():
+                    # The earlier note stays (an unverified sender, for one); the prefix keeps rules away.
+                    note = (f"{DUPLICATE_NOTE}: mismo valor que el pago del {event['day']} a tu crédito *{suffix} "
+                            "(registro de pagos); si es el mismo dinero, elige No cuenta")
                     db.execute(
                         "UPDATE transactions SET note=? WHERE id=?",
-                        (f"Mismo valor que el pago del {event['day']} a tu crédito *{suffix} (registro de pagos): "
-                         "si es el mismo dinero, elige No cuenta", other["id"]),
+                        (" · ".join(filter(None, [note, other["note"]])), other["id"]),
                     )
                     self._audit(db, "ledger-possible-duplicate", other["id"], event["id"])
                     linked += 1
