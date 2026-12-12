@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
 
 from shared import storage
-from shared.storage import SYNCED_FOLDER_VARIABLES, onedrive_running, synced_folder_warning
+from shared.storage import (
+    ACCESS_UNKNOWN, SYNCED_FOLDER_VARIABLES, onedrive_running, other_accounts, shared_folder_warning,
+    synced_folder_warning,
+)
 
 RUNNING = lambda: True  # noqa: E731
 STOPPED = lambda: False  # noqa: E731
@@ -59,3 +63,63 @@ def test_onedrive_running_is_false_when_the_task_list_cannot_be_read(monkeypatch
 
     monkeypatch.setattr(storage.subprocess, "run", fail)
     assert onedrive_running() is False
+
+
+USERS, GUESTS = "S-1-5-32-545", "S-1-5-32-546"
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="permisos de Windows")
+
+
+def _grant(folder, *rules):
+    subprocess.run(["icacls", str(folder), *rules], check=True, capture_output=True)
+
+
+@windows_only
+def test_a_folder_only_for_the_user_is_not_reported(tmp_path):
+    assert other_accounts(tmp_path) == set()
+    assert shared_folder_warning(tmp_path) is None
+
+
+@windows_only
+def test_a_folder_other_accounts_can_read_is_reported(tmp_path):
+    _grant(tmp_path, "/grant", f"*{USERS}:(OI)(CI)R")
+    assert other_accounts(tmp_path) == {USERS}
+    warning = shared_folder_warning(tmp_path)
+    assert warning and "otras cuentas" in warning and str(tmp_path.resolve()) in warning
+
+
+@windows_only
+def test_a_rule_that_denies_access_is_not_reported(tmp_path):
+    _grant(tmp_path, "/deny", f"*{GUESTS}:(OI)(CI)R")
+    assert other_accounts(tmp_path) == set()
+
+
+@windows_only
+def test_a_folder_without_an_access_list_lets_everyone_in(tmp_path, monkeypatch):
+    @storage.contextmanager
+    def no_list(advapi, kernel, folder):
+        yield None
+
+    monkeypatch.setattr(storage, "_folder_acl", no_list)
+    assert other_accounts(tmp_path) == {ACCESS_UNKNOWN}
+
+
+@windows_only
+def test_permissions_of_a_folder_windows_cannot_open_raise(tmp_path):
+    with pytest.raises(OSError):
+        other_accounts(tmp_path / "no-existe")
+
+
+@windows_only
+def test_permissions_that_cannot_be_read_are_reported(tmp_path):
+    def unreadable(folder):
+        raise PermissionError("acceso denegado")
+
+    warning = shared_folder_warning(tmp_path, unreadable)
+    assert warning and "no se pudieron leer los permisos" in warning
+
+
+def test_a_missing_folder_is_not_checked(tmp_path):
+    def never(folder):
+        raise AssertionError("no hay carpeta que revisar")
+
+    assert shared_folder_warning(tmp_path / "todavia-no", never) is None

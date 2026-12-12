@@ -18,7 +18,7 @@ from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
 from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
-from shared.storage import data_root, synced_folder_warning
+from shared.storage import data_root, shared_folder_warning, synced_folder_warning
 from monthly_close.evaluation import (
     RecordingModel, evaluate, format_report, previous_report, save_report, with_panel_categories,
 )
@@ -1155,8 +1155,9 @@ def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
         # Before opening the store: without the configuration the diagnosis says what to do first.
-        warning = synced_folder_warning(data_dir)
-        if warning:
+        warnings = [synced_folder_warning(data_dir)]
+        warnings += [shared_folder_warning(folder) for folder in dict.fromkeys((data_root().resolve(), data_dir))]
+        for warning in filter(None, warnings):
             print(warning, file=sys.stderr)
         missing = first_missing(data_dir, ollama=ollama_has_model, check_ollama=not getattr(args, "skip_ollama", False))
         if missing is not None:

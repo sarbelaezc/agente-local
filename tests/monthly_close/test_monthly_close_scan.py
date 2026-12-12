@@ -688,6 +688,16 @@ def test_check_config_warns_first_when_the_data_folder_is_synced(configured_dir,
     assert "Paso 0, remitentes y configuración presentes" in captured.out
 
 
+def test_check_config_warns_when_other_accounts_reach_the_data(configured_dir, monkeypatch, capsys):
+    checked = []
+    monkeypatch.setattr(app, "shared_folder_warning", lambda folder: checked.append(folder) or f"Aviso: {folder.name}")
+    monkeypatch.setattr(app, "ollama_has_model", lambda url, model: True)
+    (configured_dir / "graph_token_cache.bin").write_text("{}", encoding="utf-8")
+    app.run(command(configured_dir, "check-config"))
+    assert configured_dir.resolve() in checked and app.data_root().resolve() in checked
+    assert f"Aviso: {configured_dir.name}" in capsys.readouterr().err
+
+
 def test_check_config_can_skip_ollama_for_the_launcher_that_starts_it(configured_dir, monkeypatch, capsys):
     def unreachable(url, model):
         return None
