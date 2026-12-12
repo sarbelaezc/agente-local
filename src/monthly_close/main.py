@@ -18,7 +18,7 @@ from shared.lan_access import LanAccess, start_in_background
 from shared.diagnosis import ollama_has_model
 from shared.local_model import LocalModelError
 from shared.config import config_path, load_config, load_secrets, ollama_settings, statements_view
-from shared.storage import data_root, synced_folder_warning
+from shared.storage import data_root, shared_folder_warning, synced_folder_warning
 from monthly_close.evaluation import (
     RecordingModel, evaluate, format_report, previous_report, save_report, with_panel_categories,
 )
@@ -45,6 +45,7 @@ from monthly_close.gmail_reader import GmailSourceReader
 from monthly_close.mailboxes import (
     Mailbox, find, load_mailboxes, primary_mailbox, unverified_mailboxes,
 )
+from shared.pdf_text import PDF_SECONDS, ReadingTime
 from shared.run_log import console, detail, report_stop, run_log
 from monthly_close.outlook import Candidate, MalformedNotice, OutlookError, StatementFile
 from monthly_close.server import create_server
@@ -739,6 +740,8 @@ def reconcile_statements(
     read: list[tuple[statements_module.Statement, Mailbox, str, StatementFile]] = []
     unreadable: set[str] = set()
     unverified = 0
+    # Anyone can send unverified ones, and many: they share the time of one statement.
+    unverified_reading = ReadingTime(PDF_SECONDS)
     for box in load_mailboxes(settings):
         with open_source(data_dir, settings, preferences.approved_senders, box) as reader:
             for sender in config["approved_senders"]:
@@ -748,6 +751,7 @@ def reconcile_statements(
                     try:
                         statement = _read_statement(
                             file, config["passwords"], start, box, store.identity_key(box.owner),
+                            None if file.verified else unverified_reading,
                         )
                     except statements_module.StatementError as exc:
                         unreadable.add(_queue_statement(store, box, sender, file, exc, preferences.timezone))
@@ -787,7 +791,8 @@ def reconcile_statements(
     if unverified:
         attention(
             f"{unverified} extracto(s) leidos sin verificar su remitente (DMARC). "
-            "Los movimientos que solo estan en ellos quedan pendientes y marcados en Decision."
+            "Los movimientos que solo estan en ellos quedan pendientes y marcados en Decision; "
+            "sus saldos no se guardan ni concilian el mes."
         )
     drop_register_movements(found.values(), credit_ledger.load_configs(), store.register_ends())
     report = statements_module.reconcile(list(found.values()), store.state()["transactions"], start)
@@ -874,13 +879,14 @@ def _queue_statement(
 
 def _read_statement(
     file: StatementFile, passwords: dict[str, str], start: date, box: Mailbox,
-    identity_key: str | None = None,
+    identity_key: str | None = None, reading: ReadingTime | None = None,
 ) -> statements_module.Statement | None:
     """One statement attachment of a mailbox, or None when it is not a statement to reconcile.
 
     It opens only with the password of the mailbox's owner: a statement of another
     person in that mailbox is never counted as the owner's. A StatementError speaks of
-    this statement alone; a missing password is the configuration's and stops the run.
+    this statement alone; a missing password is the configuration's and stops the run,
+    unless the sender is not verified: anyone can send one of those.
     """
     found_name = statements_module.identify(file.name)
     if found_name is None:
@@ -889,13 +895,18 @@ def _read_statement(
     if product not in statements_module.PRODUCTS or period < start.strftime("%Y%m"):
         return None
     if box.owner not in passwords:
-        raise ValueError(f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name}).")
+        missing = f"Falta la contraseña de los extractos de {box.owner} en statement_passwords de secretos.yaml (buzón {box.name})."
+        if not file.verified:
+            raise statements_module.StatementError(f"{missing} El remitente del extracto no está verificado (DMARC).")
+        raise ValueError(missing)
     if file.content is None:
         raise statements_module.StatementError(f"Extracto {product} {period} del buzon {box.name}: {file.problem}")
     try:
         statement = statements_module.parse(
             product, period,
-            statements_module.decrypt_text(file.content, passwords[box.owner], layout=product == "CTA_AHORROS"),
+            statements_module.decrypt_text(
+                file.content, passwords[box.owner], layout=product == "CTA_AHORROS", reading=reading,
+            ),
         )
     except (ValueError, LookupError) as exc:  # also a date or a row the layout does not have
         reason = exc if isinstance(exc, statements_module.StatementError) else "Formato no reconocido."
@@ -1144,8 +1155,9 @@ def run(args: argparse.Namespace) -> None:
     data_dir = args.data_dir.expanduser().resolve()
     if args.command == "check-config":
         # Before opening the store: without the configuration the diagnosis says what to do first.
-        warning = synced_folder_warning(data_dir)
-        if warning:
+        warnings = [synced_folder_warning(data_dir)]
+        warnings += [shared_folder_warning(folder) for folder in dict.fromkeys((data_root().resolve(), data_dir))]
+        for warning in filter(None, warnings):
             print(warning, file=sys.stderr)
         missing = first_missing(data_dir, ollama=ollama_has_model, check_ollama=not getattr(args, "skip_ollama", False))
         if missing is not None:

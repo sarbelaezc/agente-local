@@ -673,7 +673,7 @@ def test_a_notice_completes_its_only_file_twin_and_flags_several_without_decidin
     }
 
 
-def test_an_unverified_notice_marks_what_it_touches_and_rules_leave_it(tmp_path, preferences):
+def test_an_unverified_notice_comes_in_apart_and_rules_leave_it(tmp_path, preferences):
     store = Store(tmp_path / "close.sqlite3")
     store.configure(preferences.to_dict())
     twin = insert_imported(store, "titular2", "2026-11-05", 123456)
@@ -685,7 +685,14 @@ def test_an_unverified_notice_marks_what_it_touches_and_rules_leave_it(tmp_path,
     ], owner="titular2")
     store.add_rule("TIENDA", "Compras", "personal")
     rows = {row["id"]: row for row in store.state()["transactions"]}
-    assert (rows[twin]["decision"], rows[twin]["note"]) == ("family", f"Nota del titular · {UNVERIFIED_NOTE}")
+    # The movement already decided stays as it was, and the notice waits next to it.
+    assert (rows[twin]["decision"], rows[twin]["merchant"], rows[twin]["note"]) == (
+        "family", "Comercio del archivo", "Nota del titular",
+    )
+    assert rows["a"]["decision"] is None and rows["a"]["note"].startswith("Posible duplicado de 1 movimiento importado")
+    assert rows["a"]["note"].endswith(UNVERIFIED_NOTE)
+    store.import_message("m-real", [event("real", "2026-11-05", 123456)], owner="titular2")
+    assert sources(store)[twin] == "m-real"  # the genuine notice still completes it
     assert (rows["b"]["decision"], rows["b"]["note"]) == (None, UNVERIFIED_NOTE)
     assert rows["d"]["note"].startswith("Posible duplicado de 2") and rows["d"]["note"].endswith(UNVERIFIED_NOTE)
 

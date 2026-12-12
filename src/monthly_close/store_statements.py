@@ -328,8 +328,9 @@ class StatementsMixin:
         }
         options = []
         for row in db.execute(
-            "SELECT * FROM transactions WHERE owner<>? AND kind='transfer' AND currency='COP' AND day=?",
-            (line["owner"], line["day"]),
+            """SELECT * FROM transactions WHERE owner<>? AND kind='transfer' AND currency='COP' AND day=?
+            AND coalesce(note,'') NOT LIKE ?""",
+            (line["owner"], line["day"], f"%{UNVERIFIED_NOTE}%"),
         ):
             card = OTHER_CARD.fullmatch(row["merchant"])
             if card is None or card[1] != suffix or row["amount_minor"] in taken:

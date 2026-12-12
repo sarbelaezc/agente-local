@@ -581,7 +581,7 @@ Fiducuenta, crédito de consumo e hipotecario):
   no dio ninguno de los dos aparece como «… sin número»; uno sin tarjeta ni cuenta
   conocida queda «Sin identificar».
 - Se leen con lectores deterministas, sin Ollama. Un extracto que no se lee con
-  exactitud (PDF dañado, de más de 10 MB o 100 páginas, contraseña que no lo abre, formato
+  exactitud (PDF dañado, de más de 10 MB o 100 páginas, que tarda más de 30 segundos en leerse, contraseña que no lo abre, formato
   desconocido o cifras que no cuadran) **se omite entero** y los demás se concilian.
   Queda en [Avisos sin extraer](#avisos-sin-extraer), en el mes que dice su nombre, y
   ese mes no se concilia ni se puede marcar como revisado. Cada lectura lo intenta de
@@ -1267,13 +1267,25 @@ igual**, porque también le ocurre a correo legítimo, pero:
 
 - Sus movimientos llevan la marca «Remitente sin verificar (DMARC)» y quedan
   pendientes: no los deciden las reglas, los textos fijos ni el tipo del aviso.
-- Si completa un movimiento que vino por archivo, ese movimiento conserva su decisión y
-  recibe la marca.
 - No ocupa el lugar del aviso verdadero: si un correo falso copia su `Message-ID`, el
   verdadero se importa igual y verás los dos. Si el verdadero ya se importó, la copia se omite.
-- Un extracto sin verificar no marca compras parecidas ni da el número de tarjeta a otros
-  movimientos. Si el mismo extracto llega también verificado, se usa el verificado.
+- Un aviso sin verificar no completa un movimiento del extracto ni uno que vino por
+  archivo, que quedan como estaban: entra aparte, como posible duplicado. Tampoco hace que se decida solo el pago de la tarjeta del otro titular.
+- De un extracto sin verificar solo entran los movimientos. No se guardan su saldo, su
+  tarjeta ni su periodo, así que no concilia el mes ni obliga a tener más extractos de un
+  producto inventado. Tampoco marca compras parecidas, da el número de tarjeta a otros
+  movimientos ni ocupa los que corresponden a uno verificado. Si el mismo extracto llega
+  también verificado, se usa el verificado.
+- Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
+  [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.
+- Todos los extractos sin verificar de una lectura comparten 30 segundos para leerse. Los que
+  no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer).
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
+- Cuentan para `max_messages` como los demás avisos: no tienen un límite aparte, para que
+  nadie pueda llenar la cola ni ocupar el modelo sin tope. Si llegan tantos correos falsos a
+  nombre del banco que superan el límite, la lectura se detiene sin darse por completa.
+  Bórralos definitivamente (también de la papelera y del correo no deseado, que se leen) o
+  sube `max_messages`, y vuelve a leer.
 
 Antes de decidir uno, comprueba el movimiento en la app del banco.
 

@@ -218,6 +218,12 @@ def test_check_config_warns_first_when_the_data_folder_is_synced(tmp_path, monke
     assert capsys.readouterr().err.startswith("Aviso: la carpeta de datos está en OneDrive.")
 
 
+def test_check_config_warns_when_other_accounts_reach_the_data(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(main, "shared_folder_warning", lambda folder: "Aviso: otras cuentas pueden acceder.")
+    assert _check_config(monkeypatch, _complete(tmp_path)) == 0
+    assert "Aviso: otras cuentas pueden acceder." in capsys.readouterr().err
+
+
 def test_check_config_command_confirms_a_complete_configuration(tmp_path, monkeypatch, capsys):
     assert _check_config(monkeypatch, _complete(tmp_path)) == 0
     assert "La configuración de facturas está completa." in capsys.readouterr().out

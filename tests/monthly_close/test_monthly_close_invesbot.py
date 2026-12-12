@@ -542,7 +542,7 @@ def test_two_different_reports_of_the_same_plan_and_month_stop(tmp_path, monkeyp
 
 
 def test_a_report_pdf_is_read_from_its_first_two_pages_and_size_limited(monkeypatch):
-    pages = [SimpleNamespace(extract_text=lambda text=text: text) for text in ("uno", None, "tres")]
+    pages = [SimpleNamespace(extract_text=lambda text=text, **options: text) for text in ("uno", None, "tres")]
     monkeypatch.setattr(invesbot, "PdfReader", lambda stream: SimpleNamespace(is_encrypted=False, pages=pages))
     assert invesbot._pdf_text(b"%PDF") == "uno\n"
     with pytest.raises(invesbot.ReportError, match="demasiado grande"):

@@ -260,6 +260,20 @@ def test_a_source_with_missing_or_invalid_headers_stops(raw, error):
         parse_source(raw, CANDIDATE, "outlook.live.com")
 
 
+BODY = "Compraste en Tienda $ 1.234,56."
+
+
+@pytest.mark.parametrize("raw,error", [
+    (_replace_header(source(), "Subject", ""), "Asunto ausente o no valido"),
+    (_replace_header(source(), "Subject", "x" * 301), "Asunto ausente o no valido"),
+    (source().replace(BODY, "   ", 1), "Texto del aviso vacio o demasiado largo"),
+    (source().replace(BODY, "x " * 20_001, 1), "Texto del aviso vacio o demasiado largo"),
+])
+def test_a_source_with_an_empty_or_too_long_subject_or_text_stops(raw, error):
+    with pytest.raises(OutlookError, match=error):
+        parse_source(raw, CANDIDATE, "outlook.live.com")
+
+
 def test_a_source_without_a_text_body_or_with_broken_text_stops():
     message = EmailMessage()
     for name, value in (

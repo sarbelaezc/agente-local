@@ -132,6 +132,7 @@ def test_the_scans_of_one_message_share_its_ocr_time(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ocr.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(ocr.subprocess, "run", run)
+    monkeypatch.setattr(ocr, "rendered_pages", lambda data, pages, seconds: [b"png"])
     monkeypatch.setattr(ocr, "MESSAGE_SECONDS", 120.0)
     executable = tmp_path / "tesseract.exe"
     executable.write_bytes(b"")
@@ -184,6 +185,50 @@ def test_ocr_limits_and_tesseract_failures_need_manual_review(tmp_path, monkeypa
         with pytest.raises(DocumentError, match=message):
             engine.image_text(b"png")
     monkeypatch.setattr(ocr.subprocess, "run", answer(stdout=b"x" * 70000))
-    monkeypatch.setattr(ocr, "render_pdf_pages", lambda data, pages: [b"png"])
+    monkeypatch.setattr(ocr, "rendered_pages", lambda data, pages, seconds: [b"png"])
     with pytest.raises(DocumentError, match="texto del OCR supera el límite"):
         engine.pdf_text(b"%PDF")
+
+
+def test_a_page_that_never_ends_rendering_is_stopped_and_needs_manual_review(tmp_path):
+    import time
+
+    from tests.hostile_pdf import endless_pdf
+
+    executable = tmp_path / "tesseract.exe"
+    executable.write_bytes(b"")
+    started = time.monotonic()
+    with pytest.raises(DocumentError, match="tardó demasiado"):
+        TesseractOcr(executable, timeout_seconds=3).pdf_text(endless_pdf())
+    assert time.monotonic() - started < 20
+
+
+def test_pages_are_rendered_in_another_process(monkeypatch, capsys):
+    import json
+    import subprocess
+    from types import SimpleNamespace
+
+    from mail_invoices import ocr
+
+    [page] = ocr.rendered_pages(_scanned_pdf(["x"]), 5, 60)
+    assert page.startswith(b"\x89PNG")
+    with pytest.raises(DocumentError, match="límite de 0 páginas del OCR"):
+        ocr.rendered_pages(_scanned_pdf(["x"]), 0, 60)
+
+    # What that process runs, read here from its own stdin and stdout.
+    for pages, expected in (("5", "pages"), ("0", "error")):
+        monkeypatch.setattr(ocr.sys, "argv", ["ocr", pages])
+        monkeypatch.setattr(ocr.sys, "stdin", SimpleNamespace(buffer=BytesIO(_scanned_pdf(["x"]))))
+        ocr.render_worker()
+        assert list(json.loads(capsys.readouterr().out)) == [expected]
+
+    def crashed(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, b"", b"")
+
+    def blocked(*args, **kwargs):
+        raise OSError("bloqueado")
+
+    for run in (crashed, blocked):
+        monkeypatch.setattr(ocr.subprocess, "run", run)
+        with pytest.raises(DocumentError, match="No se puede renderizar"):
+            ocr.rendered_pages(b"%PDF", 5, 60)

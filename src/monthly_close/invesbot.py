@@ -18,6 +18,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
+from shared.pdf_text import page_texts
 
 from .domain import OWNERS
 from .statements import MAX_PDF_BYTES
@@ -69,7 +70,7 @@ def _pdf_text(content: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(content))
         if not reader.is_encrypted:
-            return "\n".join(page.extract_text() or "" for page in reader.pages[:2])
+            return "\n".join(page_texts(reader.pages[:2]))
     except PDF_READ_ERRORS as exc:
         raise ReportError("PDF de informe ilegible.") from exc
     raise ReportError("El informe está cifrado.")

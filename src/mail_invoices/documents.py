@@ -17,6 +17,7 @@ from pypdf import PdfReader
 from xml.etree.ElementTree import ParseError
 
 from shared.pdf_errors import PDF_READ_ERRORS
+from shared.pdf_text import PdfTooSlow, ReadingTime, page_texts
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 # Notices of a message's review, written after the attachment's name or alone.
@@ -25,6 +26,7 @@ NO_ATTACHMENTS = "El correo no trae adjuntos PDF, XML o ZIP."
 NUMBER_MISMATCH = "El número del asunto no coincide con el del documento: "
 MAX_ZIP_BYTES = 30 * 1024 * 1024
 MAX_PDF_TEXT = 60000
+PDF_SECONDS = 60.0  # time to read the text of all the PDFs of one message
 EVIDENCE_CHARS = 8000
 # What zipfile raises on a damaged archive or member, or on a compression it does not know.
 ZIP_READ_ERRORS = (
@@ -178,7 +180,7 @@ def _xml_invoice(data: bytes, source: str) -> InvoiceCandidate:
     )
 
 
-def _pdf_text(data: bytes) -> str:
+def _pdf_text(data: bytes, reading: ReadingTime | None = None) -> str:
     try:
         reader = PdfReader(BytesIO(data))
         if reader.is_encrypted:
@@ -187,21 +189,24 @@ def _pdf_text(data: bytes) -> str:
             raise DocumentError("El PDF supera el límite de 30 páginas")
         pieces = []
         size = 0
-        for page in reader.pages:
-            text = page.extract_text() or ""
+        for text in page_texts(reader.pages, reading):
             size += len(text)
             if size > MAX_PDF_TEXT:
                 raise DocumentError("El texto del PDF supera el límite")
             pieces.append(text)
     except DocumentError:
         raise
+    except PdfTooSlow as exc:
+        raise DocumentError("El PDF tardó demasiado en leerse: requiere revisión manual") from exc
     except PDF_READ_ERRORS as exc:
         raise DocumentError("PDF ilegible: requiere revisión manual") from exc
     return "\n".join(pieces)
 
 
-def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandidate:
-    text = _pdf_text(data)
+def _pdf_invoice(
+    data: bytes, source: str, ocr: PdfOcr | None, reading: ReadingTime | None = None,
+) -> InvoiceCandidate:
+    text = _pdf_text(data, reading)
     method = "pdf_text"
     if not text.strip():
         if ocr is None:
@@ -246,7 +251,7 @@ def _pdf_invoice(data: bytes, source: str, ocr: PdfOcr | None) -> InvoiceCandida
 
 def _zip_member(
     archive: ZipFile, entry: ZipInfo, source: str, ocr: PdfOcr | None,
-    failures: list[tuple[str, DocumentError]], containers: list[DocumentError],
+    failures: list[tuple[str, DocumentError]], containers: list[DocumentError], reading: ReadingTime | None,
 ) -> list[InvoiceCandidate]:
     name = f"{source}:{entry.filename}"
     if entry.compress_type not in ZIP_METHODS:
@@ -259,7 +264,7 @@ def _zip_member(
         failures.append((name, DocumentError("Documento dañado dentro del ZIP: requiere revisión manual")))
         return []
     try:
-        return parse_document(content, name, ocr)
+        return parse_document(content, name, ocr, reading=reading)
     except ContainerWithoutInvoice as exc:
         containers.append(exc)  # not an invoice: never blocks the invoice next to it
         return []
@@ -304,13 +309,14 @@ def zip_documents(archive: ZipFile) -> list[tuple[str, ZipInfo]]:
 
 def parse_document(
     data: bytes, source: str, ocr: PdfOcr | None = None,
-    member_errors: list[tuple[str, str]] | None = None,
+    member_errors: list[tuple[str, str]] | None = None, reading: ReadingTime | None = None,
 ) -> list[InvoiceCandidate]:
     """Parse local invoice bytes without extracting archives or following links.
 
     Scanned PDFs are only read when a local ``ocr`` engine is supplied. A ZIP member
     that fails raises, unless ``member_errors`` is given and another member is valid:
-    then the failure is appended there as ``(member source, message)``.
+    then the failure is appended there as ``(member source, message)``. PDF text is not
+    read once the ``reading`` time, which the PDFs of a message share, is spent.
     """
     if len(data) > MAX_FILE_BYTES:
         raise DocumentError("El adjunto supera el límite de 10 MB")
@@ -318,7 +324,7 @@ def parse_document(
     if suffix == ".xml":
         return [_xml_invoice(data, source)]
     if suffix == ".pdf":
-        return [_pdf_invoice(data, source, ocr)]
+        return [_pdf_invoice(data, source, ocr, reading)]
     if suffix != ".zip":
         raise DocumentError("Solo se admiten adjuntos XML, PDF y ZIP")
     candidates = []
@@ -332,7 +338,7 @@ def parse_document(
         documents = zip_documents(archive)
         xmls: list[tuple[str, set[str]]] = []
         for entry in [entry for suffix, entry in documents if suffix == ".xml"]:
-            parsed = _zip_member(archive, entry, source, ocr, failures, containers)
+            parsed = _zip_member(archive, entry, source, ocr, failures, containers, reading)
             candidates.extend(parsed)
             # Only an XML that yielded an invoice can make its PDF a mere rendering.
             if parsed:
@@ -345,7 +351,7 @@ def parse_document(
             if pair is not None and pair not in claimed:
                 claimed.add(pair)
                 continue
-            candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers))
+            candidates.extend(_zip_member(archive, entry, source, ocr, failures, containers, reading))
     if failures and (not candidates or member_errors is None):
         raise failures[0][1]
     if not candidates:
