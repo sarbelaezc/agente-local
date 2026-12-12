@@ -1276,7 +1276,8 @@ igual**, porque también le ocurre a correo legítimo, pero:
 - De un extracto sin verificar solo entran los movimientos. No se guardan su saldo, su
   tarjeta ni su periodo, así que no concilia el mes ni obliga a tener más extractos de un
   producto inventado. Tampoco marca compras parecidas, da el número de tarjeta a otros
-  movimientos ni ocupa los que corresponden a uno verificado. Si el mismo extracto llega
+  movimientos, cambia el tipo de un movimiento pendiente ni ocupa los que corresponden a uno
+  verificado. Si el mismo extracto llega
   también verificado, se usa el verificado.
 - Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
   [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.

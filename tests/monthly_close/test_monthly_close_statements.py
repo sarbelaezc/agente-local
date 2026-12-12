@@ -1612,6 +1612,21 @@ def test_an_unverified_statement_read_in_layout_is_unreadable_when_its_page_neve
     assert len(calls) == 2
 
 
+def test_an_unverified_statement_never_changes_the_kind_of_a_movement(preferences):
+    from types import SimpleNamespace
+
+    def matched(verified: bool):
+        statement = st.Statement("TARJETA_VISA", "0002", date(2026, 1, 1), date(2026, 1, 31), verified=verified)
+        # The kind is not in the id: a forged copy of the line can give it another one.
+        candidate = st.Candidate(statement, st.Movement(date(2026, 1, 5), "TIENDA FICTICIA", 1000, "COP", "income"))
+        return candidate, st.line_id(candidate)
+
+    real, fake = matched(True), matched(False)
+    assert real[1] == fake[1]
+    assert app._statement_kinds(SimpleNamespace(matched=[fake]), preferences) == {}
+    assert app._statement_kinds(SimpleNamespace(matched=[real]), preferences) == {real[1]: "income"}
+
+
 REAL_SAVINGS, FAKE_SAVINGS = "Extracto_1_202603_CTA_AHORROS_0001.pdf", "Extracto_9_202603_CTA_AHORROS_9999.pdf"
 
 
