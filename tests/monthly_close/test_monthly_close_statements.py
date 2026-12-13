@@ -1707,6 +1707,17 @@ def test_a_verified_notice_never_joins_the_line_of_an_unverified_statement(store
     assert UNVERIFIED_NOTE not in rows["real"]["note"]
 
 
+def test_a_new_statement_line_takes_a_reviewed_month_back_to_partial(store):
+    store.coverage("2026-01", "reviewed", "Revisado a mano.")
+    store.record_statements([], [statement_line("a", "TIENDA FICTICIA")])
+    with store.connect() as db:
+        assert db.execute("SELECT status FROM coverage WHERE month='2026-01'").fetchone()[0] == "partial"
+    store.coverage("2026-01", "reviewed", "Revisado otra vez.")
+    store.record_statements([], [statement_line("a", "TIENDA FICTICIA")])  # nothing new
+    with store.connect() as db:
+        assert db.execute("SELECT status FROM coverage WHERE month='2026-01'").fetchone()[0] == "reviewed"
+
+
 def test_the_unverified_statements_of_a_run_share_the_time_to_read_them(store, tmp_path, preferences, monkeypatch):
     names = [REAL_SAVINGS, FAKE_SAVINGS, "Extracto_8_202603_CTA_AHORROS_8888.pdf"]
     given = []

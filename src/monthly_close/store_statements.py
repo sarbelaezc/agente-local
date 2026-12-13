@@ -115,6 +115,7 @@ class StatementsMixin:
                 ).rowcount:
                     inserted.append(event["id"])
                     self._audit(db, "statement-import", event["id"], event["message_id"])
+                    self._reopen_month(db, event["day"])
             self._flag_between_owners(db, inserted)
             for line_id, twin_id in twins or []:
                 self._flag_twin(db, line_id, twin_id)

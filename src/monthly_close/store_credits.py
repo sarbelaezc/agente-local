@@ -114,6 +114,7 @@ class CreditLedgerMixin:
                 ).rowcount:
                     inserted.append(event)
                     self._audit(db, "ledger-import", event["id"], event["message_id"])
+                    self._reopen_month(db, event["day"])
                 elif db.execute(
                     """UPDATE transactions SET message_id=:message_id, merchant=:merchant, note=:note,
                     reason=:reason WHERE id=:id AND owner=:owner AND (message_id IS NOT :message_id

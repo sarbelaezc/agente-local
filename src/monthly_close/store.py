@@ -504,6 +504,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
              FILE_IMPORT_PREFIX.format(owner=known["identity_key"] if known else owner) + "%"),
         ).fetchall()
 
+    @staticmethod
+    def _reopen_month(db: sqlite3.Connection, day: str) -> None:
+        """A new movement takes its month back to partial if a person reviewed it or it reconciled."""
+        db.execute(
+            """UPDATE coverage SET status='partial',
+            note='Hay movimientos nuevos después de la última revisión o conciliación.'
+            WHERE month=? AND status IN ('reviewed','reconciled')""", (day[:7],),
+        )
+
     @classmethod
     def _statement_twins(cls, db: sqlite3.Connection, owner: str, event: dict) -> list[sqlite3.Row]:
         """Movements a statement brought before this notice: same value, kind and merchant.
@@ -623,11 +632,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         **event, "owner": owner,
                     },
                 )
-                db.execute(
-                    """UPDATE coverage SET status='partial',
-                    note='Hay movimientos nuevos después de la última revisión o conciliación.'
-                    WHERE month=? AND status IN ('reviewed','reconciled')""", (event["day"][:7],),
-                )
+                self._reopen_month(db, event["day"])
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
             db.execute("DELETE FROM extraction_failures WHERE message_id=?", (message_id,))
             self._flag_between_owners(db, imported)
