@@ -26,7 +26,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -55,10 +55,14 @@ CODE_SECONDS = 5 * 60
 MAX_FAILURES = 5
 # Codes one device may ask for; each one is announced in the terminal, so asking is limited too.
 MAX_CODES = 10
-# Codes a run may show in all, so a device that changes its address gets no more guesses.
-MAX_TOTAL_CODES = 100
+# Codes all devices together may ask for within CODE_SECONDS: a device that changes its
+# address to get more guesses waits, and a stranger who asks for many blocks pairing for
+# minutes, never until the panel restarts.
+MAX_RECENT_CODES = 20
 # Connections one device may hold open; a browser uses about six.
 MAX_CONNECTIONS = 16
+# Connections all devices together may hold open; each one takes a thread.
+MAX_TOTAL_CONNECTIONS = 64
 SOCKET_TIMEOUT = 30
 CA_NAME = "agente-local red de casa"
 
@@ -346,15 +350,22 @@ class Pairing:
         self._pending: dict[str, tuple[str, str, float]] = {}  # client -> name, code, expires
         self._failures: Counter[str] = Counter()
         self._codes: Counter[str] = Counter()
+        self._recent: deque[float] = deque()  # when each code of the last CODE_SECONDS was shown
 
     def request(self, name: str, client: str, panel: str) -> None:
         with self._lock:
             self._check_open(client)
-            if self._codes[client] >= MAX_CODES or self._codes.total() >= MAX_TOTAL_CODES:
-                raise LanError("Ya se pidieron demasiados códigos; reinicia el panel en el computador.")
+            if self._codes[client] >= MAX_CODES:
+                raise LanError("Este dispositivo ya pidió demasiados códigos; reinicia el panel en el computador.")
+            now = self._clock()
+            while self._recent and self._recent[0] <= now - CODE_SECONDS:
+                self._recent.popleft()
+            if len(self._recent) >= MAX_RECENT_CODES:
+                raise LanError("Se pidieron demasiados códigos en los últimos minutos; espera unos minutos.")
+            self._recent.append(now)
             self._codes[client] += 1
             code = f"{secrets.randbelow(10**8):08d}"
-            self._pending[client] = (name, code, self._clock() + CODE_SECONDS)
+            self._pending[client] = (name, code, now + CODE_SECONDS)
         self._announce(
             f"El dispositivo «{name}» ({client}) pide entrar al panel de {panel}. "
             f"Código: {code[:4]} {code[4:]} (vence en {CODE_SECONDS // 60} minutos). "
@@ -419,9 +430,12 @@ class _TlsServer(ThreadingHTTPServer):
         self.server_port = address[1]
 
     def verify_request(self, request, client_address) -> bool:
-        """Refuse a device that already holds too many connections; each one takes a thread."""
+        """Refuse a connection while its device, or all of them, hold too many; each takes a thread."""
         with self._open_lock:
-            return self._open[client_address[0]] < MAX_CONNECTIONS
+            return (
+                self._open[client_address[0]] < MAX_CONNECTIONS
+                and self._open.total() < MAX_TOTAL_CONNECTIONS
+            )
 
     def process_request(self, request, client_address) -> None:
         with self._open_lock:
