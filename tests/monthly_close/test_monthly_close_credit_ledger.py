@@ -14,7 +14,7 @@ from openpyxl import Workbook
 from monthly_close import credit_ledger
 from monthly_close import main as app
 from monthly_close import statements as st
-from monthly_close.domain import Preferences
+from monthly_close.domain import DUPLICATE_NOTE, UNVERIFIED_NOTE, Preferences
 from monthly_close.outlook import StatementFile
 from monthly_close.store import Store
 from shared.config import ledgers_view, load_config
@@ -142,6 +142,24 @@ def test_equal_payments_are_kept_apart_by_owner_and_product(setup):
         assert store.import_credit_ledger(
             item.owner, item.suffix, credit_ledger.events(item, payments, "Transporte"), item.product,
         )["imported"] == 0
+
+
+@pytest.mark.parametrize("note", [None, f"Revisar · {UNVERIFIED_NOTE}"])
+def test_a_movement_with_the_value_of_a_register_payment_keeps_its_note_and_no_rule_decides_it(setup, note):
+    folder, store, preferences = setup()
+    config = credit_ledger.load_configs()[0]
+    event = credit_ledger.events(config, credit_ledger.read_payments(config, date(2026, 1, 1))[:1], "Transporte")[0]
+    store.import_message("aviso", [{
+        "id": "aviso", "message_id": "aviso", "day": event["day"], "merchant": "TIENDA FICTICIA",
+        "account": "Tarjeta A", "amount_minor": event["amount_minor"], "currency": "COP", "category": "Compras",
+        "kind": "purchase", "decision": None, "reason": "Aviso.", "note": note,
+    }])
+    assert store.import_credit_ledger(config.owner, config.suffix, [event], config.product)["possible_duplicates"] == 1
+    store.add_rule("TIENDA FICTICIA", "Compras", "personal")
+    row = next(r for r in store.state()["transactions"] if r["id"] == "aviso")
+    assert row["decision"] is None
+    assert row["note"].startswith(DUPLICATE_NOTE) and f"*{config.suffix}" in row["note"]
+    assert (UNVERIFIED_NOTE in row["note"]) is (note is not None)
 
 
 @pytest.mark.parametrize("owner,product", [("titular2", "CREDITO"), ("titular1", "HIPOTECARIO")])
@@ -301,7 +319,7 @@ def test_statement_instalments_are_not_imported_again_for_a_credit_with_register
         yield Reader()
 
     monkeypatch.setattr(app, "open_source", fake_source)
-    monkeypatch.setattr(st, "decrypt_text", lambda content, password, layout=False, reading=None: texts[content.decode()])
+    monkeypatch.setattr(st, "decrypt_text", lambda content, password, layout=False, reading=None, isolated=False: texts[content.decode()])
     result = app.reconcile_statements(store, folder, {}, preferences, date(2026, 1, 1))
     assert result["imported"] == 0
     assert statement_instalments(store) == 0

@@ -19,7 +19,7 @@ from decimal import Decimal
 from pypdf import PdfReader
 
 from shared.pdf_errors import PDF_READ_ERRORS
-from shared.pdf_text import ReadingTime, page_texts
+from shared.pdf_text import ReadingTime, isolated_layout_texts, page_texts
 from monthly_close.domain import PRIMARY_OWNER, UNVERIFIED_NOTE
 
 FILE_NAME = re.compile(r"Extracto_\d+_(?P<period>\d{6})_(?P<product>[A-Z_]+?)_\w{4}\.pdf")
@@ -126,11 +126,16 @@ def _co_amount(text: str) -> int:
     return int(Decimal(clean) * 100)
 
 
-def decrypt_text(content: bytes, password: str, layout: bool = False, reading: ReadingTime | None = None) -> str:
+def decrypt_text(
+    content: bytes, password: str, layout: bool = False, reading: ReadingTime | None = None,
+    isolated: bool = False,
+) -> str:
     """Text of a PDF decrypted in memory; the PDF is never written to disk.
 
     layout keeps each printed row on one line. The savings statement needs it: from
     its second page on, the plain text lists dates, descriptions and amounts apart.
+    isolated reads it in another process that is killed when its time is over: for a
+    statement whose sender is not verified, since layout mode cannot stop inside a page.
     """
     if len(content) > MAX_PDF_BYTES:
         raise StatementError("Extracto demasiado grande.")
@@ -140,8 +145,12 @@ def decrypt_text(content: bytes, password: str, layout: bool = False, reading: R
             raise StatementError("La contraseña configurada no abre el extracto.")
         if len(reader.pages) > MAX_PDF_PAGES:
             raise StatementError("El extracto tiene demasiadas páginas.")
+        texts = (
+            isolated_layout_texts(content, password, reading) if layout and isolated
+            else page_texts(reader.pages, reading, layout)
+        )
         pieces, size = [], 0
-        for text in page_texts(reader.pages, reading, layout):
+        for text in texts:
             pieces.append(text)
             size += len(text)
             if size > MAX_PDF_TEXT:

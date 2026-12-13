@@ -3441,7 +3441,7 @@
             if (isPrevious && !window.confirm(`¿Cambiar a «${label}» los ${entry.rows.length} movimientos de «${groupTitle(entry)}»?`)) return;
             if (!confirmNoDoubleCount(entry.rows, decision, label)) return;
             const payload = {
-              owner: entry.owner, group: entry.group, decision,
+              owner: entry.owner, group: entry.group, decision, ids: entry.rows.map(tx => tx.id),
               scope: isPrevious ? "all" : "pending", remember: remember.checked
             };
             if (groupCategory && groupCategory.value && (decision === "personal" || decision === "family")) payload.category = groupCategory.value;

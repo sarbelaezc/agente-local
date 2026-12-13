@@ -1,4 +1,4 @@
-"""A tiny synthetic PDF that asks for hours of work: a form drawn again and again."""
+"""Tiny synthetic PDFs that ask for hours of work."""
 from __future__ import annotations
 
 from io import BytesIO
@@ -33,6 +33,26 @@ def endless_pdf(text: bytes = b"") -> bytes:
     contents = DecodedStreamObject()
     contents.set_data(b"/X Do " * 10)
     page[NameObject("/Contents")] = writer._add_object(contents)
+    stream = BytesIO()
+    writer.write(stream)
+    return stream.getvalue()
+
+
+def wide_text_pdf(operators: int, gap: int = 500_000, password: str | None = None) -> bytes:
+    """One page of texts far apart: pypdf's layout mode pads each with up to 10,000 spaces
+    and copies the whole line again every time, so the work grows with the square."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(612, 792)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+    contents = DecodedStreamObject()
+    contents.set_data(b"BT /F1 10 Tf " + f"{gap} 0 Td (a) Tj ".encode() * operators + b"ET")
+    page[NameObject("/Contents")] = writer._add_object(contents.flate_encode())
+    if password is not None:
+        writer.encrypt(password)
     stream = BytesIO()
     writer.write(stream)
     return stream.getvalue()

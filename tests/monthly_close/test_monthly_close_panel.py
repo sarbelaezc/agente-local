@@ -98,6 +98,9 @@ class Categories:
 @pytest.mark.parametrize("path,body,error", [
     ("/api/decision", {"id": 5, "decision": "personal"}, "Decisión inválida"),
     ("/api/decision-group", {"owner": "titular1", "group": "g", "decision": "personal", "scope": "todo"}, "Alcance"),
+    ("/api/decision-group", {"owner": "titular1", "group": "g", "decision": "personal", "ids": "a"}, "Movimientos"),
+    ("/api/decision-group", {"owner": "titular1", "group": "g", "decision": "personal", "ids": []}, "Movimientos"),
+    ("/api/decision-group", {"owner": "titular1", "group": "g", "decision": "personal", "ids": [1]}, "Movimientos"),
     ("/api/between-owners", {"owner": "titular1", "group": "g", "value": "si"}, "entre titulares"),
     ("/api/rules/delete", {"id": "1"}, "Regla inválida"),
     ("/api/coverage", {"month": "2026-10", "status": "partial"}, "revisión manual"),

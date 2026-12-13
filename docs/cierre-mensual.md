@@ -195,6 +195,10 @@ el total y una pista, con botones que deciden todos sus movimientos a la vez.
   tarjeta que ocupa ahora su lugar, para seguir con el teclado o sin desplazarte.
 - **Todo o nada.** Si un movimiento no pasa la validación (por ejemplo, una compra
   en USD sin tasa), no cambia ninguno.
+- **Solo lo que ves.** La decisión aplica a los movimientos que muestra la tarjeta. Uno
+  que llegó a ese destino después de abrir la página queda pendiente; si uno de los
+  que ves ya cambió (otra persona lo decidió, por ejemplo), no cambia ninguno y el
+  panel pide actualizar.
 - **Tasa del destino.** Si el destino tiene compras en USD, la tarjeta trae
   «Tasa estimada COP por USD para los N movimientos»: la tasa que escribes se
   aplica a todas sus compras en dólares al decidir, y las compras en pesos del
@@ -553,8 +557,11 @@ Fiducuenta, crédito de consumo e hipotecario):
   la API de Gmail), solo en los correos de los
   remitentes de `statement_senders` y solo los adjuntos con nombre de extracto. En
   Gmail se piden solo los nombres y tamaños de las partes del correo, nunca su
-  texto. Un correo de otro remitente detiene la ejecución. Cada PDF se descifra
-  con la contraseña de su titular y se lee en memoria; no se guarda.
+  texto. En Outlook, un correo de otro remitente detiene la ejecución. La búsqueda de
+  Gmail también trae correos que solo nombran al remitente (en el nombre visible o junto
+  a otra dirección): esos se ignoran. Un adjunto con nombre de extracto que Gmail entrega
+  dentro del correo, y no como archivo, queda en [Avisos sin extraer](#avisos-sin-extraer).
+  Cada PDF se descifra con la contraseña de su titular y se lee en memoria; no se guarda.
 - **Cada extracto es del titular del buzón donde llegó**, y sus movimientos solo
   se comparan con los de ese titular: lo que falta en un extracto de un titular
   entra pendiente a su nombre. Si el mismo extracto de un producto
@@ -898,8 +905,10 @@ aparte: para aplicar ahora un cambio del Excel, corre un `import`.
   extracto, el valor por pagar se toma solo del crédito del mismo titular: primero
   del extracto anterior y, si falta, del actual. Sin ese dato se usa el pago,
   nunca la cuota de otra persona.
-- Un movimiento de tu cuenta con el mismo valor a menos de 3 días de un pago del
-  registro queda anotado para que lo marques «No cuenta».
+- Un movimiento pendiente de tu cuenta con el mismo valor a menos de 3 días de un pago
+  del registro recibe la nota «Posible duplicado…» para que lo marques «No cuenta» si
+  es el mismo dinero. Conserva la nota que ya tenía (por ejemplo «Remitente sin
+  verificar») y ninguna regla lo decide.
 - Los créditos registrados se le indican a Ollama, para que un aviso de pago a
   ellos se clasifique como préstamo.
 
@@ -1274,12 +1283,15 @@ igual**, porque también le ocurre a correo legítimo, pero:
 - De un extracto sin verificar solo entran los movimientos. No se guardan su saldo, su
   tarjeta ni su periodo, así que no concilia el mes ni obliga a tener más extractos de un
   producto inventado. Tampoco marca compras parecidas, da el número de tarjeta a otros
-  movimientos ni ocupa los que corresponden a uno verificado. Si el mismo extracto llega
+  movimientos, cambia el tipo de un movimiento pendiente ni ocupa los que corresponden a uno
+  verificado. Si el mismo extracto llega
   también verificado, se usa el verificado.
 - Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
   [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.
 - Todos los extractos sin verificar de una lectura comparten 30 segundos para leerse. Los que
-  no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer).
+  no alcancen quedan en [Avisos sin extraer](#avisos-sin-extraer). Los de cuenta de ahorros se
+  leen en un proceso aparte que se detiene al acabarse ese tiempo, porque su lectura por
+  filas no se puede interrumpir dentro de una página.
 - La lectura dice en la terminal cuántos hubo, con «Atencion:».
 - Cuentan para `max_messages` como los demás avisos: no tienen un límite aparte, para que
   nadie pueda llenar la cola ni ocupar el modelo sin tope. Si llegan tantos correos falsos a
