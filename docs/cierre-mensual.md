@@ -553,8 +553,11 @@ Fiducuenta, crédito de consumo e hipotecario):
   la API de Gmail), solo en los correos de los
   remitentes de `statement_senders` y solo los adjuntos con nombre de extracto. En
   Gmail se piden solo los nombres y tamaños de las partes del correo, nunca su
-  texto. Un correo de otro remitente detiene la ejecución. Cada PDF se descifra
-  con la contraseña de su titular y se lee en memoria; no se guarda.
+  texto. En Outlook, un correo de otro remitente detiene la ejecución. La búsqueda de
+  Gmail también trae correos que solo nombran al remitente (en el nombre visible o junto
+  a otra dirección): esos se ignoran. Un adjunto con nombre de extracto que Gmail entrega
+  dentro del correo, y no como archivo, queda en [Avisos sin extraer](#avisos-sin-extraer).
+  Cada PDF se descifra con la contraseña de su titular y se lee en memoria; no se guarda.
 - **Cada extracto es del titular del buzón donde llegó**, y sus movimientos solo
   se comparan con los de ese titular: lo que falta en un extracto de un titular
   entra pendiente a su nombre. Si el mismo extracto de un producto

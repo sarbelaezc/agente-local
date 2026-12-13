@@ -394,8 +394,11 @@ def test_statement_files_only_come_from_the_approved_sender():
 class FakeGmailStatements:
     """Gmail answers for one statement e-mail; the PDF sits two levels deep."""
 
-    def __init__(self, sender: str, size: int = 4, data: object = "JVBERg"):
+    def __init__(self, sender: str, size: int = 4, data: object = "JVBERg", from_header: str | None = None,
+                 attached: bool = True, answered_id: str = "g1"):
         self.sender, self.size, self.data, self.urls = sender, size, data, []
+        self.from_header = from_header or f"Banco <{sender}>"
+        self.attached, self.answered_id = attached, answered_id
 
     def get_json(self, url, params=None):
         self.urls.append(url)
@@ -405,10 +408,11 @@ class FakeGmailStatements:
         if url.endswith("/attachments/att-1"):
             return {"data": self.data}
         assert params["format"] == "full" and "data" not in params["fields"]  # never the message text
-        return {"id": "g1", "internalDate": "1769904000000", "payload": {
-            "headers": [{"name": "From", "value": f"Banco <{self.sender}>"}],
+        statement = {"attachmentId": "att-1", "size": self.size} if self.attached else {"size": self.size}
+        return {"id": self.answered_id, "internalDate": "1769904000000", "payload": {
+            "headers": [{"name": "From", "value": self.from_header}],
             "parts": [{"filename": "", "body": {"size": 10}, "parts": [
-                {"filename": "Extracto_1_202601_TARJETA_VISA_0002.pdf", "body": {"attachmentId": "att-1", "size": self.size}},
+                {"filename": "Extracto_1_202601_TARJETA_VISA_0002.pdf", "body": statement},
                 {"filename": "logo.png", "body": {"attachmentId": "att-2", "size": 10}},
             ]}],
         }}
@@ -421,9 +425,6 @@ def test_gmail_statement_files_only_come_from_the_approved_sender():
     files = list(reader.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
     assert files == [StatementFile("Extracto_1_202601_TARJETA_VISA_0002.pdf", b"%PDF", RECEIVED, False)]
     assert not any(url.endswith("att-2") for url in client.urls)  # other attachments are not downloaded
-    other = GmailSourceReader(FakeGmailStatements("otro@example.test"), ["avisos@example.test"])
-    with pytest.raises(OutlookError, match="otro remitente"):
-        list(other.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
     large = GmailSourceReader(FakeGmailStatements("banco@example.test", size=st.MAX_PDF_BYTES + 1), ["avisos@example.test"])
     [left_out] = large.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES)
     assert left_out.content is None and "demasiado grande" in left_out.problem
@@ -439,6 +440,29 @@ def test_gmail_statement_files_refuse_what_cannot_be_verified(sender, since, dat
     reader = GmailSourceReader(FakeGmailStatements("banco@example.test", data=data), ["avisos@example.test"])
     with pytest.raises(error, match=message):
         list(reader.statement_files(sender, since, st.STATEMENT_NAME, limit))
+
+
+@pytest.mark.parametrize("from_header", [
+    "Otro <otro@example.test>",
+    '"banco@example.test" <otro@example.test>',  # Gmail's from: search also finds a display name
+    "Banco <banco@example.test>, Otro <otro@example.test>",
+])
+def test_a_gmail_mail_not_exactly_from_the_statement_sender_is_skipped(from_header):
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    client = FakeGmailStatements("banco@example.test", from_header=from_header)
+    reader = GmailSourceReader(client, ["avisos@example.test"])
+    assert list(reader.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES)) == []
+    assert not any("/attachments/" in url for url in client.urls)
+
+
+def test_a_gmail_statement_given_inline_waits_and_another_message_stops():
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    inline = GmailSourceReader(FakeGmailStatements("banco@example.test", attached=False), ["avisos@example.test"])
+    [file] = inline.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES)
+    assert file.content is None and "dentro del correo" in file.problem
+    wrong = GmailSourceReader(FakeGmailStatements("banco@example.test", answered_id="g2"), ["avisos@example.test"])
+    with pytest.raises(OutlookError, match="otro correo"):
+        list(wrong.statement_files("banco@example.test", since, st.STATEMENT_NAME, st.MAX_PDF_BYTES))
 
 
 def test_gmail_statement_larger_than_it_declares_is_left_out():
