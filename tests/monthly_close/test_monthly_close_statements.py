@@ -1693,6 +1693,20 @@ def test_an_unverified_notice_never_joins_a_statement_line(store):
     assert rows["fake"]["note"].endswith(UNVERIFIED_NOTE)
 
 
+def test_a_verified_notice_never_joins_the_line_of_an_unverified_statement(store):
+    line = statement_line(
+        "forged", "TIENDA FICTICIA", message_id="statement:TARJETA_VISA:0002:2026-01-15", note=UNVERIFIED_NOTE,
+    )
+    store.record_statements([], [line])
+    store.import_message("m-real", [movement("real", day="2026-01-10", amount_minor=1000)])
+    rows = {row["id"]: row for row in store.state()["transactions"]}
+    assert set(rows) == {"stmt:forged", "real"}  # the genuine movement is kept
+    with store.connect() as db:
+        assert db.execute("SELECT message_id FROM transactions WHERE id='stmt:forged'").fetchone()[0] == line["message_id"]
+    assert rows["real"]["note"].startswith("Posible duplicado de 1 movimiento del extracto")
+    assert UNVERIFIED_NOTE not in rows["real"]["note"]
+
+
 def test_the_unverified_statements_of_a_run_share_the_time_to_read_them(store, tmp_path, preferences, monkeypatch):
     names = [REAL_SAVINGS, FAKE_SAVINGS, "Extracto_8_202603_CTA_AHORROS_8888.pdf"]
     given = []

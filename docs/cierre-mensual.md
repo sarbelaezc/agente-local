@@ -1284,7 +1284,8 @@ igual**, porque también le ocurre a correo legítimo, pero:
   tarjeta ni su periodo, así que no concilia el mes ni obliga a tener más extractos de un
   producto inventado. Tampoco marca compras parecidas, da el número de tarjeta a otros
   movimientos, cambia el tipo de un movimiento pendiente ni ocupa los que corresponden a uno
-  verificado. Si el mismo extracto llega
+  verificado. Un aviso verificado no se une a una línea suya: entra aparte, como posible
+  duplicado. Si el mismo extracto llega
   también verificado, se usa el verificado.
 - Si falta la contraseña de los extractos de su titular, un extracto sin verificar queda en
   [Avisos sin extraer](#avisos-sin-extraer). Uno verificado detiene la conciliación.
