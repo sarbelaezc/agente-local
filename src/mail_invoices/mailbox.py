@@ -85,11 +85,17 @@ def is_invoice_candidate(candidate: InboxCandidate) -> bool:
     return any(term in text for term in INVOICE_TERMS)
 
 
+# Names that Windows 10 and earlier open as a device, also with any extension (CON.pdf).
+WINDOWS_DEVICES = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
+
+
 def safe_file_name(name: str, taken: set[str]) -> str:
-    """Attachment name without folders or reserved characters, unique in its directory."""
+    """Attachment name without folders, reserved characters or device names, unique in its directory."""
     base = Path(name.replace("\\", "/")).name
     base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base).strip(" .") or "adjunto"
     stem, suffix = Path(base).stem[:120] or "adjunto", Path(base).suffix.lower()
+    if WINDOWS_DEVICES.fullmatch(stem.rstrip(" .")):
+        stem = "_" + stem
     candidate, counter = f"{stem}{suffix}", 2
     while candidate.casefold() in taken:
         candidate = f"{stem} ({counter}){suffix}"

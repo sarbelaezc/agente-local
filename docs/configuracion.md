@@ -638,9 +638,11 @@ que lo pidió. Solo cuenta como intento fallido un código equivocado del dispos
 que lo pidió; los de otros equipos y los códigos vencidos piden uno nuevo sin
 gastar intentos. Tras 5 fallos seguidos, ese dispositivo no puede emparejarse hasta
 reiniciar el panel; un emparejamiento correcto vuelve a empezar su cuenta. Cada
-dispositivo puede pedir como máximo 10 códigos por ejecución, y todos juntos, 100;
-después hay que reiniciar el panel. Los intentos de un dispositivo no afectan a los
-demás, y cada uno puede mantener abiertas como máximo 16 conexiones. Si la lista de dispositivos emparejados está dañada, el panel no
+dispositivo puede pedir como máximo 10 códigos por ejecución; después hay que reiniciar
+el panel. Todos juntos pueden pedir como máximo 20 códigos cada 5 minutos: si alguien de
+la red pide muchos, espera unos minutos y vuelve a intentarlo. Los intentos de un
+dispositivo no afectan a los demás. Cada uno puede mantener abiertas como máximo 16
+conexiones, y todos juntos, 64. Si la lista de dispositivos emparejados está dañada, el panel no
 deja entrar a nadie, ni siquiera a emparejarse, y el detalle aparece solo en la
 terminal. La
 terminal avisa de cada código fallido, con los intentos que quedan, y de cada

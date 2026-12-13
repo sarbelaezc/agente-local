@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import threading
 import time
+from collections import Counter
 
 import httpx
 import pytest
@@ -18,7 +19,7 @@ from mail_invoices.review_server import ReviewPanel
 from monthly_close.store import Store
 from shared import lan_access
 from shared.lan_access import (
-    MAX_CODES, MAX_CONNECTIONS, MAX_FAILURES, MAX_TOTAL_CODES, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError,
+    CODE_SECONDS, MAX_CODES, MAX_CONNECTIONS, MAX_FAILURES, MAX_RECENT_CODES, MAX_TOTAL_CONNECTIONS, SESSION_SECONDS, DeviceRegistry, LanAccess, LanError,
     Pairing, ensure_authority, issue_server_certificate, require_private,
 )
 from shared.local_panel import LocalPanelHandler, remote_device
@@ -135,12 +136,28 @@ def test_a_device_that_spends_its_codes_or_attempts_does_not_stop_another():
     assert pairing.confirm(shown[-1].split("Código: ")[1][:9], "192.168.1.30") == "Celular"
 
 
-def test_a_run_shows_a_limited_number_of_codes_to_all_devices():
-    pairing = Pairing([].append)
-    for number in range(MAX_TOTAL_CODES):
-        pairing.request("Intruso", f"192.168.{number}.66", "cierre")
-    with pytest.raises(LanError, match="demasiados códigos"):
-        pairing.request("Intruso", "192.168.200.66", "cierre")
+def test_all_devices_ask_for_a_limited_number_of_codes_for_a_few_minutes_only():
+    now = [1000.0]
+    shown = []
+    pairing = Pairing(shown.append, clock=lambda: now[0])
+    for number in range(MAX_RECENT_CODES):  # a stranger that changes its address
+        pairing.request("Intruso", f"192.168.1.{number + 1}", "cierre")
+    with pytest.raises(LanError, match="espera unos minutos"):
+        pairing.request("Celular", "192.168.1.200", "cierre")
+    now[0] += CODE_SECONDS
+    pairing.request("Celular", "192.168.1.200", "cierre")
+    assert pairing.confirm(shown[-1].split("Código: ")[1][:9], "192.168.1.200") == "Celular"
+
+
+def test_all_devices_together_hold_a_limited_number_of_connections():
+    from shared.lan_access import _TlsServer
+
+    server = object.__new__(_TlsServer)
+    server._open, server._open_lock = Counter(), threading.Lock()
+    for number in range(MAX_TOTAL_CONNECTIONS):
+        assert server.verify_request(None, (f"192.168.1.{number % 250 + 1}", 0))
+        server._open[f"192.168.1.{number % 250 + 1}"] += 1
+    assert not server.verify_request(None, ("192.168.1.251", 0))
 
 
 def _wrong(code: str) -> str:

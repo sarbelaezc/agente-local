@@ -906,6 +906,7 @@ def _read_statement(
             product, period,
             statements_module.decrypt_text(
                 file.content, passwords[box.owner], layout=product == "CTA_AHORROS", reading=reading,
+                isolated=not file.verified,
             ),
         )
     except (ValueError, LookupError) as exc:  # also a date or a row the layout does not have
@@ -924,10 +925,13 @@ def _statement_kinds(report, preferences: Preferences) -> dict[str, str]:
     """Kind each statement line would get today, for the movements it imported itself.
 
     A movement imported from a statement matches its own line on the next run, so it
-    is never imported again; this lets an improved reader correct it while pending.
+    is never imported again; this lets an improved reader correct it while pending. A
+    statement whose sender is not verified changes no kind: its id leaves the kind out.
     """
     kinds = {}
     for candidate, row_id in report.matched:
+        if not candidate.statement.verified:
+            continue
         event = statements_module.missing_event(
             candidate, preferences.categories[-1], income_category(candidate.movement.description),
         )

@@ -86,6 +86,12 @@ def incoming_message(sender: str, subject: str, body: str, items: list) -> Incom
     )
 
 
+# Invoices one message may bring to Ollama: twice the batch limit, since an XML and its
+# PDF can each give one. Past it the message is left for manual review, read no further.
+MAX_MESSAGE_CANDIDATES = 20
+TOO_MANY_CANDIDATES = f"Más de {MAX_MESSAGE_CANDIDATES} facturas en los adjuntos: requiere revisión manual"
+
+
 def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str], warnings: list[str]) -> list:
     """The invoices found in a message's attachments; problems are added to errors or warnings.
 
@@ -98,6 +104,7 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
     if ocr is not None:
         ocr.start_message()
     reading = ReadingTime(PDF_SECONDS)
+    room = MAX_MESSAGE_CANDIDATES
     items = []
     xmls: list[tuple[str, set[str]]] = []
     claimed: set[int] = set()
@@ -111,7 +118,10 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
             errors.append(f"{path.name}: {TOO_LARGE}")
             path.unlink()
             continue
-        extracted, issues = _extract_file(path, ocr, model, reading)
+        if room < 0:
+            break
+        extracted, issues = _extract_file(path, ocr, model, reading, room=room)
+        room -= len(extracted)
         # Only an XML that yielded an invoice can make its PDF a mere rendering.
         if path.suffix.lower() == ".xml" and extracted:
             xmls.append((path.stem.lower(), {c.number.lower() for c, _, _ in extracted if c.number}))
@@ -119,6 +129,8 @@ def review_items(paths: list[Path], subject: str, ocr, model, errors: list[str],
         for candidate, rejected, error in extracted:
             # Include archive name in identity, without merging different ZIPs.
             items.append(ReviewItem(_with_archive_path(candidate, path), subject, rejected, error))
+    if room < 0:
+        errors.append(TOO_MANY_CANDIDATES)
     return _prefer_xml_candidates(items, warnings)
 
 

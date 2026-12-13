@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,6 +89,35 @@ def test_extract_file_keeps_valid_zip_invoices_and_reports_failed_member(monkeyp
     assert issues == [
         {"source": "invoice.zip:other.pdf", "error": "PDF escaneado", "requires_review": True},
     ]
+
+
+def test_only_the_candidates_within_the_room_of_the_message_go_to_the_model(monkeypatch, tmp_path):
+    path = tmp_path / "muchas.zip"
+    path.write_bytes(b"synthetic")
+    candidates = [InvoiceCandidate(source=f"muchas.zip:{n}.pdf", digest="d", method="pdf_text") for n in range(5)]
+    asked = []
+    monkeypatch.setattr(workflow, "parse_document", lambda *args: candidates)
+    monkeypatch.setattr(workflow, "complete_candidate", lambda candidate, model: asked.append(candidate) or SimpleNamespace(candidate=candidate, rejected=()))
+    extracted, _ = workflow._extract_file(path, None, object(), room=2)
+    assert len(extracted) == 5 and asked == candidates[:2]
+
+
+def test_a_message_with_too_many_invoices_stops_reading_and_cannot_be_approved(monkeypatch, tmp_path):
+    rooms = []
+
+    def extract(path, ocr, model, reading, room=None):
+        rooms.append((path.name, room))
+        return [(InvoiceCandidate(source=f"{path.name}:{n}", digest="d", method="pdf_text"), (), None) for n in range(15)], []
+
+    monkeypatch.setattr(workflow, "_extract_file", extract)
+    paths = []
+    for name in ("a.zip", "b.zip", "c.zip"):
+        paths.append(tmp_path / name)
+        paths[-1].write_bytes(b"synthetic")
+    errors = []
+    classification.review_items(paths, "Facturas", None, object(), errors, [])
+    assert rooms == [("a.zip", 20), ("b.zip", 5)]  # c.zip is never read
+    assert errors == [classification.TOO_MANY_CANDIDATES]
 
 
 @pytest.mark.parametrize("arguments,error", [

@@ -19,6 +19,8 @@ RECONCILE_FAILED = (
     "No se pudo recalcular la cobertura de los meses (la base de datos local no respondió); "
     "se recalcula con el próximo cambio o escaneo."
 )
+# Movements one decision by destination may name: more than a month of a busy destination.
+MAX_GROUP_IDS = 2000
 RECONCILE_AFTER = {"/api/decision", "/api/decision-group", "/api/failure/dismiss", "/api/card-series"}
 
 
@@ -98,8 +100,14 @@ def create_server(
                     scope, remember = raw.get("scope", "pending"), raw.get("remember", False)
                     if scope not in {"pending", "all"} or type(remember) is not bool:
                         raise ValueError("Alcance de la decisión inválido.")
+                    ids = raw.get("ids")
+                    if ids is not None and (
+                        not isinstance(ids, list) or not 0 < len(ids) <= MAX_GROUP_IDS
+                        or not all(isinstance(item, str) for item in ids)
+                    ):
+                        raise ValueError("Movimientos de la decisión por destino inválidos.")
                     store.decide_group(
-                        owner, group, decision, pending_only=scope == "pending", remember=remember,
+                        owner, group, decision, pending_only=scope == "pending", remember=remember, ids=ids,
                         category=optional_text(raw, "category", "Categoría inválida."),
                         exchange_rate=optional_text(raw, "exchange_rate", "Tasa inválida: debe enviarse como texto decimal."),
                     )

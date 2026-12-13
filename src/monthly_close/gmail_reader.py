@@ -31,6 +31,10 @@ _PART = "filename,body(attachmentId,size)"
 PARTS_FIELDS = f"id,internalDate,payload(headers,{_PART},parts({_PART},parts({_PART},parts({_PART}))))"
 
 
+# Gmail gives a part's data inline instead of an attachment id; the text of a mail is never requested.
+INLINE_STATEMENT = "El adjunto viene dentro del correo y no como archivo."
+
+
 def _received(message: dict) -> datetime:
     value = message.get("internalDate")
     if value is None:
@@ -288,10 +292,11 @@ class GmailSourceReader:
     ) -> Iterator[StatementFile]:
         """PDF statements attached by one exact approved sender, read into memory only.
 
-        Same contract as the Outlook reader: messages are listed by that sender only and
-        any other sender in the answer stops the run. Only part names and sizes are
-        requested, and only attachments matching the statement pattern and size limit
-        are downloaded. One the sender made unusable is given without content.
+        Gmail's from: search also lists mail that only names the sender (in a display name,
+        or beside another address): a message whose one sender is not exactly this one is
+        skipped, as notices are. Only part names and sizes are requested, and only
+        attachments matching the statement pattern and size limit are downloaded. One the
+        sender made unusable, or that Gmail gives inline, is given without content.
         """
         if not EMAIL.fullmatch(sender) or any(char in sender for char in "\"(){}"):
             raise ValueError("Remitente de extractos invalido.")
@@ -301,10 +306,12 @@ class GmailSourceReader:
         for identifier in self._ids(query):
             url = f"{GMAIL_ROOT}/messages/{quote(identifier, safe='')}"
             message = self.client.get_json(url, {"format": "full", "fields": PARTS_FIELDS})
-            header = _header(message, "From") if message.get("id") == identifier else None
+            if message.get("id") != identifier:
+                raise OutlookError("Gmail devolvio otro correo al pedir un extracto.")
+            header = _header(message, "From")
             addresses = getaddresses([header]) if header else []
             if len(addresses) != 1 or addresses[0][1].strip().lower() != sender:
-                raise OutlookError("Gmail devolvio un correo de otro remitente al listar extractos.")
+                continue
             received = _received(message).isoformat()
             verified = sender_verified([
                 str(item.get("value", "")) for item in message["payload"]["headers"]
@@ -320,8 +327,9 @@ class GmailSourceReader:
                 if not 0 < size <= max_bytes:
                     yield StatementFile(name, None, received, verified, STATEMENT_SIZE)
                     continue
-                if not isinstance(attachment_id, str):
-                    raise OutlookError("Adjunto de extracto con tamano no verificable.")
+                if not isinstance(attachment_id, str):  # its content came inline, and it is never requested
+                    yield StatementFile(name, None, received, verified, INLINE_STATEMENT)
+                    continue
                 data = self.client.get_json(f"{url}/attachments/{quote(attachment_id, safe='')}").get("data")
                 if not isinstance(data, str):
                     raise OutlookError("Adjunto de extracto no reconocido.")

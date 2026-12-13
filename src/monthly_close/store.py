@@ -928,9 +928,12 @@ class Store(CreditLedgerMixin, StatementsMixin):
     def decide_group(
         self, owner: str, group: str, decision: str, *,
         pending_only: bool = True, remember: bool = False, category: str | None = None,
-        exchange_rate: str | None = None,
+        exchange_rate: str | None = None, ids: list[str] | None = None,
     ) -> int:
         """Apply one person's decision to every movement to a destination, all or nothing.
+
+        ids, the movements the panel showed, limits it to those: a movement that arrived
+        later stays as it is, and one that left the destination refuses the whole decision.
 
         Each movement passes the same validation as a single decision and gets its own
         audit row. remember also decides later movements to the same destination.
@@ -945,6 +948,10 @@ class Store(CreditLedgerMixin, StatementsMixin):
         rate = exchange_rate or None
         with self.connect() as db:
             rows = self._group_rows(db, owner, group, pending_only)
+            if ids is not None:
+                rows = [row for row in rows if row["id"] in set(ids)]
+                if len(rows) != len(set(ids)):
+                    raise ValueError("Los movimientos de este destino cambiaron; actualiza el panel y decide otra vez.")
             if not rows:
                 raise ValueError("Destino sin movimientos por decidir.")
             if rate is not None and not any(row["currency"] == "USD" for row in rows):
