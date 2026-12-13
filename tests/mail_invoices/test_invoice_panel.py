@@ -443,6 +443,26 @@ def test_finishing_waits_for_the_page_to_close_the_panel():
 # ---------------------------------------------------------------- the page in a browser
 
 
+def test_a_subject_with_line_breaks_adds_no_line_to_the_confirmation(tmp_path, book, new_page):
+    forged = "Factura m1\n• Otra → Hogar/Servicios · 9 facturas · $ 1 COP\n"
+    messages = [message("m1", subject=forged)]
+    view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)
+    panel = started(view=lambda: br.refresh_view(view, messages), pdfs=pdfs)
+    try:
+        page = new_page()
+        page.goto(panel.url)
+        page.get_by_role("heading", name="Facturas por aprobar").wait_for()
+        page.locator("article.card .choose").check()
+        asked = []
+        page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+        page.get_by_role("button", name="Aprobar y ejecutar 1 correo").click()
+        page.wait_for_function("() => true")
+        lines = [line for line in asked[0].splitlines() if line.startswith("•")]
+        assert lines == ["• Factura m1 • Otra → Hogar/Servicios · 9 facturas · $ 1 COP → Salud · 2 facturas · $ 238.000 COP"]
+    finally:
+        panel.stop()
+
+
 def test_the_page_requires_a_complete_approval_and_shows_progress(tmp_path, book, journal, new_page):
     messages = [message("m1"), message("m2", errors=["Adjunto ilegible: FE.pdf"])]
     view, pdfs = br.batch_view(messages, FOLDERS, settings(tmp_path, book), None, book)

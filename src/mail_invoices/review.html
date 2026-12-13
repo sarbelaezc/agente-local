@@ -550,13 +550,19 @@
 
     // ---------------------------------------------------------------- actions
 
+    // A sender's text on one short line: a line break in a subject could add a fake line to the confirmation.
+    function oneLine(text, limit = 120) {
+      const flat = String(text).replace(/\s+/g, " ").trim();
+      return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
+    }
+
     // The confirmation before running the batch: each chosen email with its folder and total.
     function approvalPlan(payload) {
       const lines = payload.messages.map((chosen) => {
         const message = state.view.messages.find((m) => m.id === chosen.id);
         const total = chosen.invoices.reduce((sum, invoice) => sum + Number(parseMoney(invoice.amount) || 0), 0);
         const shown = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2, useGrouping: "always" }).format(total);
-        return `• ${message ? message.subject : chosen.id} → ${chosen.folder} · ${plural(chosen.invoices.length, "factura", "facturas")} · $ ${shown} COP`;
+        return `• ${oneLine(message ? message.subject : chosen.id)} → ${oneLine(chosen.folder)} · ${plural(chosen.invoices.length, "factura", "facturas")} · $ ${shown} COP`;
       });
       const resumed = executableCount();
       if (resumed) lines.push(`• Se ${resumed === 1 ? "retoma" : "retoman"} ${plural(resumed, "aprobación anterior", "aprobaciones anteriores")}.`);
