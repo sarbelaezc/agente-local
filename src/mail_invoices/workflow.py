@@ -33,8 +33,12 @@ def login(settings: MailSettings) -> int:
 
 def _extract_file(
     path: Path, ocr: TesseractOcr, model: OllamaJsonModel | None, reading: ReadingTime | None = None,
+    room: int | None = None,
 ) -> tuple[list[tuple[InvoiceCandidate, tuple[str, ...], str | None]], list[dict]]:
-    """Extracts candidates and model-review metadata from one local file."""
+    """Extracts candidates and model-review metadata from one local file.
+
+    Only the first ``room`` candidates go to the model: the message is already over its limit.
+    """
     member_errors: list[tuple[str, str]] = []
     try:
         candidates = parse_document(path.read_bytes(), path.name, ocr, member_errors, reading)
@@ -45,10 +49,10 @@ def _extract_file(
         for source, error in member_errors
     ]
     results: list[tuple[InvoiceCandidate, tuple[str, ...], str | None]] = []
-    for candidate in candidates:
+    for position, candidate in enumerate(candidates):
         rejected: tuple[str, ...] = ()
         model_error = None
-        if model is not None:
+        if model is not None and (room is None or position < room):
             try:
                 assisted = complete_candidate(candidate, model)
                 candidate, rejected = assisted.candidate, assisted.rejected

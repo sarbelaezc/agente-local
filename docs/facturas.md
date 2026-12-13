@@ -34,7 +34,8 @@ Para instalar y configurar, ver
    correo. Los de `excluded_senders` se ignoran. Se examinan como
    máximo 500 correos con adjuntos en el rango, aunque no parezcan facturas o les
    falte remitente o asunto; si hay más, se detiene y pide reducir `-Days`.
-2. **Extracción.** Descarga los adjuntos PDF, XML y ZIP en una carpeta temporal y
+2. **Extracción.** Descarga los adjuntos PDF, XML y ZIP en una carpeta temporal (un
+   adjunto con nombre de dispositivo de Windows, como `CON.pdf`, se guarda como `_CON.pdf`) y
    extrae cada factura: primero del XML de la DIAN; si no hay, del texto del PDF o
    con OCR; Ollama completa solo los campos que faltan y cada valor que propone
    debe aparecer en el documento.
@@ -293,8 +294,10 @@ si ningún dispositivo consulta el panel durante 90 segundos.
   Ollama lo rechaza en vez de responder sin las instrucciones, y aparece el error
   «El texto no cabe en la ventana de contexto del modelo local», como cualquier
   otro fallo del modelo.
-- Un correo con más de 10 facturas requiere revisión manual. No se descargan
-  enlaces externos ni se inventan valores.
+- Un correo con más de 10 facturas requiere revisión manual. Solo las primeras 20 que
+  aparecen en sus adjuntos pasan por Ollama (un XML y su PDF pueden contar dos veces);
+  si hay más, el correo deja de leerse y queda bloqueado para revisión manual. No se
+  descargan enlaces externos ni se inventan valores.
 
 ## Sugerencia de carpetas
 

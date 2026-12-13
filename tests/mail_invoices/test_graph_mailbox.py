@@ -368,6 +368,15 @@ def test_attachment_names_are_cleaned_and_unique():
     assert mb.safe_file_name("../../", taken) == "adjunto"
 
 
+@pytest.mark.parametrize("name,saved", [
+    ("CON.pdf", "_CON.pdf"), ("nul.xml", "_nul.xml"), ("COM1.zip", "_COM1.zip"), ("lpt9 .pdf", "_lpt9 .pdf"),
+    ("AUX", "_AUX"), ("CONTRATO.pdf", "CONTRATO.pdf"), ("COM10.pdf", "COM10.pdf"),
+])
+def test_an_attachment_named_as_a_windows_device_is_saved_as_a_file(name, saved):
+    # Windows 10 and earlier open a device, not a file, for CON.pdf and the like.
+    assert mb.safe_file_name(name, set()) == saved
+
+
 # ---------------------------------------------------------------- moving approved messages
 
 
@@ -536,7 +545,7 @@ def test_classification_reads_downloads_and_suggests_without_moving(graph, tmp_p
     workbook.close()
     seen = []
 
-    def extract(path, ocr, model, reading):
+    def extract(path, ocr, model, reading, room=None):
         seen.append(path.name)
         candidate = InvoiceCandidate(
             path.name, "digest", "FE-1", "Proveedor SAS", day(2026, 11, 10), Decimal("100"), "COP", method="xml",
@@ -728,7 +737,7 @@ def test_loose_xml_and_pdf_are_paired_like_inside_a_zip(graph, tmp_path, monkeyp
     graph.files = {f"a{i}": b"x" for i in range(len(names))}
     seen = []
 
-    def extract(path, ocr, model, reading):
+    def extract(path, ocr, model, reading, room=None):
         seen.append(path.name)
         if path.suffix == ".pdf" and path.name != "FE-1.pdf" and "copia" not in path.name:
             return [], [{"source": path.name, "error": "PDF escaneado", "requires_review": True}]
@@ -807,7 +816,7 @@ def classify(graph, tmp_path, monkeypatch):
     graph.files = {"a1": b"<xml/>"}
 
     def run(extracted=None, error=None, **options):
-        def extract(path, ocr, model, reading):
+        def extract(path, ocr, model, reading, room=None):
             if error:
                 raise error
             candidate = InvoiceCandidate(path.name, "d", "FE-1", "Proveedor SAS", method="pdf_text")
