@@ -504,21 +504,30 @@ class Store(CreditLedgerMixin, StatementsMixin):
              FILE_IMPORT_PREFIX.format(owner=known["identity_key"] if known else owner) + "%"),
         ).fetchall()
 
+    @staticmethod
+    def _reopen_month(db: sqlite3.Connection, day: str) -> None:
+        """A new movement takes its month back to partial if a person reviewed it or it reconciled."""
+        db.execute(
+            """UPDATE coverage SET status='partial',
+            note='Hay movimientos nuevos después de la última revisión o conciliación.'
+            WHERE month=? AND status IN ('reviewed','reconciled')""", (day[:7],),
+        )
+
     @classmethod
-    def _statement_twins(cls, db: sqlite3.Connection, owner: str, event: dict) -> list[str]:
+    def _statement_twins(cls, db: sqlite3.Connection, owner: str, event: dict) -> list[sqlite3.Row]:
         """Movements a statement brought before this notice: same value, kind and merchant.
 
         A line already joined to a notice carries that notice's id and is left out. Loan
         instalments stay with their statement: the credit registers look them up by it.
         """
         rows = db.execute(
-            """SELECT id, kind, merchant FROM transactions WHERE owner=? AND amount_minor=? AND currency=?
+            """SELECT id, kind, merchant, note FROM transactions WHERE owner=? AND amount_minor=? AND currency=?
             AND id LIKE 'stmt:%' AND message_id LIKE 'statement:%' AND kind<>'loan'
             AND abs(julianday(day)-julianday(?))<=? ORDER BY id""",
             (owner, event["amount_minor"], event["currency"], event["day"], TWIN_DAYS),
         ).fetchall()
         return [
-            row["id"] for row in rows
+            row for row in rows
             if cls._same_flow(row["kind"], event["kind"]) and names_merchant(row["merchant"], event["merchant"])
         ]
 
@@ -592,14 +601,15 @@ class Store(CreditLedgerMixin, StatementsMixin):
                     self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(twin["id"] for twin in twins))
                 else:
                     lines = self._statement_twins(db, owner, event)
-                    if len(lines) == 1 and UNVERIFIED_NOTE not in marks:
+                    # Neither an unverified notice nor an unverified statement's line takes the other's place.
+                    if len(lines) == 1 and UNVERIFIED_NOTE not in marks + (lines[0]["note"] or ""):
                         # The statement prevails: only the notice and its hour are added.
                         db.execute(
                             "UPDATE transactions SET message_id=?, time=coalesce(time,?) WHERE id=?",
-                            (message_id, event.get("time"), lines[0]),
+                            (message_id, event.get("time"), lines[0]["id"]),
                         )
-                        self._audit(db, "mailbox-complete-statement", lines[0], message_id)
-                        imported.append(lines[0])
+                        self._audit(db, "mailbox-complete-statement", lines[0]["id"], message_id)
+                        imported.append(lines[0]["id"])
                         continue
                     if lines:
                         event = {
@@ -608,7 +618,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                                     "del extracto con el mismo valor: "
                                     f"si es el mismo dinero, elige No cuenta{marks}",
                         }
-                        self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(lines))
+                        self._audit(db, "mailbox-possible-duplicate", event["id"], ",".join(line["id"] for line in lines))
                 imported.append(event["id"])
                 db.execute(
                     """INSERT INTO transactions (
@@ -622,11 +632,7 @@ class Store(CreditLedgerMixin, StatementsMixin):
                         **event, "owner": owner,
                     },
                 )
-                db.execute(
-                    """UPDATE coverage SET status='partial',
-                    note='Hay movimientos nuevos después de la última revisión o conciliación.'
-                    WHERE month=? AND status IN ('reviewed','reconciled')""", (event["day"][:7],),
-                )
+                self._reopen_month(db, event["day"])
             db.execute("INSERT OR IGNORE INTO processed VALUES (?)", (message_id,))
             db.execute("DELETE FROM extraction_failures WHERE message_id=?", (message_id,))
             self._flag_between_owners(db, imported)
