@@ -162,6 +162,17 @@ def test_a_movement_with_the_value_of_a_register_payment_keeps_its_note_and_no_r
     assert (UNVERIFIED_NOTE in row["note"]) is (note is not None)
 
 
+def test_a_new_register_payment_takes_a_reviewed_month_back_to_partial(setup):
+    folder, store, preferences = setup()
+    config = credit_ledger.load_configs()[0]
+    event = credit_ledger.events(config, credit_ledger.read_payments(config, date(2026, 1, 1))[:1], "Transporte")[0]
+    month = event["day"][:7]
+    store.coverage(month, "reviewed", "Revisado a mano.")
+    store.import_credit_ledger(config.owner, config.suffix, [event], config.product)
+    with store.connect() as db:
+        assert db.execute("SELECT status FROM coverage WHERE month=?", (month,)).fetchone()[0] == "partial"
+
+
 @pytest.mark.parametrize("owner,product", [("titular2", "CREDITO"), ("titular1", "HIPOTECARIO")])
 def test_a_matching_legacy_payment_keeps_its_id_and_decision(setup, owner, product):
     folder, store, preferences = setup()
