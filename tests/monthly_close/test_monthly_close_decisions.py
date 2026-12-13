@@ -526,6 +526,20 @@ def test_what_the_model_read_as_no_expense_waits_for_a_person_who_can_decide_any
     assert rows == {"rule": "personal", "a": "personal", "b": "third_party_payment", "c": None}
 
 
+def test_a_decision_by_destination_takes_only_the_movements_the_panel_showed(make_store):
+    from builders import movement
+
+    store = make_store()
+    store.import_message("m", [movement(name, "TIENDA", decision=None) for name in ("a", "b")])
+    store.import_message("later", [movement("c", "TIENDA", decision=None)])  # after the page was loaded
+    assert store.decide_group("titular1", "com:TIENDA", "personal", ids=["a", "b"]) == 2
+    rows = {row["id"]: row["decision"] for row in store.state()["transactions"]}
+    assert rows == {"a": "personal", "b": "personal", "c": None}
+    with pytest.raises(ValueError, match="cambiaron"):  # "a" is no longer pending
+        store.decide_group("titular1", "com:TIENDA", "family", ids=["a", "c"])
+    assert {row["id"]: row["decision"] for row in store.state()["transactions"]}["c"] is None
+
+
 def test_merchants_already_ruled_or_too_short_are_not_asked_about(make_store):
     from builders import movement
 

@@ -195,6 +195,10 @@ el total y una pista, con botones que deciden todos sus movimientos a la vez.
   tarjeta que ocupa ahora su lugar, para seguir con el teclado o sin desplazarte.
 - **Todo o nada.** Si un movimiento no pasa la validación (por ejemplo, una compra
   en USD sin tasa), no cambia ninguno.
+- **Solo lo que ves.** La decisión aplica a los movimientos que muestra la tarjeta. Uno
+  que llegó a ese destino después de abrir la página queda pendiente; si uno de los
+  que ves ya cambió (otra persona lo decidió, por ejemplo), no cambia ninguno y el
+  panel pide actualizar.
 - **Tasa del destino.** Si el destino tiene compras en USD, la tarjeta trae
   «Tasa estimada COP por USD para los N movimientos»: la tasa que escribes se
   aplica a todas sus compras en dólares al decidir, y las compras en pesos del
