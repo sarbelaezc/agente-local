@@ -274,13 +274,18 @@ def _zip_member(
 
 
 def rendered_xml(pdf_name: str, xmls: list[tuple[str, set[str]]]) -> int | None:
-    """Return the only XML with this PDF's path stem or whose invoice number names it."""
+    """Return the only XML with this PDF's path stem or whose invoice number names it.
+
+    DIAN names the attached document ``ad<name>.xml`` and the invoice's rendering
+    ``<name>.pdf``, so that XML has this PDF's stem too.
+    """
     path = PurePosixPath(pdf_name.replace("\\", "/"))
     key = str(path.with_suffix("")).lower()
+    attached = str(path.with_name("ad" + path.stem)).lower()
     words = set(re.split(r"[^0-9a-z-]+", path.stem.lower()))
     matches = [
         index for index, (xml_key, numbers) in enumerate(xmls)
-        if xml_key == key or numbers & words
+        if xml_key in (key, attached) or numbers & words
     ]
     return matches[0] if len(matches) == 1 else None
 
