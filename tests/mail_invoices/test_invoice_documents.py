@@ -82,6 +82,23 @@ def test_zip_pdf_rendering_of_xml_invoice_is_not_parsed():
     assert [(c.number, c.method) for c in candidates] == [("TEST-001", "xml")]
 
 
+def test_zip_pdf_named_like_its_dian_attached_document_is_not_parsed():
+    # DIAN names the attached document "ad<name>.xml" and the invoice's rendering "<name>.pdf".
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("adfv0890.xml", XML)
+        archive.writestr("fv0890.pdf", _blank_pdf())
+    candidates = parse_document(stream.getvalue(), "invoice.zip")
+    assert [(c.number, c.method) for c in candidates] == [("TEST-001", "xml")]
+
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("adfv0890.xml", XML)
+        archive.writestr("fv0891.pdf", _blank_pdf())
+    with pytest.raises(DocumentError, match="PDF escaneado"):
+        parse_document(stream.getvalue(), "invoice.zip")
+
+
 def test_zip_extra_pdf_without_xml_pair_is_still_parsed():
     stream = BytesIO()
     with ZipFile(stream, "w") as archive:
