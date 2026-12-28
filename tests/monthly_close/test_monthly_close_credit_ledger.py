@@ -9,7 +9,7 @@ from datetime import date, datetime
 from hashlib import sha256
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from monthly_close import credit_ledger
 from monthly_close import main as app
@@ -419,6 +419,32 @@ def test_mortgage_register_is_checked_by_payments_and_keeps_its_cents(tmp_path, 
     assert not any(r["id"].startswith("payroll") for r in store.state()["transactions"])  # not a payroll credit
 
 
+def test_a_credit_is_settled_only_while_its_register_covers_the_last_balance(setup):
+    paid = [["", 3, datetime(2026, 2, 15), 8000000, 7000000, 1000000, 0, 0, 8000000]]
+    folder, store, preferences = setup(ROWS[:-1] + paid)
+
+    def settled():
+        return [
+            (row["owner"], row["period_end"], row["balance_minor"]) for row in store.state()["statement_checks"]
+            if row["identity"].startswith("ledger-settled:")
+        ]
+
+    for _ in range(2):  # the zero balance is never taken for a statement to check against
+        [credit] = app.import_credit_ledgers(store, folder, preferences)
+        assert "cuadra con 1 periodos" in credit.line
+        assert settled() == [("titular1", "2026-02-15", 0)]
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM audit WHERE action='credit-settled'").fetchone()[0] == 1
+
+    [config] = credit_ledger.load_configs()
+    book = load_workbook(config.path)
+    for column, value in (("E", 6999000), ("I", 7999000)):  # 1,000 pesos short of the balance
+        book.active[f"{column}{book.active.max_row}"] = value
+    book.save(config.path)
+    app.import_credit_ledgers(store, folder, preferences)
+    assert settled() == []
+
+
 def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "reconcile_statements", lambda *args, **kwargs: {
         "statements": 152, "matched": 1915, "imported": 2, "duplicates": 3})
@@ -426,6 +452,7 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
         app.CreditImport("7736", 0, "Credito *7736: 26 pagos leidos; 0 nuevos."),
         app.CreditImport("9055", 0, "Credito *9055: 21 pagos leidos; 0 nuevos."),
         app.CreditImport("2366", 1, "Credito *2366: 12 pagos leidos; 1 nuevos."),
+        app.CreditImport("1111", 1, "Credito *1111: 5 pagos leidos; 1 quitados.", 1),
     ])
     monkeypatch.setattr(app, "import_invesbot_reports", lambda *args: app.InvesbotImport(
         8, 1, ["Invesbot Abono casa (titular1): 8 informes leídos; 1 aportes contados de nuevo."],
@@ -445,12 +472,14 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
         "Atencion: 2 movimientos solo estan en los extractos; quedan pendientes en Decision.",
         "Atencion: 3 compras del extracto se parecen a otra ya registrada; revisalas en Decision.",
         "Creditos *7736 y *9055: cuadran con el banco; sin cambios.",
-        "Atencion: Credito *2366: 12 pagos leidos; 1 nuevos.",
+        "Credito *2366: 12 pagos leidos; 1 nuevos.",
+        "Atencion: Credito *1111: 5 pagos leidos; 1 quitados.",
         "Invesbot: 8 informes leidos; 1 aportes contados de nuevo.",
         "Atencion: Invesbot Abono casa: el informe de julio cuenta más aportes que los registrados; revisa el panel.",
     ]
     log = path.read_text(encoding="utf-8")
     # The full lines stay in the run log.
+    assert log.count("Credito *2366") == 1 and log.count("Credito *1111") == 1
     assert "1915 coinciden con los avisos" in log and "Credito *7736: 26 pagos leidos" in log
     assert "Invesbot Abono casa (titular1): 8 informes" in log
 

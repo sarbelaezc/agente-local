@@ -171,8 +171,8 @@ error.
   Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
   sin extraer, extractos omitidos, correos de un remitente sin verificar, movimientos
   que solo están en los extractos, compras del extracto
-  parecidas a otra, un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
-  duplicados, una diferencia de Invesbot, meses que dejaron de estar conciliados y
+  parecidas a otra, un crédito con pagos quitados, cuotas reemplazadas o posibles
+  duplicados (si solo tiene pagos nuevos, su línea sale sin ese prefijo), una diferencia de Invesbot, meses que dejaron de estar conciliados y
   Ollama sin responder al sugerir categorías. El detalle por buzón, carpeta, extracto,
   crédito y plan de Invesbot queda solo en el registro, igual que la comprobación de
   la configuración y el aviso de que se reutiliza un Ollama ya abierto.
@@ -923,6 +923,13 @@ importado) nunca vuelven a importar esas cuotas. Si llega un extracto de un peri
 posterior, su cuota entra desde el extracto. Quita el registro solo cuando el
 crédito esté saldado: mientras siga activo, el extracto muestra solo el último pago
 de cada periodo.
+
+El banco deja de enviar extractos de un crédito saldado. Si el capital de los pagos
+del registro posteriores al último extracto cubre todo su saldo (dentro de 1 peso), el
+panel lo muestra en $0 y como saldado desde el día del último pago. Se recalcula en
+cada importación: si corriges el registro y ya no cubre el saldo, o llega otro extracto,
+vuelve a valer el del banco. Un cambio queda auditado (`credit-settled`). Solo aplica con
+`contrast: capital`; el saldo de un hipotecario incluye intereses y no se deduce así.
 
 ## Unir categorías
 

@@ -51,6 +51,7 @@ from monthly_close.outlook import Candidate, MalformedNotice, OutlookError, Stat
 from monthly_close.server import create_server
 from monthly_close.source_reader import unreadable_id
 from monthly_close.store import Store
+from monthly_close.store_credits import SETTLED_CREDIT
 
 
 def default_data_dir() -> Path:
@@ -942,10 +943,14 @@ def _statement_kinds(report, preferences: Preferences) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class CreditImport:
-    """What one payment register changed; line is the full report for the run log."""
+    """What one payment register changed; line is the full report.
+
+    review counts the changes a person must look at: everything but a new payment.
+    """
     suffix: str
     changes: int
     line: str
+    review: int = 0
 
 
 def import_credit_ledgers(
@@ -967,8 +972,8 @@ def import_credit_ledgers(
             periods = [
                 (row["period_end"], row[column]) for row in db.execute(
                     f"""SELECT period_end, {column} FROM statement_checks WHERE owner=? AND product=?
-                    AND suffix=? AND {column} IS NOT NULL ORDER BY period_end""",
-                    (config.owner, config.product, config.suffix),
+                    AND suffix=? AND {column} IS NOT NULL AND identity NOT LIKE ? ORDER BY period_end""",
+                    (config.owner, config.product, config.suffix, SETTLED_CREDIT + "%"),
                 )
             ]
         if len(periods) < 2:
@@ -988,13 +993,16 @@ def import_credit_ledgers(
             credit_ledger.events(config, payments, category, store.identity_key(config.owner)), config.product,
             first.replace(day=1).isoformat(),
         )
+        # Only a balance of capital can be settled by capital: a mortgage's includes interest.
+        settled = credit_ledger.settled_on(payments, periods[-1]) if config.contrast == "capital" else None
+        store.set_credit_settled(config.owner, config.product, config.suffix, settled)
+        review = result["corrected"] + result["replaced"] + result["possible_duplicates"]
         lines.append(CreditImport(
-            config.suffix,
-            result["imported"] + result["corrected"] + result["replaced"] + result["possible_duplicates"],
+            config.suffix, result["imported"] + review,
             f"Credito *{config.suffix}: {len(payments)} pagos leidos; cuadra con {len(balances) - 1} periodos del banco; "
             f"{result['imported']} nuevos, {result['corrected']} pagos que ya no estan en el registro quitados, "
             f"{result['replaced']} cuotas del extracto reemplazadas, "
-            f"{result['possible_duplicates']} posibles duplicados anotados.",
+            f"{result['possible_duplicates']} posibles duplicados anotados.", review,
         ))
     return lines
 
@@ -1102,16 +1110,19 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
 
 
 def _report_credits(credits: list[CreditImport]) -> None:
-    """One terminal line for the registers without changes; each change asks for attention."""
+    """One terminal line for the registers without changes; only what needs review asks for attention."""
     for credit in credits:
-        detail(credit.line)
+        if not credit.changes:
+            detail(credit.line)
     quiet = [f"*{credit.suffix}" for credit in credits if not credit.changes]
     if quiet:
         joined = quiet[0] if len(quiet) == 1 else ", ".join(quiet[:-1]) + " y " + quiet[-1]
         print(f"{'Credito' if len(quiet) == 1 else 'Creditos'} {joined}: cuadran con el banco; sin cambios.", flush=True)
     for credit in credits:
-        if credit.changes:
+        if credit.review:
             attention(credit.line)
+        elif credit.changes:
+            print(credit.line, flush=True)
 
 
 CASE_SETS = {"synthetic": "sinteticos", "real": "reales", "all": "todos"}

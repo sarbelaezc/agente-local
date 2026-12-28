@@ -174,6 +174,14 @@ def contrast(payments: list[Payment], balances: list[tuple[str, int]]) -> list[s
     return problems
 
 
+def settled_on(payments: list[Payment], last: tuple[str, int]) -> date | None:
+    """Day the payments after the last statement cover its whole balance, or None."""
+    after = [p for p in payments if p.day > date.fromisoformat(last[0])]
+    if not after or abs(sum(p.capital_minor for p in after) - last[1]) >= PERIOD_TOLERANCE_MINOR:
+        return None
+    return max(p.day for p in after)
+
+
 def contrast_payments(payments: list[Payment], paid: list[tuple[str, int]]) -> list[str]:
     """Periods where the register's payments differ from the payments the statement lists.
 
