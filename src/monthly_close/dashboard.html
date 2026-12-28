@@ -530,42 +530,42 @@
           <div class="month-summary" id="month-metrics"></div>
           <div class="grid-2">
             <article class="card">
-              <div class="card-header"><div><h3>Calendario diario</h3><p>Montos personales y familiares decididos</p></div></div>
+              <div class="card-header"><div><h3>Calendario diario</h3><p>Gasto decidido de cada día</p></div></div>
               <div id="calendar" class="calendar" role="group" aria-label="Días del mes; toca un día con gasto para ver sus movimientos"></div>
               <div id="day-detail" class="day-detail" aria-live="polite" hidden></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3 id="category-chart-title">Gasto por categoría</h3><p id="category-chart-note">Parte del gasto personal y familiar del mes</p></div><div id="month-breakdown-switch"></div></div>
+              <div class="card-header"><div><h3 id="category-chart-title">Gasto por categoría</h3><p id="category-chart-note">Parte del gasto del mes</p></div><div id="month-breakdown-switch"></div></div>
               <div id="category-chart" class="chart-wrap"></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3>Acumulado del mes</h3><p>Personal y familiar por día</p></div></div>
+              <div class="card-header"><div><h3>Acumulado del mes</h3><p>Gasto día a día</p></div></div>
               <div id="cumulative-chart" class="chart-wrap"></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3>Distribución por día</h3><p>Importes decididos según el día de la semana</p></div></div>
+              <div class="card-header"><div><h3>Distribución por día</h3><p>Gasto por día de la semana</p></div></div>
               <div id="weekday-chart" class="rank-list"></div>
             </article>
             <article class="card" id="income-card">
-              <div class="card-header"><div><h3>Ingresos por tipo</h3><p>Solo dinero recibido que confirmaste como ingreso</p></div></div>
+              <div class="card-header"><div><h3>Ingresos por tipo</h3><p>Solo los que confirmaste</p></div></div>
               <div id="income-ranking" class="rank-list"></div>
               <div id="income-detail"></div>
             </article>
             <article class="card" id="card-payment-card">
-              <div class="card-header"><div><h3>Pagos por tarjeta</h3><p>Abonos a la deuda leídos del aviso; no suman al gasto</p></div></div>
+              <div class="card-header"><div><h3>Pagos por tarjeta</h3><p>No suman al gasto</p></div></div>
               <div id="card-payment-ranking" class="rank-list"></div>
             </article>
             <article class="card" id="statements-card" hidden>
-              <div class="card-header"><div><h3>Extractos y saldos</h3><p>Conciliación con los extractos del banco y último saldo conocido de inversiones y créditos</p></div></div>
+              <div class="card-header"><div><h3>Extractos y saldos</h3><p>Conciliación con el banco y último saldo de inversiones y créditos</p></div></div>
               <div id="statement-sections"></div>
             </article>
             <article class="card">
-              <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por importe decidido</p></div></div>
+              <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por gasto</p></div></div>
               <div id="merchant-ranking" class="rank-list"></div>
             </article>
           </div>
           <section aria-labelledby="category-details-title">
-            <div class="section-heading"><div><h2 id="category-details-title">Detalle por categoría</h2><p>Abre una categoría para revisar sus movimientos. Los ingresos y los pagos de tarjeta van aparte: no son gasto.</p></div></div>
+            <div class="section-heading"><div><h2 id="category-details-title">Detalle por categoría</h2><p>Abre una categoría para revisar sus movimientos.</p></div></div>
             <div id="category-details"></div>
           </section>
           <section class="card" aria-labelledby="coverage-title" style="margin-top:16px">
@@ -587,22 +587,22 @@
           </div>
           <div id="year-metrics" class="month-summary"></div>
           <article class="card">
-            <div class="card-header"><div><h3>Ingresos y gastos</h3><p>Ingresos confirmados frente al gasto decidido de cada mes. El mes en curso se ve más claro: aún pueden llegar avisos.</p></div></div>
+            <div class="card-header"><div><h3>Ingresos y gastos</h3><p>El mes en curso se ve más claro: aún pueden llegar avisos.</p></div></div>
             <div id="year-income-chart" class="chart-wrap"></div>
           </article>
           <article class="card" id="balances-card" hidden>
-            <div class="card-header"><div><h3>Inversiones y créditos</h3><p>Saldo al cierre de cada mes según el último extracto de cada producto; un mes sin extracto nuevo repite el saldo anterior.</p></div></div>
+            <div class="card-header"><div><h3>Inversiones y créditos</h3><p>Saldo al cierre de cada mes; un mes sin extracto nuevo repite el anterior.</p></div></div>
             <div class="grid-2 balance-grid">
               <section id="investment-balances" class="balance-section"></section>
               <section id="credit-balances" class="balance-section"></section>
             </div>
           </article>
           <article class="card">
-            <div class="card-header"><div><h3 id="year-categories-title">Categorías del año</h3><p id="year-categories-note">Gasto personal y familiar decidido; el porcentaje es sobre el total de categorías.</p></div><div id="year-breakdown-switch"></div></div>
+            <div class="card-header"><div><h3 id="year-categories-title">Categorías del año</h3><p id="year-categories-note">Porcentaje sobre el gasto de todas las categorías.</p></div><div id="year-breakdown-switch"></div></div>
             <div id="year-categories" class="rank-list"></div>
           </article>
           <article class="card">
-            <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por importe decidido en el año</p></div></div>
+            <div class="card-header"><div><h3>Comercios frecuentes</h3><p>Ordenados por gasto</p></div></div>
             <div id="year-merchant-ranking" class="rank-list"></div>
           </article>
           <article class="card">
@@ -611,7 +611,7 @@
             <div id="year-category-legend" class="legend-inline"></div>
           </article>
           <article class="card">
-            <div class="card-header"><div><h3>Resumen por mes</h3><p>Toca un mes para abrirlo; el mes en curso lleva una barra de color. Lo pendiente no suma en el gasto hasta que lo decidas.</p></div></div>
+            <div class="card-header"><div><h3>Resumen por mes</h3><p>Toca un mes para abrirlo. Lo pendiente no suma hasta que lo decidas.</p></div></div>
             <p id="year-coverage-note" class="alert warning" role="note"></p>
             <div id="year-table" class="table-wrap"></div>
           </article>
@@ -1226,12 +1226,12 @@
       // destinations first, then movements, spending, income to confirm and dollars without a rate.
       function pendingNote(destinations, movements, spend, income, unrated) {
         const parts = [
-          `${destinations === 1 ? "Destino" : "Destinos"} por decidir`,
+          destinations === 1 ? "Destino" : "Destinos",
           `${movements} ${movements === 1 ? "movimiento" : "movimientos"}`,
-          `${formatMoney(spend)} en gastos que aún no suman`
+          `${formatMoney(spend)} en gastos`
         ];
-        if (income) parts.push(`${formatMoney(income)} en ingresos por confirmar`);
-        if (unrated) parts.push(`${unrated} ${unrated === 1 ? "compra en USD sin tasa" : "compras en USD sin tasa"}, que no suma${unrated === 1 ? "" : "n"}`);
+        if (income) parts.push(`${formatMoney(income)} en ingresos`);
+        if (unrated) parts.push(`${unrated} ${unrated === 1 ? "compra en USD sin tasa" : "compras en USD sin tasa"}`);
         return parts.join(" · ");
       }
       function pendingCard(pending, pendingIncomes, unrated) {
@@ -1668,8 +1668,7 @@
         const pendingIncomes = inMonth.filter(tx => tx.decision == null && tx.kind === "income");
         const monthDate = new Date(Number(state.month.slice(0, 4)), Number(state.month.slice(5, 7)) - 1, 1);
         const paidBack = thirdParty(inMonth);
-        const gross = sum(decisions);
-        const total = gross - sum(paidBack);
+        const total = sum(decisions) - sum(paidBack);
         const cardPayments = inMonth.filter(tx => tx.kind === "card_payment" && tx.category === "Pago de tarjeta" && tx.decision !== "third_party_payment");
         const between = betweenTransfers(inMonth.filter(tx => hiddenInView(tx) && tx.decision != null));
         const incomeTotal = sum(incomes);
@@ -1678,17 +1677,14 @@
         // Four headline figures; everything that is not spending goes in a slim row below.
         const spend = makeMetric(
           "Gasto del mes", formatMoney(total),
-          paidBack.length ? `Personal + familiar ${formatMoney(gross)} − abonos de terceros ${formatMoney(sum(paidBack))}`
-            : "Total decidido: personal + familiar"
+          paidBack.length ? `Menos ${formatMoney(sum(paidBack))} de abonos de terceros` : ""
         );
         spend.classList.add("hero");
         appendSpendSplit(spend, personal, family);
 
         const income = makeMetric(
           "Ingresos", formatMoney(incomeTotal),
-          pendingIncomes.length
-            ? `${incomes.length} confirmados · ${pendingIncomes.length} por confirmar (${formatMoney(sum(pendingIncomes))})`
-            : `${incomes.length} confirmados`
+          pendingIncomes.length ? `${pendingIncomes.length} por confirmar (${formatMoney(sum(pendingIncomes))})` : ""
         );
         income.classList.add("hero");
         appendIncomeSplit(income, incomes);
@@ -1702,8 +1698,7 @@
         }
         const net = makeMetric(
           "Balance", formatMoney(balance),
-          incomeTotal === 0 && total === 0 ? "Sin ingresos ni gastos decididos"
-            : `${balance >= 0 ? "A favor" : "En contra"} · ingresos confirmados − gasto`
+          incomeTotal === 0 && total === 0 ? "Sin ingresos ni gastos decididos" : ""
         );
         net.classList.add("hero");
         appendCoverageMeter(net, incomeTotal, total);
@@ -1719,12 +1714,12 @@
         // What touches the spending first, then what stays out of it.
         if (cash.length) minor("Retiro en efectivo", formatMoney(sum(cash)), "Ya incluido en el gasto");
         // The money received lives in its own tile; the spending card only shows the subtraction.
-        if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), `${paidBack.length} · restan del gasto`)
+        if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), "Restan del gasto")
           .append(inlineDetail(`Ver ${paidBack.length === 1 ? "el abono" : `los ${paidBack.length} abonos`}`, paidBack));
-        if (cardPayments.length) minor("Pagos a tarjetas", formatMoney(sum(cardPayments)), `${cardPayments.length} · no es gasto`);
+        if (cardPayments.length) minor("Pagos a tarjetas", formatMoney(sum(cardPayments)), "No es gasto");
         if (between.length) minor("Entre titulares", formatMoney(sum(between)), `${between.length} ${between.length === 1 ? "traslado" : "traslados"} · no cuentan en Hogar`);
         if (investments.length || withdrawals.length) {
-          minor("Inversión neta", formatMoney(netInvestments(inMonth)), `${investments.length} aportes − ${withdrawals.length} retiros`);
+          minor("Inversión neta", formatMoney(netInvestments(inMonth)), `${investments.length} ${investments.length === 1 ? "aporte" : "aportes"} − ${withdrawals.length} ${withdrawals.length === 1 ? "retiro" : "retiros"}`);
         }
         balanceStrip(strip);
         $("#month-metrics").replaceChildren(heroes, ...(strip.childElementCount ? [strip] : []));
@@ -2030,7 +2025,7 @@
         const byMedium = state.breakdown === "medium";
         $("#category-chart-title").textContent = byMedium ? "Gasto por medio de pago" : "Gasto por categoría";
         if (!byMedium) {
-          $("#category-chart-note").textContent = "Parte del gasto personal y familiar del mes";
+          $("#category-chart-note").textContent = "Parte del gasto del mes";
           renderDonut(categoryEntries(decisions), categoryColor, openCategoryDetail, "Gasto por categoría");
           return;
         }
@@ -2423,17 +2418,16 @@
         const range = !available.length ? "Sin meses importados"
           : available.length === 1 ? shortMonth(available[0])
             : `${shortMonth(available[0])}–${shortMonth(available[available.length - 1])}`;
-        const moves = personal.length + family.length;
         const spend = makeMetric(
           "Gasto del año", formatMoney(yearSpend),
-          `${range} · ${paidBack.length ? `personal + familiar ${formatMoney(sum(personal) + sum(family))} − abonos de terceros ${formatMoney(sum(paidBack))}` : "personal + familiar"} · ${moves} ${moves === 1 ? "movimiento" : "movimientos"}`
+          range + (paidBack.length ? ` · menos ${formatMoney(sum(paidBack))} de abonos de terceros` : "")
         );
         spend.classList.add("hero");
         appendSpendSplit(spend, personal, family);
         const income = makeMetric(
           "Ingresos del año", formatMoney(yearIncome),
           (incomeMonths
-            ? `Promedio ${formatMoney(Math.round(yearIncome / incomeMonths))} en ${incomeMonths} ${incomeMonths === 1 ? "mes" : "meses"} con ingresos confirmados`
+            ? `Promedio ${formatMoney(Math.round(yearIncome / incomeMonths))} en ${incomeMonths} ${incomeMonths === 1 ? "mes" : "meses"}`
             : "Sin ingresos confirmados")
             + (pendingIncomes.length ? ` · ${pendingIncomes.length} por confirmar (${formatMoney(sum(pendingIncomes))})` : "")
         );
@@ -2442,8 +2436,7 @@
         const balance = yearIncome - yearSpend;
         const net = makeMetric(
           "Balance del año", formatMoney(balance),
-          yearIncome === 0 && yearSpend === 0 ? "Sin ingresos ni gastos decididos"
-            : `${balance >= 0 ? "A favor" : "En contra"} · ingresos confirmados − gasto${pending.length ? ` · sin contar ${formatMoney(sum(pending))} por decidir` : ""}`
+          yearIncome === 0 && yearSpend === 0 ? "Sin ingresos ni gastos decididos" : ""
         );
         net.classList.add("hero");
         appendCoverageMeter(net, yearIncome, yearSpend);
@@ -2457,16 +2450,16 @@
           return chip;
         };
         // The spending first (a row of four), then investments and coverage.
-        if (closed.length) minor("Promedio de gasto", formatMoney(average), `Por mes cerrado · ${closed.length} ${closed.length === 1 ? "mes" : "meses"}`);
+        if (closed.length) minor("Promedio de gasto", formatMoney(average), `${closed.length} ${closed.length === 1 ? "mes cerrado" : "meses cerrados"}`);
         if (highest && bucketTotal(highest) > 0) minor("Mes de mayor gasto", formatMoney(bucketTotal(highest)), capitalize(monthLabel(highest.month)));
         if (cash.length) minor("Retiro en efectivo", formatMoney(sum(cash)), "Ya incluido en el gasto");
         // The money received lives in its own tile; the spending card only shows the subtraction.
-        if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), `${paidBack.length} · restan del gasto`)
+        if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), "Restan del gasto")
           .append(inlineDetail(`Ver ${paidBack.length === 1 ? "el abono" : `los ${paidBack.length} abonos`}`, paidBack));
         if (investments.length || withdrawals.length) {
-          minor("Inversión neta", formatMoney(netInvestments(items)), `${investments.length} aportes − ${withdrawals.length} retiros`);
+          minor("Inversión neta", formatMoney(netInvestments(items)), `${investments.length} ${investments.length === 1 ? "aporte" : "aportes"} − ${withdrawals.length} ${withdrawals.length === 1 ? "retiro" : "retiros"}`);
         }
-        if (withdrawals.length) minor("Retiros de inversión", formatMoney(sum(withdrawals)), "Fuera del gasto");
+        if (withdrawals.length) minor("Retiros de inversión", formatMoney(sum(withdrawals)));
         if (coverage.elapsed) minor("Cobertura", `${coverage.reviewed} de ${coverage.elapsed} ${coverage.elapsed === 1 ? "mes" : "meses"}`, "Revisados o conciliados");
         balanceStrip(strip);
         $("#year-metrics").replaceChildren(heroes, ...(strip.childElementCount ? [strip] : []));
@@ -2510,7 +2503,7 @@
         host.replaceChildren();
         $("#year-categories-title").textContent = byMedium ? "Medios de pago del año" : "Categorías del año";
         $("#year-categories-note").textContent = !byMedium
-          ? "Gasto personal y familiar decidido; el porcentaje es sobre el total de categorías."
+          ? "Porcentaje sobre el gasto de todas las categorías."
           : open ? "Categorías del medio elegido; el porcentaje es sobre su gasto."
             : "Tarjeta o cuenta de cada gasto decidido; toca una para ver sus categorías.";
         if (open) {
