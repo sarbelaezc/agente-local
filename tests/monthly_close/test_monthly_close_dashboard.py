@@ -767,6 +767,21 @@ def test_spending_can_be_seen_by_payment_method(dashboard):
     assert page.evaluate("new URLSearchParams(location.search).get('by')") is None
 
 
+def test_a_settled_credit_stops_counting_as_debt(dashboard):
+    page, store, month, _ = dashboard
+    store.record_statements([{
+        "identity": "credit", "owner": "titular1", "product": "CREDITO", "suffix": "7736", "period_start": month + "-01",
+        "period_end": month + "-05", "movements": 0, "matched": 0, "missing": 0, "balance_minor": 92741900,
+    }], [])
+    store.set_credit_settled("titular1", "CREDITO", "7736", date.fromisoformat(month + "-06"))
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+    section = page.locator("#statement-sections details").filter(has_text="Créditos")
+    assert section.locator("summary strong").inner_text().startswith("0,00")
+    section.locator("summary").click()
+    expect(section).to_contain_text("según tu registro de pagos")
+
+
 def test_a_credit_instalment_shows_how_it_was_paid(dashboard):
     page, store, month, _ = dashboard
     day = month + "-09"

@@ -1770,6 +1770,8 @@
           figure("rendimientos", check.returns_minor)
         ].filter(Boolean).join(" · ");
       }
+      // A credit its payment register paid off: a zero balance without a bank statement.
+      const isSettled = check => String(check.identity).startsWith("ledger-settled:");
       // Conciliation against the notices, as a pill: green when every movement matched,
       // orange when some only came in the statement. Nothing for a statement without movements.
       function conciliationPill(check) {
@@ -1797,6 +1799,7 @@
         let difference = "";
         const figures = investmentFigures(check);
         if (figures) details.push(figures);
+        if (isSettled(check)) details.push(`Saldado el ${formatDate(check.period_end)}, según tu registro de pagos`);
         if (check.product === "INVESBOT" && latestPlanReports.has(check.identity)
           && Number.isSafeInteger(check.expected_contributions_minor) && Number.isSafeInteger(check.recorded_contributions_minor)
           && check.expected_contributions_minor !== check.recorded_contributions_minor) {
@@ -2669,7 +2672,7 @@
             const since = first.period_end < `${state.year}-01-01` ? "en el año" : `desde el ${formatDate(first.period_end)}`;
             row.append(name, el("strong", "", formatMoney(last.balance_minor, "COP")),
               el("span", "statement-detail"));
-            row.lastChild.append(balanceChange(last.balance_minor - first.balance_minor, upIsGood, true), ` ${since} · al ${formatDate(last.period_end)}`);
+            row.lastChild.append(balanceChange(last.balance_minor - first.balance_minor, upIsGood, true), ` ${since} · ${isSettled(last) ? "saldado el" : "al"} ${formatDate(last.period_end)}`);
             // Its arrival is the hollow point of the total: say so where the product is.
             if (arrivals.has(key)) row.append(el("span", "balance-note", `Se suma al total desde ${monthLabel(arrivals.get(key))}; ese salto no es dinero que entró.`));
             row.addEventListener("click", () => {

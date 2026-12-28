@@ -171,8 +171,8 @@ error.
   Lo que pide revisar sale siempre en la terminal con el prefijo «Atencion:»: avisos
   sin extraer, extractos omitidos, correos de un remitente sin verificar, movimientos
   que solo están en los extractos, compras del extracto
-  parecidas a otra, un crédito con pagos nuevos, quitados, cuotas reemplazadas o posibles
-  duplicados, una diferencia de Invesbot, meses que dejaron de estar conciliados y
+  parecidas a otra, un crédito con pagos quitados, cuotas reemplazadas o posibles
+  duplicados (si solo tiene pagos nuevos, su línea sale sin ese prefijo), una diferencia de Invesbot, meses que dejaron de estar conciliados y
   Ollama sin responder al sugerir categorías. El detalle por buzón, carpeta, extracto,
   crédito y plan de Invesbot queda solo en el registro, igual que la comprobación de
   la configuración y el aviso de que se reutiliza un Ollama ya abierto.
@@ -924,6 +924,13 @@ posterior, su cuota entra desde el extracto. Quita el registro solo cuando el
 crédito esté saldado: mientras siga activo, el extracto muestra solo el último pago
 de cada periodo.
 
+El banco deja de enviar extractos de un crédito saldado. Si el capital de los pagos
+del registro posteriores al último extracto cubre todo su saldo (dentro de 1 peso), el
+panel lo muestra en $0 y como saldado desde el día del último pago. Se recalcula en
+cada importación: si corriges el registro y ya no cubre el saldo, o llega otro extracto,
+vuelve a valer el del banco. Un cambio queda auditado (`credit-settled`). Solo aplica con
+`contrast: capital`; el saldo de un hipotecario incluye intereses y no se deduce así.
+
 ## Unir categorías
 
 ```powershell
@@ -1526,6 +1533,8 @@ archivos de la carpeta nunca se tocan.
   - Un aviso demasiado largo pasa a revisión como `length`.
   - Con qwen2.5:7b el orden y el énfasis de las reglas del prompt pesan: una
     reescritura completa empeoraba, así que se cambia de a una regla y se mide.
+- Sesión vencida del Gmail del titular 2 (2026-12-23): `import` abrió el inicio de sesión
+  de Google, la renovó y siguió con la lectura.
 - Comparación de modelos (2026-12-09), con los mismos casos y antes de leer quien
   paga de la frase del banco: qwen2.5:7b (24/27 y 22/30) superó a gemma3:12b,
   qwen2.5:14b, qwen3.5:9b, llama3.1:8b, phi4:14b y qwen3.5:4b, y está entre los
@@ -1678,7 +1687,6 @@ archivos de la carpeta nunca se tocan.
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
-- Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
 - Titulares declarados en `monthly_close.owners` sobre la base real: verificados solo
   con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy

@@ -220,6 +220,7 @@ def test_the_scheduled_close_opens_the_google_sign_in_and_waits(tmp_path, monkey
     )]
     output = capsys.readouterr().out
     assert "se espera 15 minutos a que Titular dos inicie sesion" in output and "Sesion de Google renovada" in output
+    assert "persona@example.test" not in output  # the run log keeps no address
 
 
 def test_the_scheduled_close_needs_the_mailbox_address_to_ask_for_a_sign_in(tmp_path, monkeypatch):
@@ -286,6 +287,19 @@ def test_sign_in_waits_only_the_given_time(tmp_path, monkeypatch):
     with pytest.raises(gmail_client.GmailSessionError, match="a tiempo"):
         gmail_client.interactive_login(tmp_path / "secret.json", tmp_path / "token.json", timeout_seconds=900)
     assert flow.kwargs["timeout_seconds"] == 900 and not (tmp_path / "token.json").exists()
+
+
+def test_the_google_sign_in_link_never_reaches_the_run_log(tmp_path, monkeypatch, capsys):
+    (tmp_path / "secret.json").write_text("{}", encoding="utf-8")
+    flow = fake_google(monkeypatch, "ok")
+    monkeypatch.setattr(flow, "run_local_server", lambda self, **kwargs: (
+        print(kwargs["authorization_prompt_message"].format(url="https://accounts.example.test")), FakeCredentials())[1])
+    with run_log.run_log(tmp_path, "scan") as path:
+        gmail_client.interactive_login(tmp_path / "secret.json", tmp_path / "token.json")
+        print("sigue en el registro")
+    assert "https://accounts.example.test" in capsys.readouterr().out
+    log = path.read_text(encoding="utf-8")
+    assert "accounts.example.test" not in log and "sigue en el registro" in log
 
 
 def test_a_sign_in_with_another_google_account_is_never_saved(tmp_path, monkeypatch):
