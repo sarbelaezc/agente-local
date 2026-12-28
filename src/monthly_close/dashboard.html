@@ -1724,7 +1724,7 @@
         if (cardPayments.length) minor("Pagos a tarjetas", formatMoney(sum(cardPayments)), `${cardPayments.length} · no es gasto`);
         if (between.length) minor("Entre titulares", formatMoney(sum(between)), `${between.length} ${between.length === 1 ? "traslado" : "traslados"} · no cuentan en Hogar`);
         if (investments.length || withdrawals.length) {
-          minor("Inversiones", formatMoney(netInvestments(inMonth)), `${investments.length} aportes − ${withdrawals.length} retiros · neto, no saldo · fuera del gasto`);
+          minor("Inversión neta", formatMoney(netInvestments(inMonth)), `${investments.length} aportes − ${withdrawals.length} retiros`);
         }
         balanceStrip(strip);
         $("#month-metrics").replaceChildren(heroes, ...(strip.childElementCount ? [strip] : []));
@@ -2464,7 +2464,7 @@
         if (paidBack.length) minor("Abonos de terceros", formatMoney(sum(paidBack)), `${paidBack.length} · restan del gasto`)
           .append(inlineDetail(`Ver ${paidBack.length === 1 ? "el abono" : `los ${paidBack.length} abonos`}`, paidBack));
         if (investments.length || withdrawals.length) {
-          minor("Inversión neta", formatMoney(netInvestments(items)), `${investments.length} aportes − ${withdrawals.length} retiros · neto, no saldo · fuera del gasto`);
+          minor("Inversión neta", formatMoney(netInvestments(items)), `${investments.length} aportes − ${withdrawals.length} retiros`);
         }
         if (withdrawals.length) minor("Retiros de inversión", formatMoney(sum(withdrawals)), "Fuera del gasto");
         if (coverage.elapsed) minor("Cobertura", `${coverage.reviewed} de ${coverage.elapsed} ${coverage.elapsed === 1 ? "mes" : "meses"}`, "Revisados o conciliados");
