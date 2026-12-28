@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import sys
 import traceback
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator, TextIO
@@ -59,6 +59,12 @@ def console(text: str) -> None:
     """Show a line on the terminal only: a secret such as a pairing code never reaches the log."""
     err = sys.stderr
     print(text, file=err._stream if isinstance(err, _Tee) else err, flush=True)
+
+
+def terminal_only() -> AbstractContextManager:
+    """While open, what a library prints reaches the terminal only, never the log."""
+    out = sys.stdout
+    return redirect_stdout(out._stream) if isinstance(out, _Tee) else nullcontext()
 
 
 def report_stop(exc: BaseException, packages: set[str]) -> None:

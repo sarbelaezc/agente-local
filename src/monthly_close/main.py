@@ -247,11 +247,11 @@ def check_sessions(data_dir: Path, boxes: list[Mailbox], relogin_minutes: int | 
                 f"en el navegador; se espera {relogin_minutes} minutos a que {OWNERS[box.owner]} inicie sesion.",
                 flush=True,
             )
-            account = gmail_client.interactive_login(
+            gmail_client.interactive_login(
                 data_dir / box.client_secrets, data_dir / box.token_cache,
                 timeout_seconds=relogin_minutes * 60, expected=box.address,
             )
-            print(f"Sesion de Google renovada para {account} (buzon {box.name}).", flush=True)
+            print(f"Sesion de Google renovada (buzon {box.name}).", flush=True)
 
 
 def scan(
@@ -1179,7 +1179,7 @@ def run(args: argparse.Namespace) -> None:
             # stderr: the launcher hides this command's output but shows its errors.
             print(missing.message, file=sys.stderr)
             raise SystemExit(1)
-        print("Paso 0, remitentes y configuración presentes. El buzón aún requiere validación real.")
+        print("Paso 0, remitentes y configuración presentes; buzones verificados.")
         return
     if args.command == "evaluate-model":
         # Before opening the store: the evaluation only reads and must never migrate or create it.

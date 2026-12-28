@@ -1533,6 +1533,8 @@ archivos de la carpeta nunca se tocan.
   - Un aviso demasiado largo pasa a revisión como `length`.
   - Con qwen2.5:7b el orden y el énfasis de las reglas del prompt pesan: una
     reescritura completa empeoraba, así que se cambia de a una regla y se mide.
+- Sesión vencida del Gmail del titular 2 (2026-12-23): `import` abrió el inicio de sesión
+  de Google, la renovó y siguió con la lectura.
 - Comparación de modelos (2026-12-09), con los mismos casos y antes de leer quien
   paga de la frase del banco: qwen2.5:7b (24/27 y 22/30) superó a gemma3:12b,
   qwen2.5:14b, qwen3.5:9b, llama3.1:8b, phi4:14b y qwen3.5:4b, y está entre los
@@ -1685,7 +1687,6 @@ archivos de la carpeta nunca se tocan.
   datos reales; las pruebas sintéticas no modifican la base personal.
 - Gasto por medio de pago y número de la tarjeta de cada movimiento: comprobarlos
   con los avisos y extractos reales.
-- Renovar con datos reales, desde `import`, la sesión vencida del Gmail del titular 2.
 - Titulares declarados en `monthly_close.owners` sobre la base real: verificados solo
   con pruebas sintéticas.
 - Invesbot: el informe de octubre, que dirá si los avisos «tomaremos» de ese mes, hoy

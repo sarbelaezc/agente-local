@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 from typing import Callable
 
+from shared.run_log import terminal_only
+
 READONLY = "https://www.googleapis.com/auth/gmail.readonly"
 MODIFY = "https://www.googleapis.com/auth/gmail.modify"
 
@@ -98,11 +100,12 @@ def sign_in(client_secrets: Path, scope: str, timeout_seconds: int | None = None
         )
     flow = flow_type.from_client_secrets_file(str(client_secrets), [scope])
     try:
-        credentials = flow.run_local_server(
-            host="localhost", port=0, open_browser=True, timeout_seconds=timeout_seconds,
-            authorization_prompt_message="Abre este enlace si el navegador no se abrió: {url}",
-            success_message="Sesión de Google guardada. Puedes cerrar esta pestaña.",
-        )
+        with terminal_only():  # the sign-in link stays out of the run log
+            credentials = flow.run_local_server(
+                host="localhost", port=0, open_browser=True, timeout_seconds=timeout_seconds,
+                authorization_prompt_message="Abre este enlace si el navegador no se abrió: {url}",
+                success_message="Sesión de Google guardada. Puedes cerrar esta pestaña.",
+            )
     except timeout_error as exc:
         raise GoogleSessionError("Nadie inició sesión en Google a tiempo; la sesión sigue vencida.") from exc
     _only_scope(credentials, scope)
