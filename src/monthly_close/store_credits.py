@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import date, datetime, timezone
 
 from monthly_close.domain import DUPLICATE_NOTE, INCOME_CATEGORIES, owner_id
 
 # A corrected payment of a credit register is looked for this many days around the old one,
 # less than a fortnight so it never reaches the next instalment.
 CORRECTION_DAYS = 10
+# Identity prefix of the zero balance the register gives a paid-off credit: the bank sends
+# no more statements of it, so its last balance would count as debt forever.
+SETTLED_CREDIT = "ledger-settled:"
 
 
 class CreditLedgerMixin:
@@ -30,6 +34,24 @@ class CreditLedgerMixin:
                 key = (row["owner"], product, suffix)
                 ends[key] = max(ends.get(key, ""), row["last"])
         return ends
+
+    def set_credit_settled(self, owner: str, product: str, suffix: str, day: date | None) -> None:
+        """Keep the zero balance of a credit its register paid off on day; None removes it."""
+        owner = owner_id(owner)
+        identity = f"{SETTLED_CREDIT}{owner}:{product}:{suffix}"
+        wanted = day.isoformat() if day else None
+        with self.connect() as db:
+            known = db.execute("SELECT period_end FROM statement_checks WHERE identity=?", (identity,)).fetchone()
+            if (known["period_end"] if known else None) == wanted:
+                return
+            db.execute("DELETE FROM statement_checks WHERE identity=?", (identity,))
+            if wanted:
+                db.execute(
+                    """INSERT INTO statement_checks (identity,owner,product,suffix,period_start,period_end,
+                    movements,matched,missing,balance_minor,checked_at) VALUES (?,?,?,?,?,?,0,0,0,0,?)""",
+                    (identity, owner, product, suffix, wanted, wanted, datetime.now(timezone.utc).isoformat()),
+                )
+            self._audit(db, "credit-settled", identity, wanted or "removed")
 
     def set_payroll_deduction(self, owner: str, suffix: str) -> int:
         """Register a credit whose instalments are deducted from the member's payroll.
