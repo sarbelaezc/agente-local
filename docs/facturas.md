@@ -252,8 +252,8 @@ si ningún dispositivo consulta el panel durante 90 segundos.
 
 - **XML primero.** El XML (UBL de la DIAN) es la fuente preferida. Un PDF que es la
   representación gráfica de un XML (mismo nombre sin extensión, el nombre del XML
-  con el prefijo `ad` del documento adjunto de la DIAN, como `adfv….xml` y
-  `fv….pdf`, o el número de la factura en el nombre del PDF, emparejados uno a
+  con el prefijo `ad` del documento adjunto de la DIAN, como `adfv….xml` o
+  `ad….xml` junto a `fv….pdf`, o el número de la factura en el nombre del PDF, emparejados uno a
   uno) no se analiza, dentro de un
   ZIP o suelto en el correo. Un PDF sin pareja inequívoca se analiza siempre.
 - **Contenedores sin factura.** Algunos proveedores envían un `AttachedDocument`
