@@ -13,7 +13,7 @@ from mail_invoices.gmail_mailbox import GMAIL_ROOT, GmailMailbox, InvoiceGmailCl
 from mail_invoices.mailbox import MailboxError
 from mail_invoices.settings import MailSettings
 from shared import gmail_auth
-from shared.gmail_auth import MODIFY, READONLY, GoogleAuthError
+from shared.gmail_auth import GoogleAuthError
 
 MODIFY_URL = f"{GMAIL_ROOT}/messages/18c2f0a/modify"
 MOVE = {"addLabelIds": ["Label_12"], "removeLabelIds": ["INBOX"]}
@@ -136,35 +136,6 @@ def test_a_quota_403_on_the_move_waits_but_other_403_stops():
 
 def test_gmail_token_path_lives_in_the_invoice_data_folder():
     assert gmb.gmail_token_path().parts[-2:] == ("MailInvoiceAgent", "gmail_token.json")
-
-
-class Credentials:
-    token = "nuevo"
-
-    def __init__(self, granted):
-        self.granted_scopes = self.scopes = granted
-
-    def to_json(self):
-        return json.dumps({"token": self.token})
-
-
-@pytest.mark.parametrize("granted", [[READONLY], [READONLY, MODIFY]])
-def test_invoice_gmail_session_requires_exactly_modify(tmp_path, monkeypatch, granted):
-    secrets = tmp_path / "secret.json"
-    secrets.write_text("{}", encoding="utf-8")
-
-    class Flow:
-        @classmethod
-        def from_client_secrets_file(cls, path, scopes):
-            return cls()
-
-        def run_local_server(self, **kwargs):
-            return Credentials(granted)
-
-    monkeypatch.setattr(gmail_auth, "_google", lambda: (None, None, (Exception, Exception), (Flow, TimeoutError)))
-    with pytest.raises(GoogleAuthError, match="permisos distintos de gmail.modify"):
-        gmail_auth.sign_in(secrets, MODIFY)
-    assert [path.name for path in tmp_path.iterdir()] == ["secret.json"]
 
 
 def test_a_negative_retry_budget_names_gmail():

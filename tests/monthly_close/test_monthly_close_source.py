@@ -249,27 +249,20 @@ def _replace_header(raw: str, name: str, value: str | None) -> str:
     return "\n".join(lines)
 
 
+BODY = "Compraste en Tienda $ 1.234,56."
+
+
 @pytest.mark.parametrize("raw,error", [
     ("", "ausente o demasiado grande"),
     ("x" * 3_000_000, "ausente o demasiado grande"),
     (_replace_header(source(), "Received", None), "Falta la fecha de recepcion"),
     (_replace_header(source(), "Received", "from x by y; ayer"), "Fecha RFC no reconocida"),
-])
-def test_a_source_with_missing_or_invalid_headers_stops(raw, error):
-    with pytest.raises(OutlookError, match=error):
-        parse_source(raw, CANDIDATE, "outlook.live.com")
-
-
-BODY = "Compraste en Tienda $ 1.234,56."
-
-
-@pytest.mark.parametrize("raw,error", [
     (_replace_header(source(), "Subject", ""), "Asunto ausente o no valido"),
     (_replace_header(source(), "Subject", "x" * 301), "Asunto ausente o no valido"),
     (source().replace(BODY, "   ", 1), "Texto del aviso vacio o demasiado largo"),
     (source().replace(BODY, "x " * 20_001, 1), "Texto del aviso vacio o demasiado largo"),
 ])
-def test_a_source_with_an_empty_or_too_long_subject_or_text_stops(raw, error):
+def test_a_source_with_missing_or_invalid_content_stops(raw, error):
     with pytest.raises(OutlookError, match=error):
         parse_source(raw, CANDIDATE, "outlook.live.com")
 

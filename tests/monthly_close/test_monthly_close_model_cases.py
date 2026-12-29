@@ -35,6 +35,11 @@ def _case(**changes) -> str:
 
 
 @pytest.mark.parametrize("broken", [
+    "{no json CUERPO",
+    '{"id": "x", "body": "CUERPO"}',
+    _case(confirmed="si"),
+    _case(expected={"outcome": "otro", "events": []}),
+    _case(expected={"outcome": "queued", "events": []}),
     _case(id=7),
     _case(origin="otro"),
     _case(extra="x"),
@@ -55,7 +60,7 @@ def _case(**changes) -> str:
     _case(context={"known_credits": ["x"]}),
     _case(context={"card_accounts": {"4321": 1}}),
 ])
-def test_every_malformed_field_names_the_file(tmp_path, broken):
+def test_a_broken_case_names_its_file_without_the_body(tmp_path, broken):
     (tmp_path / "roto.json").write_text(broken, encoding="utf-8")
     with pytest.raises(CaseError, match="roto.json") as error:
         load_cases(tmp_path)
@@ -78,20 +83,6 @@ def test_a_case_overrides_the_shared_context_key_by_key(tmp_path):
     context = load_cases(tmp_path)[0].context
     assert context.preferences == {"currency": "USD", "timezone": "America/Bogota"}
     assert context.own_accounts == ["2222"]
-
-
-@pytest.mark.parametrize("broken", [
-    "{no json CUERPO",
-    '{"id": "x", "body": "CUERPO"}',
-    _case(confirmed="si"),
-    _case(expected={"outcome": "otro", "events": []}),
-    _case(expected={"outcome": "queued", "events": []}),
-])
-def test_a_broken_case_names_its_file_without_the_body(tmp_path, broken):
-    (tmp_path / "roto.json").write_text(broken, encoding="utf-8")
-    with pytest.raises(CaseError, match="roto.json") as error:
-        load_cases(tmp_path)
-    assert "CUERPO" not in str(error.value)
 
 
 def test_a_missing_folder_has_no_cases(tmp_path):

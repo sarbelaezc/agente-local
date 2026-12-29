@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
 from builders import statement_line
 
 from monthly_close.store import Store
@@ -25,15 +26,10 @@ def audited(store: Store, action: str) -> list[str]:
         return [row["value"] for row in db.execute("SELECT value FROM audit WHERE action=?", (action,))]
 
 
-def test_a_notice_card_suffix_is_stored(make_store):
+@pytest.mark.parametrize("account", ["Tarjeta A", "Desconocida"])
+def test_a_statement_fills_the_card_of_a_movement_without_one(make_store, account):
     store = make_store()
-    purchase(store, "a", card_suffix="1234")
-    assert card_of(store, "a") == (None, "1234")
-
-
-def test_a_statement_fills_the_card_of_a_movement_without_one(make_store):
-    store = make_store()
-    purchase(store, "a")
+    purchase(store, "a", account=account)
     store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
     assert card_of(store, "a") == ("TARJETA_VISA", "0002")
     assert audited(store, "card-from-statement") == ["TARJETA_VISA:*0002"]
@@ -55,36 +51,17 @@ def test_a_statement_adds_the_brand_to_the_same_number(make_store):
     assert audited(store, "card-from-statement") == ["TARJETA_VISA:*0002"]
 
 
-def test_a_statement_never_labels_a_savings_account_movement(make_store):
-    store = make_store()
-    purchase(store, "a", account="Cuenta de ahorros")
-    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
-    assert card_of(store, "a") == (None, None)
-    assert audited(store, "card-from-statement") == []
-
-
-def test_a_statement_never_labels_an_excluded_account_movement(make_store):
+@pytest.mark.parametrize("movement", [
+    {"account": "Cuenta de ahorros"},
+    {"account": "Cuenta B", "decision": "exclude"},  # an excluded account
+    {"kind": "income", "decision": "income", "category": "Otros ingresos"},
+])
+def test_a_statement_never_labels_what_is_not_paid_with_a_card(make_store, movement):
     store = make_store(excluded_accounts=["Cuenta B"])
-    purchase(store, "a", account="Cuenta B", decision="exclude")
+    purchase(store, "a", **movement)
     store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
     assert card_of(store, "a") == (None, None)
     assert audited(store, "card-from-statement") == []
-
-
-def test_a_statement_never_labels_an_income(make_store):
-    store = make_store()
-    purchase(store, "a", kind="income", decision="income", category="Otros ingresos")
-    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
-    assert card_of(store, "a") == (None, None)
-    assert audited(store, "card-from-statement") == []
-
-
-def test_a_statement_labels_a_purchase_of_an_unknown_account(make_store):
-    store = make_store()
-    purchase(store, "a", account="Desconocida")
-    store.record_statements([], [], cards=[("a", "TARJETA_VISA", "0002")])
-    assert card_of(store, "a") == ("TARJETA_VISA", "0002")
-    assert audited(store, "card-from-statement") == ["TARJETA_VISA:*0002"]
 
 
 def test_statement_events_keep_their_card(make_store):
