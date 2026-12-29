@@ -13,6 +13,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter, range_boundaries
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
@@ -163,6 +164,21 @@ def _place(sheet: Worksheet, invoice: ReviewedInvoice) -> tuple[RecordResult, st
     amount_format = _previous_amount_format(sheet, row)
     sheet.cell(row, 5).number_format = amount_format
     return RecordResult(invoice.number, row, True), amount_format
+
+
+def _extend_filter(sheet: Worksheet) -> None:
+    """Make the filter over the headers cover every invoice row, number column included.
+
+    Excel sorts only the filter's range: a column left out stays in place and its numbers
+    end up beside other invoices. The remembered sort had the old range, so it is dropped.
+    """
+    if not sheet.auto_filter.ref:
+        return
+    left, top, right, bottom = range_boundaries(sheet.auto_filter.ref)
+    wanted = f"{get_column_letter(left)}{top}:{get_column_letter(max(right, 6))}{max(bottom, sheet.max_row)}"
+    if top == 2 and wanted != sheet.auto_filter.ref:
+        sheet.auto_filter.ref = wanted
+        sheet.auto_filter.sortState = None
 
 
 class InvoiceWorkbook:
@@ -320,6 +336,7 @@ class InvoiceWorkbook:
                 if amount_format is not None:
                     expected_formats[result.row] = amount_format
                 results.append(result)
+            _extend_filter(sheet)
             with tempfile.NamedTemporaryFile(
                 suffix=".xlsx", prefix=".invoices-", dir=self.path.parent, delete=False
             ) as stream:
