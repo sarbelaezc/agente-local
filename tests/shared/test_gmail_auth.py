@@ -43,11 +43,12 @@ def fake_flow(monkeypatch, credentials):
     return Flow
 
 
-def test_sign_in_refuses_a_session_with_other_scopes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("granted", [[READONLY], [READONLY, MODIFY]])
+def test_sign_in_refuses_a_session_with_other_scopes(tmp_path, monkeypatch, granted):
     secrets = tmp_path / "secret.json"
     secrets.write_text("{}", encoding="utf-8")
-    fake_flow(monkeypatch, Credentials([READONLY, MODIFY]))
-    with pytest.raises(GoogleAuthError, match="gmail.modify"):
+    fake_flow(monkeypatch, Credentials(granted))
+    with pytest.raises(GoogleAuthError, match="permisos distintos de gmail.modify"):
         gmail_auth.sign_in(secrets, MODIFY)
     assert [path.name for path in tmp_path.iterdir()] == ["secret.json"]
 

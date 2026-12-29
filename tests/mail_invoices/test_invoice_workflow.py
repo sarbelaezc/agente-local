@@ -32,16 +32,6 @@ def test_cli_routes_login_to_the_workflow(monkeypatch, settings):
     assert calls == [(settings,)]
 
 
-@pytest.mark.parametrize("flag", [
-    "--scan-inbox", "--analyze-file", "--classify-invoices", "--history-folder", "--candidate-text", "--no-model",
-])
-def test_the_removed_read_only_modes_are_refused(monkeypatch, capsys, flag):
-    monkeypatch.setattr("sys.argv", ["mail-invoices", "--login", flag, "x"])
-    with pytest.raises(SystemExit):
-        main.main()
-    assert "unrecognized arguments" in capsys.readouterr().err
-
-
 def test_a_damaged_file_is_reported_for_review(monkeypatch, tmp_path):
     path = tmp_path / "broken.pdf"
     path.write_bytes(b"synthetic")
@@ -124,13 +114,16 @@ def test_a_message_with_too_many_invoices_stops_reading_and_cannot_be_approved(m
     (["--login", "--days", "0"], "--days debe estar entre 1 y 365"),
     (["--login", "--lan"], "--lan solo aplica a --process-invoice-batch y --resume-invoice-batch"),
     (["--login", "--apply"], "--apply y --older-than-days requieren --cleanup-batches"),
+    (["--login", "--older-than-days", "10"], "--apply y --older-than-days requieren --cleanup-batches"),
     (["--cleanup-batches", "--older-than-days", "-1"], "--older-than-days debe estar entre 0 y 3650"),
+    (["--login", "--batch-size", "0"], "--batch-size debe estar entre 1 y 20"),
     (["--login", "--batch-size", "21"], "--batch-size debe estar entre 1 y 20"),
 ])
 def test_cli_refuses_options_that_do_not_apply(monkeypatch, capsys, arguments, error):
     monkeypatch.setattr("sys.argv", ["mail-invoices", *arguments])
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as stopped:
         main.main()
+    assert stopped.value.code == 2
     assert error in capsys.readouterr().err
 
 

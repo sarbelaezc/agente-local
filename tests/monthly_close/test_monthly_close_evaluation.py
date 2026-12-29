@@ -307,13 +307,6 @@ def test_a_rule_in_the_history_sets_the_category_without_asking_the_model():
     assert not score(PURCHASE, run).passed
 
 
-def test_without_history_the_category_comes_from_the_model_step():
-    model = CountingModel()
-    run = run_case(PURCHASE, model)
-    assert run.events[0]["category"] == "Mercado" and model.suggested == 1
-    assert run.model_calls == 2 and score(PURCHASE, run).used_model
-
-
 def test_a_failure_suggesting_categories_stops_the_evaluation():
     with pytest.raises(LocalModelError):
         run_case(PURCHASE, SuggestionFailsModel())

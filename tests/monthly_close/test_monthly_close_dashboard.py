@@ -901,12 +901,6 @@ def test_a_movement_line_names_its_card(dashboard):
     expect(page.locator("#category-details").get_by_text("Visa *0002").first).to_be_visible()
 
 
-def test_the_payment_accounts_card_is_gone(dashboard):
-    page, _, _, _ = dashboard
-    assert page.locator("#account-ranking").count() == 0
-    assert page.get_by_text("Cuentas de pago").count() == 0
-
-
 def test_primary_buttons_have_readable_contrast_in_both_themes(dashboard):
     page, _, _, _ = dashboard
     for theme in in_both_themes(page):

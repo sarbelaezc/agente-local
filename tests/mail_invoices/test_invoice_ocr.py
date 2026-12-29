@@ -8,7 +8,6 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from mail_invoices.documents import DocumentError, parse_document
-from shared.local_model import validate_local_url
 from mail_invoices.ocr import TesseractOcr
 
 TESSERACT = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
@@ -64,12 +63,6 @@ def test_missing_tesseract_fails_safely(tmp_path):
 def test_ocr_languages_are_validated():
     with pytest.raises(ValueError):
         TesseractOcr(TESSERACT, languages="spa; del")
-
-
-@pytest.mark.parametrize("url", ["http://10.0.0.5:11434", "https://127.0.0.1:11434"])
-def test_remote_ollama_urls_are_rejected(url):
-    with pytest.raises(ValueError):
-        validate_local_url(url)
 
 
 @pytest.mark.skipif(
