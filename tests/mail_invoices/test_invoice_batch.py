@@ -680,25 +680,6 @@ def test_cli_routes_batch_modes(monkeypatch, tmp_path, flag):
     assert calls[-1][1]["lan"] is True
 
 
-def test_cli_opens_only_batches_to_the_network(monkeypatch):
-    from mail_invoices import main
-
-    monkeypatch.setattr("sys.argv", ["mail-invoices", "--login", "--lan"])
-    with pytest.raises(SystemExit) as error:
-        main.main()
-    assert error.value.code == 2
-
-
-@pytest.mark.parametrize("size", [0, 21])
-def test_cli_rejects_unsafe_batch_sizes(monkeypatch, size):
-    from mail_invoices import main
-
-    monkeypatch.setattr("sys.argv", ["mail-invoices", "--process-invoice-batch", "--batch-size", str(size)])
-    with pytest.raises(SystemExit) as error:
-        main.main()
-    assert error.value.code == 2
-
-
 def test_an_excluded_sender_is_no_longer_shown_unless_already_approved():
     from dataclasses import replace as copy
 

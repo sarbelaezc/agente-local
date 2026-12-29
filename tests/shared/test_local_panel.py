@@ -114,6 +114,17 @@ def test_an_oversized_body_is_dropped_within_a_bound_and_ends_the_connection(len
     assert handler.close_connection is True and handler.rfile.tell() == read
 
 
+def test_a_refused_body_is_read_before_answering():
+    # Unread data makes Windows reset the connection: the client would not see the refusal.
+    import io
+
+    handler, answers = _handler(object(), {"Content-Length": "50"}), []
+    handler.max_body, handler.rfile = 100, io.BytesIO(b"x" * 50)
+    handler.json_response = lambda status, value: answers.append((status, handler.rfile.tell()))
+    handler.refuse(403, {})
+    assert answers == [(403, 50)] and handler.close_connection is True
+
+
 def test_a_handler_outside_an_http_server_accepts_no_host_or_origin():
     handler = _handler(object(), {"Host": "127.0.0.1:1", "Origin": "http://127.0.0.1:1"})
     assert handler.valid_host() is False and handler.valid_origin() is False

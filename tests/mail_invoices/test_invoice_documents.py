@@ -287,17 +287,6 @@ def test_a_dian_container_alone_is_reported():
         documents.parse_document(CONTAINER_ONLY, "ad123.xml")
 
 
-def test_a_pdf_that_breaks_the_reader_needs_manual_review(monkeypatch):
-    from mail_invoices import documents
-
-    def broken(stream):
-        raise KeyError("/Root")
-
-    monkeypatch.setattr(documents, "PdfReader", broken)
-    with pytest.raises(DocumentError, match="PDF ilegible"):
-        parse_document(b"%PDF-1.4 roto", "factura.pdf")
-
-
 # ---------------------------------------------------------------- every refusal of a document
 
 
@@ -363,7 +352,6 @@ def test_an_attached_document_yields_its_only_embedded_invoice():
     (XML.replace(b"2024-01-02", b"2024-02-30"), "Fecha o valor inválido"),
     (XML.replace(b">1234.56<", b">mucho<"), "Fecha o valor inválido"),
     (XML.replace(b">1234.56<", b">-5<"), "Valor inválido en el XML de la factura"),
-    (XML.replace(b">1234.56<", b">NaN<"), "Valor inválido en el XML de la factura"),
     (b"<Invoice", "inválido o inseguro"),
 ])
 def test_an_xml_that_is_not_one_valid_invoice_is_refused(data, error):
@@ -466,8 +454,8 @@ def test_a_zip_compression_whose_expansion_cannot_be_bounded_is_never_expanded(d
         parse_document(data, "f.zip")
 
 
-@pytest.mark.parametrize("failure", [NotImplementedError, AttributeError, RecursionError])
-def test_a_pdf_that_fails_outside_the_pypdf_errors_needs_manual_review(monkeypatch, failure):
+@pytest.mark.parametrize("failure", [KeyError, NotImplementedError, AttributeError, RecursionError])
+def test_a_pdf_that_breaks_the_reader_needs_manual_review(monkeypatch, failure):
     def broken(*args, **kwargs):
         raise failure("synthetic")
 

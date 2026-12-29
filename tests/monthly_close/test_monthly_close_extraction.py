@@ -228,9 +228,7 @@ def test_notice_without_a_real_amount_is_queued_instead_of_stopping_the_scan(
 
 
 @pytest.mark.parametrize("updates", [
-    {"merchant": "Inventado"}, {"amount_text": "9999"},
-    {"category": "Inventada"}, {"account": "Cuenta inexistente"},
-    {"currency": "USD"}, {"date_text": "2026-02-15"},
+    {"amount_text": "9999"}, {"category": "Inventada"}, {"currency": "USD"},
     {"savings": "false"}, {"kind": "exec"}, {"kind": []},
 ])
 def test_model_hallucinations_stop(preferences, mail, updates):

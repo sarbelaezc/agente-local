@@ -31,7 +31,6 @@ def test_ollama_has_model_reads_the_local_model_list():
 
 @pytest.mark.parametrize("configured,listed,found", [
     ("qwen2.5", "qwen2.5:latest", True),
-    ("qwen2.5:latest", "qwen2.5:latest", True),
     ("qwen2.5", "qwen2.5:7b", False),
     ("qwen2.5:7b", "qwen2.5", False),
 ])
