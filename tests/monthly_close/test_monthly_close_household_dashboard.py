@@ -363,7 +363,7 @@ def test_destination_card_decides_every_pending_payment_with_audit(household):
     page, store, _ = household
     page.locator("#tab-decisions").click()
     summary = page.locator("#decision-summary").inner_text()
-    assert "1" in summary and "Destino por decidir" in summary
+    assert "1" in summary and "Destino · " in summary
     card = page.locator("#pending-list .group-card")
     assert card.count() == 1
     assert "Transferencia a la cuenta *55550009999" in card.inner_text()

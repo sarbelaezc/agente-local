@@ -422,9 +422,9 @@ def test_investment_choice_updates_separate_month_year_totals_and_history(dashbo
     row = next(tx for tx in store.state()["transactions"] if tx["id"] == "0")
     assert row["decision"] == "investment"
     assert row["category"] == "Inversiones"
-    metric = page.locator("#month-metrics .metric").filter(has_text="Inversiones")
+    metric = page.locator("#month-metrics .metric").filter(has_text="Inversión neta")
     assert "500,02" in metric.inner_text()
-    total = page.locator("#month-metrics .metric").filter(has_text="Total decidido").inner_text()
+    total = page.locator("#month-metrics .metric").filter(has_text="Gasto del mes").inner_text()
     assert re.search(r"\b1[.\s]?500,57", total)
     assert "inversiones 500.02" in store.summary(month)
     investment_detail = page.locator("#category-details summary").filter(has_text="Inversiones")
@@ -942,11 +942,11 @@ def test_withdrawal_buttons_persist_and_apply_correct_expense_totals(
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
     row = next(tx for tx in store.state()["transactions"] if tx["id"] == "0")
     assert (row["decision"], row["category"]) == (decision, category)
-    total = page.locator("#month-metrics .metric").filter(has_text="Total decidido").inner_text()
+    total = page.locator("#month-metrics .metric").filter(has_text="Gasto del mes").inner_text()
     expected = r"\b2[.\s]?000,59" if category == "Retiro en efectivo" else r"\b1[.\s]?500,57"
     assert re.search(expected, total)
     if decision == "investment_withdrawal":
-        metric = page.locator("#month-metrics .metric").filter(has_text="neto, no saldo")
+        metric = page.locator("#month-metrics .metric").filter(has_text="Inversión neta")
         assert re.search(r"[-−].*500,02", metric.inner_text())
     else:
         assert "500,02" in page.locator("#month-metrics .metric").filter(
@@ -1203,8 +1203,8 @@ def test_tile_figures_go_right_of_the_name_unless_a_tile_of_the_row_has_no_room(
 def test_secondary_figures_fill_each_row_without_overflowing(dashboard):
     page, _, _, _ = dashboard
     # The longest figures and notes the month and year views show, seven of them.
-    notes = ["Por mes cerrado · 10 meses", "Agosto de 2026", "56 aportes − 47 retiros · neto, no saldo · fuera del gasto",
-             "Fuera del gasto", "Ya incluido en el gasto", "15 · restan del gasto", "Revisados o conciliados"]
+    notes = ["10 meses cerrados", "Agosto de 2026", "56 aportes − 47 retiros",
+             "Fuera del gasto", "Ya incluido en el gasto", "Restan del gasto", "Revisados o conciliados"]
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000})
         rows = page.evaluate("""notes => {
@@ -1598,10 +1598,10 @@ def test_pending_figures_use_the_same_units_and_keep_income_and_unrated_dollars_
     for figure, text in texts:
         # Three destinations, three movements; the salary is not spending.
         assert figure == "3"
-        assert text.startswith("Destinos por decidir · 3 movimientos · "), text
-        assert re.search(r"500,02\sCOP en gastos que aún no suman", text), text
-        assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos por confirmar", text), text
-        assert "1 compra en USD sin tasa, que no suma" in text
+        assert text.startswith("Destinos · 3 movimientos · "), text
+        assert re.search(r"500,02\sCOP en gastos", text), text
+        assert re.search(r"8[.\s]?500[.\s]?000,00\sCOP en ingresos", text), text
+        assert "1 compra en USD sin tasa" in text
 
 
 def test_a_month_with_open_items_is_marked_reviewed_only_on_purpose(dashboard):
