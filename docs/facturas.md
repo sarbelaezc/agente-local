@@ -389,6 +389,10 @@ eso existen estos estados y la verificación de cada paso.
 - Se usa la hoja `Hoja1` con encabezados en B2:E2; la columna `Número de factura`
   (F2) se agrega al guardar el primer lote aprobado. Las filas existentes se
   conservan.
+- **Filtro.** Si los encabezados tienen filtro, cada registro lo amplía para que cubra
+  todas las filas y la columna «Número de factura»: así, ordenar desde Excel no separa
+  los números de su factura. Conserva tus criterios de filtro y descarta el orden
+  recordado, que ya no corresponde.
 - Antes de reemplazar el libro se crea una copia en `backup_dir`; tras verificar
   la escritura se conservan las 5 copias más recientes.
 - Una factura ya registrada (mismo proveedor y número) no se agrega de nuevo, pero

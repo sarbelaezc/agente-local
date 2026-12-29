@@ -42,6 +42,31 @@ def test_approved_commit_adds_number_column_and_preserves_existing_cells(store):
     workbook.close()
 
 
+@pytest.mark.parametrize(("before", "after"), [
+    ("B2:E3", "B2:F4"),  # Excel would sort it without the number column
+    ("A2:G9", "A2:G9"),  # it already covers every invoice
+    ("B3:E3", "B3:E3"),  # not a filter over the invoice headers
+    (None, None),
+])
+def test_the_filter_always_covers_whole_invoice_rows(store, before, after):
+    store.record([invoice()])
+
+    def with_filter(sheet):
+        sheet.auto_filter.ref = before
+        if before:
+            sheet.auto_filter.add_filter_column(2, ["2024"])
+            sheet.auto_filter.add_sort_condition("D3:D3")
+
+    _edit(store, lambda wb: with_filter(wb["Hoja1"]))
+    store.record([invoice(number="TEST-002")])
+    workbook = load_workbook(store.path)
+    saved = workbook["Hoja1"].auto_filter
+    assert saved.ref == after
+    assert len(saved.filterColumn) == (1 if before else 0)  # the person's criteria stay
+    assert (saved.sortState is None) == (before in (None, "B2:E3"))
+    workbook.close()
+
+
 def test_registered_rows_are_read_without_changing_the_workbook(store):
     from mail_invoices.workbook import RegisteredRow
 
