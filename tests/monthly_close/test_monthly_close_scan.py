@@ -731,6 +731,25 @@ def test_scan_reads_the_requested_range_and_then_the_complements(configured_dir,
     assert calls[0][1]["incremental"] is True
 
 
+@pytest.mark.parametrize("options,expected", [
+    ({"read_only": True}, (date(2026, 1, 1), date(2027, 1, 1))),  # every month of the year that ended
+    ({"end": "2026-12-01"}, (date(2026, 1, 1), date(2026, 12, 1))),
+    ({}, (date(2027, 1, 1), date(2027, 1, 3))),  # incremental: what changed
+])
+def test_in_january_a_scan_without_a_start_still_has_days_to_read(configured_dir, monkeypatch, options, expected):
+    class January(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 2, 12, tzinfo=tz)
+
+    ranges = []
+    monkeypatch.setattr(app, "datetime", January)
+    monkeypatch.setattr(app, "scan", lambda *args, **kwargs: ranges.append(args[-2:]))
+    monkeypatch.setattr(app, "run_complements", lambda *args: None)
+    app.run(command(configured_dir, "scan", **options))
+    assert ranges == [expected]
+
+
 @pytest.mark.parametrize("arguments,error", [
     (["summary", "--reprocess-empty"], "--reprocess-empty"),
     (["scan", "--mailbox", "titular2"], "--mailbox"),

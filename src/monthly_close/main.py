@@ -1076,6 +1076,15 @@ def refresh_reconciled_coverage(store: Store, preferences: Preferences) -> None:
         attention("meses que dejaron de estar conciliados: " + ", ".join(changed["revoked"]) + ".")
 
 
+def statements_since(start: date, today: date) -> date:
+    """First day of the statements to read: January 1st, of last year during the first quarter.
+
+    The statements of a year's last quarter arrive in the next one, when a normal scan
+    already starts on January 1st; without them its last months would never reconcile.
+    """
+    return date(min(start, today - timedelta(days=90)).year, 1, 1)
+
+
 def run_complements(store: Store, data_dir: Path, settings: dict, preferences: Preferences, start: date) -> None:
     """After a mailbox scan: reconcile the bank statements, then import the credit registers and the Invesbot reports.
 
@@ -1084,7 +1093,7 @@ def run_complements(store: Store, data_dir: Path, settings: dict, preferences: P
     failure stops the run, like the scan itself.
     """
     if statements_configured():
-        since = date(start.year, 1, 1)
+        since = statements_since(start, datetime.now(ZoneInfo(preferences.timezone)).date())
         result = reconcile_statements(store, data_dir, settings, preferences, since)
         detail(
             f"Extractos: {result['statements']} leidos desde {since.isoformat()}; {result['matched']} coinciden con "
@@ -1269,11 +1278,12 @@ def run(args: argparse.Namespace) -> None:
     # Without dates, a normal scan reads only what changed since the last one (delta).
     incremental = not (args.start or args.end or args.read_only or args.reprocess_empty)
     before = store.movement_ids()
-    start = date.fromisoformat(args.start) if args.start else date(now.year, 1, 1)
     if args.end:
         end = date.fromisoformat(args.end)
     else:
         end = now.date() + timedelta(days=1) if incremental else now.date().replace(day=1)
+    # The year of the last day read: in January the closed months are those of last year.
+    start = date.fromisoformat(args.start) if args.start else date((end - timedelta(days=1)).year, 1, 1)
     if start >= end:
         raise ValueError("Usa --start y --end (fin exclusivo); el rango debe contener dias.")
     scan(

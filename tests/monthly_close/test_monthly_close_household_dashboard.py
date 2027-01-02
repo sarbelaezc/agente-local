@@ -50,7 +50,7 @@ def household(make_store, start_panel, new_page):
     page.set_default_timeout(10_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(f"{url}/?month={MONTH}&currency=COP")
+    page.goto(f"{url}/?month={MONTH}&year={MONTH[:4]}&currency=COP")
     expect(page.locator("main")).to_have_attribute("aria-busy", "false")
     yield page, store, errors
     # Every panel test also proves the page raised no JavaScript error.
@@ -323,6 +323,9 @@ def test_month_view_is_interactive_like_the_reference_dashboard(household):
 
 def test_months_live_under_the_tabs_and_only_in_the_month_view(household):
     page, store, _ = household
+    page.clock.set_fixed_time(datetime(2026, 11, 16, 12))  # the current month is of the same year
+    page.reload()
+    expect(page.locator("main")).to_have_attribute("aria-busy", "false")
     chips = page.locator("#month-chips")
     expect(chips).to_be_visible()
     assert chips.bounding_box()["y"] > page.locator(".tabs").bounding_box()["y"]

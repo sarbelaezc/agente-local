@@ -547,8 +547,9 @@ descuentos de nómina no tienen hora.
 
 Requiere `monthly_close.statement_senders` y `secretos.yaml` ([configuración](configuracion.md#7-extractos-créditos-e-informes-de-invesbot-opcional)).
 Se ejecuta con cada `scan` o `import` (sin `-ReadOnly`) y con la tarea programada,
-desde el 1 de enero del año en que empieza la lectura. No hay un comando aparte:
-para conciliar ahora, corre un `import`.
+desde el 1 de enero del año en que empieza la lectura. Durante el primer trimestre lee
+también los del año anterior, porque los de sus últimos meses llegan en el nuevo. No hay
+un comando aparte: para conciliar ahora, corre un `import`.
 
 **Extractos del banco** (cuenta de ahorros, tarjetas en pesos y dólares,
 Fiducuenta, crédito de consumo e hipotecario):
