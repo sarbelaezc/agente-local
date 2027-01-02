@@ -445,7 +445,7 @@ def test_a_credit_is_settled_only_while_its_register_covers_the_last_balance(set
     assert settled() == []
 
 
-def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, monkeypatch):
+def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, monkeypatch, preferences):
     monkeypatch.setattr(app, "reconcile_statements", lambda *args, **kwargs: {
         "statements": 152, "matched": 1915, "imported": 2, "duplicates": 3})
     monkeypatch.setattr(app, "import_credit_ledgers", lambda *args: [
@@ -465,7 +465,7 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
     screen = io.StringIO()
     monkeypatch.setattr(sys, "stdout", screen)
     with run_log(tmp_path, "scan") as path:
-        app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
+        app.run_complements(None, tmp_path, {}, preferences, date(2026, 3, 1))
     monkeypatch.undo()
     assert screen.getvalue().splitlines() == [
         "Extractos: 152 leidos.",
@@ -484,7 +484,19 @@ def test_the_terminal_sums_up_each_source_and_flags_what_needs_review(tmp_path, 
     assert "Invesbot Abono casa (titular1): 8 informes" in log
 
 
-def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, monkeypatch):
+@pytest.mark.parametrize("start,today,since", [
+    (date(2026, 1, 1), date(2026, 12, 28), date(2026, 1, 1)),
+    # An import of a new year still reads the statements of the last one, which arrive late.
+    (date(2027, 1, 1), date(2027, 1, 2), date(2026, 1, 1)),
+    (date(2027, 1, 1), date(2027, 3, 31), date(2026, 1, 1)),
+    (date(2027, 1, 1), date(2027, 4, 1), date(2027, 1, 1)),
+    (date(2026, 12, 1), date(2027, 6, 1), date(2026, 1, 1)),  # an older start asked for
+])
+def test_statements_of_the_last_year_are_read_during_the_first_quarter(start, today, since):
+    assert app.statements_since(start, today) == since
+
+
+def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, monkeypatch, preferences):
     calls = []
     monkeypatch.setattr(app, "reconcile_statements", lambda *args, **kwargs: calls.append("extractos") or {
         "statements": 0, "matched": 0, "imported": 0, "duplicates": 0})
@@ -497,8 +509,19 @@ def test_after_a_scan_statements_then_registers_run_when_configured(tmp_path, mo
     update_close(statement_senders=[])
     update_close(credit_ledgers=[{
         "owner": "titular1", "suffix": "4444", "name": "x", "path": "x.xlsx", "sheet": "Hoja1"}])
-    app.run_complements(None, tmp_path, {}, None, date(2026, 3, 1))
+    app.run_complements(None, tmp_path, {}, preferences, date(2026, 3, 1))
     assert calls == ["extractos", "registros", "conciliacion"]
+
+
+def test_a_scan_that_starts_later_passes_the_start_of_the_statements(tmp_path, monkeypatch, preferences):
+    starts = []
+    monkeypatch.setattr(app, "reconcile_statements", lambda *args: starts.append(args[-1]) or {
+        "statements": 0, "matched": 0, "imported": 0, "duplicates": 0})
+    monkeypatch.setattr(app, "refresh_reconciled_coverage", lambda *args: None)
+    monkeypatch.setattr(app, "statements_since", lambda start, today: date(start.year - 1, 1, 1))
+    update_close(statement_senders=[])
+    app.run_complements(None, tmp_path, {}, preferences, date(2027, 1, 1))
+    assert starts == [date(2026, 1, 1)]
 
 
 # ---------------------------------------------------------------- every refusal of a register
